@@ -1,3 +1,16 @@
+## [1.5.1-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.5.0...v1.5.1-dev.1) (2026-11-28)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** Keep the video surface out of the glass ([88b128e](https://github.com/southstar21dev/southstar21-patches/commit/88b128e4cdbf3477a853c7fbd6e95a9cbd4a3b2e))
+* **YouTube Music:** Stop the tab bar from dropping frames while the player is open ([339901c](https://github.com/southstar21dev/southstar21-patches/commit/339901c4f65279388ba90a79f1b7aef390f5e0e0))
+
+### 🔧 Improvements
+
+* **YouTube Music:** Lighter Full Liquid Glass ([aa7b93e](https://github.com/southstar21dev/southstar21-patches/commit/aa7b93ec441c06c4ac0d32664236c0cac09ebb26))
+* **YouTube Music:** Much lighter Lightweight glass ([c4ee267](https://github.com/southstar21dev/southstar21-patches/commit/c4ee267e5bf5e546b05fb5753bb94e34e36499c4))
+* **YouTube Music:** Stop rebuilding glass gradients on every frame ([bfb1317](https://github.com/southstar21dev/southstar21-patches/commit/bfb1317e44c2bb1bedc5d02091cbf4bebeb24e8d))
+
 ## [1.5.0](https://github.com/southstar21dev/southstar21-patches/compare/v1.4.0...v1.5.0) (2026-11-27)
 
 ### 🐛 Bug Fixes
