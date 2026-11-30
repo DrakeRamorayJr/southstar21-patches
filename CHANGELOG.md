@@ -1,3 +1,9 @@
+## [1.6.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.5.1-dev.1...v1.6.0-dev.1) (2026-11-30)
+
+### ✨ New Features
+
+* Support Instagram 457.0.0.55.73 ([9ae7e72](https://github.com/southstar21dev/southstar21-patches/commit/9ae7e7226ff1eb70e8a61e92306b66d45d58d864))
+
 ## [1.5.1-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.5.0...v1.5.1-dev.1) (2026-11-28)
 
 ### 🐛 Bug Fixes
