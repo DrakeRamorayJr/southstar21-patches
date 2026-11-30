@@ -53,7 +53,7 @@ internal val tabListHookPatch = bytecodePatch {
 
     execute {
         TabListFingerprint.method.hookReturnedObjects(
-            "$TABS_HOOK_CLASS->filterTabs(Ljava/util/List;)Ljava/util/List;"
+            "$TABS_HOOK_CLASS->filterTabs(Ljava/util/List;)Ljava/util/List;",
         )
 
         StartTabFingerprint.method.apply {
