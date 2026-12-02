@@ -247,13 +247,16 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             }
             if (reelsBlur != null) {
                 try {
-                    boolean on = !solid && isBarShown() && isReelsSelected();
+                    // Slid off by another patch (HushGram's Hide the tab bar on Reels), the reels still
+                    // fill the screen and shrink above sheets; only the strip under the bar goes.
+                    boolean slidOff = isBarSlidOff();
+                    boolean on = !solid && (isBarShown() || slidOff) && isReelsSelected();
                     ViewGroup parent = (ViewGroup) bar.getParent();
                     parent.getLocationInWindow(location);
                     // A little above the pill, from its layout position: the bar shrinking while
                     // scrolling mustn't move the strip or the caption above it.
                     int stripTop = location[1] + bar.getTop() + Math.round(glass.getPill().top) - dp(REELS_STRIP_ABOVE_PILL_DP);
-                    reelsBlur.onPreDraw(on, stripTop);
+                    reelsBlur.onPreDraw(on, slidOff ? -1 : stripTop);
                     // The bar goes with the reel's own UI while the reel is small above a sheet.
                     float alpha = 1f - reelsBlur.smallReel();
                     if (bar.getAlpha() != alpha) bar.setAlpha(alpha);
@@ -403,7 +406,33 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private void captureForeignBackground() {
         Drawable bg = bar.getBackground();
         if (bg == null || bg == glass) return;
+        // Another patch's drawable wrapped round ours isn't Instagram changing its colors: keep the hint.
+        if (wrapsGlass(bg)) return;
         glass.setHostColorHint(bg instanceof ColorDrawable ? ((ColorDrawable) bg).getColor() : null);
+    }
+
+    /**
+     * Whether {@code bg} is another patch's drawable holding our glass, like HushGram's Blur the bars
+     * around a reel, which puts the reel under the bar on Reels and keeps the background it covered.
+     * Read as Instagram's, it dropped the black Reels hint and the bar went light in light mode.
+     */
+    private boolean wrapsGlass(Drawable bg) {
+        String name = bg.getClass().getName();
+        // Never dig through Android's or Instagram's own drawables.
+        if (name.startsWith("android.") || name.startsWith("X.")) return false;
+        try {
+            for (Class<?> c = bg.getClass(); c != null && c != Drawable.class; c = c.getSuperclass()) {
+                for (java.lang.reflect.Field field : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers())
+                            || !Drawable.class.isAssignableFrom(field.getType())) continue;
+                    field.setAccessible(true);
+                    if (field.get(bg) == glass) return true;
+                }
+            }
+        } catch (Throwable ignored) {
+            // Can't tell: read it as Instagram's.
+        }
+        return false;
     }
 
     /** Clearer glass over Reels or not, for the settings preview; null to follow Instagram. */
@@ -524,6 +553,15 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private boolean isBarShown() {
         return bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0
                 && bar.getTranslationY() < bar.getHeight();
+    }
+
+    /**
+     * The bar is there but slid all the way off the screen, as other patches hide it. Instagram
+     * hides it itself by taking it away (gone), as over a reel opened from a post.
+     */
+    private boolean isBarSlidOff() {
+        return bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0
+                && bar.getTranslationY() >= bar.getHeight();
     }
 
     private boolean isReelsSelected() {

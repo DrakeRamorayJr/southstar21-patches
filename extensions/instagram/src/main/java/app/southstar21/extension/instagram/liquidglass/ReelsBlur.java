@@ -79,6 +79,11 @@ final class ReelsBlur {
     private final WeakHashMap<View, Boolean> lifted = new WeakHashMap<>();
     /** Seek bar hosts moved up above the strip, put back when the effect stops. */
     private final WeakHashMap<View, Boolean> shifted = new WeakHashMap<>();
+    /** Litho views kept wholly mounted (see keepMounted), and the ones to keep this frame. */
+    private final WeakHashMap<View, Boolean> heldMounted = new WeakHashMap<>();
+    private final ArrayList<View> holdNow = new ArrayList<>();
+    /** Per page, the Litho views holding its caption and seek bar. */
+    private final WeakHashMap<View, View[]> pageLitho = new WeakHashMap<>();
     /** Video containers zoomed to fill their page, put back when the effect stops. */
     private final WeakHashMap<View, Boolean> filled = new WeakHashMap<>();
     /** Per video layer: the scale and offset last written, and Instagram's own (see instagramsTransform). */
@@ -166,13 +171,15 @@ final class ReelsBlur {
         active = true;
         boolean fullScreen = LiquidGlassNavBarPatch.REELS_FULL_SCREEN.get();
         pager.getLocationInWindow(location);
-        int height = location[1] + pager.getHeight() - stripTop;
-        if (height <= 0) {
+        // No bar on screen (slid off): no strip, and nothing to lift above it.
+        int height = stripTop < 0 ? 0 : location[1] + pager.getHeight() - stripTop;
+        if (stripTop >= 0 && height <= 0) {
             stop();
             return;
         }
         int pagerLeft = location[0];
         int pagerTop = location[1];
+        int pagesTop = location[1];
         // Where the pages rest. Pulling down on the first reel (to refresh) slides the whole pager
         // down under Instagram's spinner; measured from there, the zoom grew for a taller screen
         // and the status bar's band reached down into the gap. The pager's container stays put.
@@ -185,9 +192,13 @@ final class ReelsBlur {
         int sheetTop = sheetTop();
         View shrunk = null;
         float shrunkBy = 0f;
+        holdNow.clear();
         for (int i = 0; i < list.getChildCount(); i++) {
             View page = list.getChildAt(i);
             if (!(page instanceof ViewGroup)) continue;
+            page.getLocationInWindow(other);
+            int below = other[1] - pagesTop;
+            if (below > 0 && below < page.getHeight() / 2) addLitho((ViewGroup) page, holdNow);
             View video = page.findViewById(videoId);
             float pageShrunkBy = 0f;
             if (video != null) {
@@ -214,6 +225,7 @@ final class ReelsBlur {
             lift(page, page.getHeight() - height);
             fadeReelUi(page, pageShrunkBy);
         }
+        keepMounted(holdNow);
         updateSheetBackdrop(pager, shrunk, shrunkBy);
         fadeForSheet(shrunkBy, sheetTop >= 0);
         smallBy = shrunkBy;
@@ -773,8 +785,71 @@ final class ReelsBlur {
         return bottom;
     }
 
+    /**
+     * Keeps everything in {@code views} mounted, and lets go of every Litho view held before that
+     * isn't in it.
+     * <p>
+     * Litho only mounts what it thinks is on screen, going by its own layout. The caption and seek
+     * bar are lifted by a scroll and a translation inside the page's Litho view, which Litho
+     * doesn't count, so on a page sitting lower than where it rests (the one a swipe brings in, or
+     * the one pulled down) Litho thought they were below the screen and took them away while they
+     * showed above the bar: the caption and seek bar vanished as they came up past the bar. A Litho
+     * view with transient state mounts all it holds, so those pages get it while they're on the
+     * way. Only while less than half a page below: a RecyclerView doesn't recycle a page with
+     * transient state, and a page this far up never leaves the screen in one frame.
+     */
+    private void keepMounted(List<View> views) {
+        if (!heldMounted.isEmpty()) {
+            for (View v : new ArrayList<>(heldMounted.keySet())) {
+                if (v == null || views.contains(v)) continue;
+                heldMounted.remove(v);
+                v.setHasTransientState(false);
+            }
+        }
+        for (View v : views) {
+            if (heldMounted.containsKey(v)) continue;
+            heldMounted.put(v, Boolean.TRUE);
+            v.setHasTransientState(true);
+        }
+    }
+
+    /** Adds the Litho views holding {@code page}'s caption and seek bar to {@code out}. */
+    private void addLitho(ViewGroup page, List<View> out) {
+        View[] found = pageLitho.get(page);
+        if (found == null || found[0] == null && found[1] == null || !inPage(found, page)) {
+            View info = infoId != 0 ? page.findViewById(infoId) : null;
+            View scrubber = scrubberId != 0 ? page.findViewById(scrubberId) : null;
+            found = new View[]{lithoAbove(info, page), lithoAbove(scrubber, page)};
+            pageLitho.put(page, found);
+        }
+        for (View v : found) {
+            if (v != null && !out.contains(v)) out.add(v);
+        }
+    }
+
+    private static boolean inPage(View[] views, View page) {
+        for (View v : views) {
+            if (v == null) continue;
+            View p = v;
+            while (p.getParent() instanceof View && p != page) p = (View) p.getParent();
+            if (p != page) return false;
+        }
+        return true;
+    }
+
+    /** The nearest Litho view (one that mounts its content) holding {@code view} in {@code page}. */
+    private static View lithoAbove(View view, View page) {
+        for (View v = view; v != null && v != page; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            for (Class<?> c = v.getClass(); c != null && c != View.class; c = c.getSuperclass()) {
+                if ("com.facebook.litho.BaseMountingView".equals(c.getName())) return v;
+            }
+        }
+        return null;
+    }
+
     private void stop() {
         smallBy = 0f;
+        keepMounted(java.util.Collections.emptyList());
         if (!active) return;
         active = false;
         for (View v : lifted.keySet()) {
