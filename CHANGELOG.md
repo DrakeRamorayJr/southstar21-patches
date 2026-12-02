@@ -1,3 +1,15 @@
+## [1.6.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.1...v1.6.0-dev.2) (2026-12-02)
+
+### 🐛 Bug Fixes
+
+* Keep Reels captions mounted mid-swipe and the bar dark next to HushGram ([4f5554d](https://github.com/southstar21dev/southstar21-patches/commit/4f5554d98bf00223b62de3815ac27f8d3871cbcb))
+
+### ✨ New Features
+
+* Fix HushGram clashes from the menu and patch cleanly next to it and Piko ([7908c3e](https://github.com/southstar21dev/southstar21-patches/commit/7908c3e17e1e8a03954261b7cab171346642f525))
+* Show which HushGram settings clash with the Instagram patches ([af5e795](https://github.com/southstar21dev/southstar21-patches/commit/af5e795fecb4a38c10a7d8df468dee0f32dae373)), closes [#27](https://github.com/southstar21dev/southstar21-patches/issues/27) [#27](https://github.com/southstar21dev/southstar21-patches/issues/27)
+* Warn when a HushGram setting that clashes is turned on ([317576c](https://github.com/southstar21dev/southstar21-patches/commit/317576c7c7ed38d2e4dbef27c06ed5755d9ec7ae))
+
 ## [1.6.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.5.1-dev.1...v1.6.0-dev.1) (2026-11-30)
 
 ### ✨ New Features
