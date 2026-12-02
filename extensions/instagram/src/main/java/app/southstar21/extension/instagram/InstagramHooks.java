@@ -113,6 +113,7 @@ public final class InstagramHooks {
                 ConsciousGatePatch.onMainActivityFocusChanged(activity);
             }
             Compatibility.checkOnLaunch(activity);
+            Compatibility.onFocus(activity);
         } catch (Throwable t) {
             // Never take the app down over a patch.
             Log.e(TAG, "Main activity hook failed", t);

@@ -10,7 +10,7 @@ import app.southstar21.extension.instagram.settings.Settings;
 
 /**
  * Reads HushGram's settings, when its patches are in the same Instagram, so the menu can say
- * which of them clash with these patches. Read only: HushGram's own process writes them.
+ * which of them clash with these patches, and turns one off when asked to from the menu.
  * <p>
  * HushGram keeps its switches in {@code morphe_prefs} under {@code hushgram_} keys and doesn't
  * store a value equal to its default, so a missing key means the default. Which of its patches
@@ -19,6 +19,9 @@ import app.southstar21.extension.instagram.settings.Settings;
 final class HushGram {
     private static final String STATUS_CLASS = "app.hushgram.extension.instagram.settings.SettingsStatus";
     private static final String ENTRY_CLASS = "app.hushgram.extension.instagram.settings.SettingsEntry";
+    /** Holds every HushGram setting as a static field, so loading it registers them all. */
+    private static final String SETTINGS_CLASS = "app.hushgram.extension.instagram.settings.Settings";
+    private static final String SETTING_CLASS = "app.hushgram.extension.shared.settings.Setting";
     private static final String PREFERENCES = "morphe_prefs";
 
     private static Class<?> status;
@@ -69,6 +72,28 @@ final class HushGram {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /**
+     * Puts HushGram's setting {@code key} back to its default (off). Goes through HushGram's own
+     * setting, so the value it keeps in memory changes too. If that can't be found, the key is
+     * removed from its preferences, which HushGram reads as the default after a restart.
+     */
+    static boolean reset(String key) {
+        ClassLoader loader = HushGram.class.getClassLoader();
+        try {
+            Class.forName(SETTINGS_CLASS, true, loader);
+            Class<?> setting = Class.forName(SETTING_CLASS, true, loader);
+            Object found = setting.getMethod("getSettingFromPath", String.class).invoke(null, key);
+            if (found != null) {
+                setting.getMethod("resetToDefault").invoke(found);
+                return true;
+            }
+        } catch (Throwable ignored) {
+            // Falls back to the preferences.
+        }
+        SharedPreferences prefs = preferences();
+        return prefs != null && prefs.edit().remove(key).commit();
     }
 
     static boolean bool(String key, boolean defaultValue) {

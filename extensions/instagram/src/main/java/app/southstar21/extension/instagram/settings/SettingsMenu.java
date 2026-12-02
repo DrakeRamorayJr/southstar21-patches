@@ -1,11 +1,9 @@
 package app.southstar21.extension.instagram.settings;
 
 import android.app.Activity;
-import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.TimePickerDialog;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -15,7 +13,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.os.SystemClock;
 import android.text.InputFilter;
 import android.text.format.DateFormat;
 import android.text.TextUtils;
@@ -78,7 +75,13 @@ public final class SettingsMenu {
 
     public static void show(Activity activity) {
         Settings.init(activity);
-        new SettingsMenu(activity).open();
+        new SettingsMenu(activity).open(false);
+    }
+
+    /** Opens the menu on the Compatibility page, with the patch list behind it. */
+    public static void showCompatibility(Activity activity) {
+        Settings.init(activity);
+        new SettingsMenu(activity).open(true);
     }
 
     private SettingsMenu(Activity activity) {
@@ -95,7 +98,7 @@ public final class SettingsMenu {
         pressed = dark ? 0x33FFFFFF : 0x1A000000;
     }
 
-    private void open() {
+    private void open(boolean compatibility) {
         dialog = new Dialog(activity, dark
                 ? android.R.style.Theme_DeviceDefault_NoActionBar
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
@@ -113,6 +116,7 @@ public final class SettingsMenu {
             window.setBackgroundDrawable(new ColorDrawable(background));
         }
         push(this::buildPatchList, false);
+        if (compatibility) push(this::buildCompatibilityPage, false);
         dialog.show();
     }
 
@@ -315,7 +319,7 @@ public final class SettingsMenu {
         name.setPadding(0, dp(12), 0, 0);
         header.addView(name);
         TextView about = text("Some HushGram settings break these patches when both are on. This page "
-                + "lists the ones you have on and where to turn them off.", 15, textSecondary, false);
+                + "lists the ones you have on and turns them off for you.", 15, textSecondary, false);
         about.setGravity(Gravity.CENTER);
         about.setPadding(0, dp(6), 0, 0);
         header.addView(about);
@@ -350,24 +354,18 @@ public final class SettingsMenu {
             for (int i = 0; i < clashes.size(); i++) {
                 Compatibility.Clash clash = clashes.get(i);
                 if (i > 0) card.addView(dividerView(false));
-                String where = "Turn off in " + clash.where()
-                        + (clash.restart ? ", then restart Instagram." : ".");
-                card.addView(clashRow(clash.setting, clash.problem, where));
+                card.addView(clashRow(clash));
             }
             list.addView(card);
-            list.addView(sectionFooter("Or turn off the patch it breaks in this menu instead. The list "
-                    + "updates when you come back to this page."));
-        }
-
-        String note = Compatibility.patchingNote();
-        if (note != null) {
-            list.addView(sectionHeader("When you patch"));
-            LinearLayout card = cardView();
-            TextView body = text(note, 15, textPrimary, false);
-            body.setLineSpacing(0, 1.15f);
-            body.setPadding(dp(16), dp(14), dp(16), dp(14));
-            card.addView(body);
-            list.addView(card);
+            if (clashes.size() > 1) {
+                list.addView(sectionHeader(null));
+                LinearLayout all = cardView();
+                all.addView(actionRow(Icons.Glyph.CHECK, GREEN, "Turn all off", ACCENT,
+                        () -> fixed(Compatibility.turnOffAll(clashes))));
+                list.addView(all);
+            }
+            list.addView(sectionFooter("Turn off changes the setting in HushGram. You can also turn it off "
+                    + "there, or turn off the patch it breaks in this menu."));
         }
 
         list.addView(sectionHeader(null));
@@ -394,15 +392,35 @@ public final class SettingsMenu {
         return row;
     }
 
-    /** A clashing setting: its name, what it breaks, and where to turn it off. */
-    private View clashRow(String title, String problem, String where) {
+    /** A clashing setting: its name, what it breaks, where it is in HushGram, and a button to turn it off. */
+    private View clashRow(Compatibility.Clash clash) {
         LinearLayout row = rowContainer(dp(60));
-        LinearLayout labels = labels(title, problem, false);
-        TextView whereText = text(where, 13, ACCENT, false);
-        whereText.setPadding(0, dp(6), dp(8), 0);
-        labels.addView(whereText);
+        LinearLayout labels = labels(clash.setting, clash.problem, false);
+        TextView where = text("In " + clash.where()
+                + (clash.restart ? ". Needs a restart." : "."), 13, textSecondary, false);
+        where.setPadding(0, dp(6), dp(8), 0);
+        labels.addView(where);
         row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView button = text("Turn off", 14, ACCENT, true);
+        button.setPadding(dp(12), dp(6), dp(12), dp(6));
+        GradientDrawable chip = new GradientDrawable();
+        chip.setColor((ACCENT & 0x00FFFFFF) | (dark ? 0x33000000 : 0x1F000000));
+        chip.setCornerRadius(dp(14));
+        button.setBackground(chip);
+        button.setContentDescription("Turn off " + clash.setting + " in HushGram");
+        button.setOnClickListener(v -> fixed(Compatibility.turnOff(clash)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(4);
+        row.addView(button, lp);
         return row;
+    }
+
+    /** After turning HushGram settings off: shows the restart banner if needed, and redraws the page. */
+    private void fixed(boolean restart) {
+        if (restart) markRestartNeeded();
+        replaceTop();
     }
 
     private View buildPatchPage(PatchSettings patch) {
@@ -1320,17 +1338,18 @@ public final class SettingsMenu {
                 .setInterpolator(new DecelerateInterpolator()).start();
     }
 
-    /** Relaunches Instagram: schedules the launcher intent, then ends the process. */
-    static void restartApp(Context context) {
+    /**
+     * Relaunches Instagram: starts its launcher activity in a fresh task while Instagram is still
+     * in front, then ends the process, and Android brings that task back up in a new one. An
+     * alarm firing the launch after the process is gone counts as a background start, which
+     * newer Android versions block.
+     */
+    public static void restartApp(Context context) {
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (launch == null) return;
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        PendingIntent pending = PendingIntent.getActivity(context, 0, launch,
-                PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 300, pending);
-        if (context instanceof Activity) ((Activity) context).finishAffinity();
-        android.os.Process.killProcess(android.os.Process.myPid());
+        context.startActivity(launch);
+        Runtime.getRuntime().exit(0);
     }
 
     // endregion
