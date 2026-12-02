@@ -80,6 +80,8 @@
 > **YouTube Music** signs in to Google only through **GmsCore support** from Morphe Patches, which Morphe Manager ships with, and [MicroG-RE](https://github.com/MorpheApp/MicroG-RE). Turn on **Expert mode** in Morphe Manager (Settings, Patching), patch with both sources ticked, and install MicroG-RE when the app asks. Without GmsCore support, patching stops with a message saying so.
 >
 > **Spotify** checks the app when you log in: a patched Spotify logs in on a regular phone, but is refused on emulators and other devices that fail Google's integrity check.
+>
+> **Instagram with HushGram:** both can be patched in together, but a few HushGram settings break these patches (Glass tab bar, for one, makes the navigation bar disappear). **Compatibility** in the patches menu on your profile lists the ones you have on and where in HushGram to turn them off. HushGram's Hide suggested posts and Stop Reels scrolling fail to patch next to Disable Reels.
 
 > [!WARNING]
 > The terms of Instagram, Spotify and YouTube Music don't allow modified clients. Use these patches at your own risk.

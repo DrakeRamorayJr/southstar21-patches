@@ -40,6 +40,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
+import app.southstar21.extension.instagram.compat.Compatibility;
+
 /**
  * Full-screen southstar21 Patches menu.
  * <p>
@@ -52,6 +54,7 @@ public final class SettingsMenu {
     private static final int ACCENT = 0xFF0095F6; // Instagram blue
     private static final int GREEN = 0xFF34C759;
     private static final int RED = 0xFFFF3B30;
+    private static final int ORANGE = 0xFFFF9500;
     private static final long PUSH_MS = 320;
 
     private final Activity activity;
@@ -253,6 +256,11 @@ public final class SettingsMenu {
                     + " on. Patches not selected in Morphe Manager aren't listed."));
         }
 
+        list.addView(sectionHeader("Compatibility"));
+        LinearLayout compat = cardView();
+        compat.addView(compatibilityRow());
+        list.addView(compat);
+
         list.addView(sectionHeader("App"));
         LinearLayout app = cardView();
         app.addView(actionRow(Icons.Glyph.RESTART, GREEN, "Restart Instagram", textPrimary,
@@ -271,6 +279,130 @@ public final class SettingsMenu {
         list.addView(app);
 
         return page(null, list);
+    }
+
+    /** The Compatibility row on the first page: a tick when nothing clashes, else how many settings do. */
+    private View compatibilityRow() {
+        List<Compatibility.Clash> clashes = Compatibility.active();
+        String summary;
+        if (!Compatibility.hushGramInstalled()) summary = "HushGram isn't installed. Nothing clashes.";
+        else if (Compatibility.hushGramPaused()) summary = "HushGram is paused. Nothing clashes.";
+        else if (clashes.isEmpty()) summary = "None of your HushGram settings clash.";
+        else summary = clashes.size() == 1 ? "1 of its settings clashes. Tap to see which."
+                    : clashes.size() + " of its settings clash. Tap to see which.";
+        boolean ok = clashes.isEmpty();
+        return navigationRow(ok ? Icons.Glyph.CHECK : Icons.Glyph.WARNING, ok ? GREEN : ORANGE, "HushGram",
+                summary, ok ? "" : String.valueOf(clashes.size()),
+                () -> push(this::buildCompatibilityPage, true));
+    }
+
+    /** Which HushGram settings break these patches, and where in HushGram to turn them off. */
+    private View buildCompatibilityPage() {
+        LinearLayout list = pageList();
+        boolean installed = Compatibility.hushGramInstalled();
+        List<Compatibility.Clash> clashes = Compatibility.active();
+        boolean ok = clashes.isEmpty();
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        header.setPadding(dp(16), dp(8), dp(16), dp(8));
+        ImageView icon = new ImageView(activity);
+        icon.setImageDrawable(Icons.tile(ok ? Icons.Glyph.CHECK : Icons.Glyph.WARNING, ok ? GREEN : ORANGE, density));
+        header.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView name = text("HushGram", 24, textPrimary, true);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(12), 0, 0);
+        header.addView(name);
+        TextView about = text("Some HushGram settings break these patches when both are on. This page "
+                + "lists the ones you have on and where to turn them off.", 15, textSecondary, false);
+        about.setGravity(Gravity.CENTER);
+        about.setPadding(0, dp(6), 0, 0);
+        header.addView(about);
+        list.addView(header);
+
+        if (!installed) {
+            list.addView(sectionHeader(null));
+            LinearLayout card = cardView();
+            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "You're good",
+                    "HushGram isn't installed, so nothing clashes."));
+            list.addView(card);
+            list.addView(sectionFooter("If you also patch Instagram with HushGram, the settings of it that "
+                    + "clash with these patches show up here."));
+            return page("Patches", list);
+        }
+
+        if (Compatibility.hushGramPaused()) {
+            list.addView(sectionHeader(null));
+            LinearLayout card = cardView();
+            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "HushGram is paused",
+                    "All its settings are off until you resume it, so nothing clashes."));
+            list.addView(card);
+        } else if (ok) {
+            list.addView(sectionHeader(null));
+            LinearLayout card = cardView();
+            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "You're good",
+                    "None of your HushGram settings clash with these patches."));
+            list.addView(card);
+        } else {
+            list.addView(sectionHeader(clashes.size() == 1 ? "Turn this off" : "Turn these off"));
+            LinearLayout card = cardView();
+            for (int i = 0; i < clashes.size(); i++) {
+                Compatibility.Clash clash = clashes.get(i);
+                if (i > 0) card.addView(dividerView(false));
+                String where = "Turn off in " + clash.where()
+                        + (clash.restart ? ", then restart Instagram." : ".");
+                card.addView(clashRow(clash.setting, clash.problem, where));
+            }
+            list.addView(card);
+            list.addView(sectionFooter("Or turn off the patch it breaks in this menu instead. The list "
+                    + "updates when you come back to this page."));
+        }
+
+        String note = Compatibility.patchingNote();
+        if (note != null) {
+            list.addView(sectionHeader("When you patch"));
+            LinearLayout card = cardView();
+            TextView body = text(note, 15, textPrimary, false);
+            body.setLineSpacing(0, 1.15f);
+            body.setPadding(dp(16), dp(14), dp(16), dp(14));
+            card.addView(body);
+            list.addView(card);
+        }
+
+        list.addView(sectionHeader(null));
+        LinearLayout open = cardView();
+        open.addView(actionRow(Icons.Glyph.PATCH, ACCENT, "Open HushGram settings", ACCENT, () -> {
+            dialog.dismiss();
+            if (!Compatibility.openHushGramSettings(activity)) {
+                Toast.makeText(activity, "Open HushGram settings from the top of Instagram's Settings "
+                        + "and activity.", Toast.LENGTH_LONG).show();
+            }
+        }));
+        list.addView(open);
+        list.addView(sectionFooter("They also open from the top of Instagram's Settings and activity."));
+        return page("Patches", list);
+    }
+
+    /** An icon, a title and a summary, with nothing to tap. */
+    private View statusRow(Icons.Glyph glyph, int color, String title, String summary) {
+        LinearLayout row = rowContainer(dp(60));
+        row.addView(iconView(glyph, color, 32));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(12);
+        row.addView(labels(title, summary, false), lp);
+        return row;
+    }
+
+    /** A clashing setting: its name, what it breaks, and where to turn it off. */
+    private View clashRow(String title, String problem, String where) {
+        LinearLayout row = rowContainer(dp(60));
+        LinearLayout labels = labels(title, problem, false);
+        TextView whereText = text(where, 13, ACCENT, false);
+        whereText.setPadding(0, dp(6), dp(8), 0);
+        labels.addView(whereText);
+        row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
     }
 
     private View buildPatchPage(PatchSettings patch) {
