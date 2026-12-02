@@ -1,3 +1,9 @@
+## [1.6.0-dev.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.2...v1.6.0-dev.3) (2026-12-02)
+
+### 🐛 Bug Fixes
+
+* Shrink square and 4:5 reels once above the comments, with the backdrop round them ([0d64183](https://github.com/southstar21dev/southstar21-patches/commit/0d641836c457e366c2309b2089933ab94f00de49))
+
 ## [1.6.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.1...v1.6.0-dev.2) (2026-12-02)
 
 ### 🐛 Bug Fixes

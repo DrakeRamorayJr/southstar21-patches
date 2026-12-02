@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-02T11:32:05",
-  "description": "## [1.6.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.1...v1.6.0-dev.2) (2026-12-02)\n\n### 🐛 Bug Fixes\n\n* Keep Reels captions mounted mid-swipe and the bar dark next to HushGram ([4f5554d](https://github.com/southstar21dev/southstar21-patches/commit/4f5554d98bf00223b62de3815ac27f8d3871cbcb))\n\n### ✨ New Features\n\n* Fix HushGram clashes from the menu and patch cleanly next to it and Piko ([7908c3e](https://github.com/southstar21dev/southstar21-patches/commit/7908c3e17e1e8a03954261b7cab171346642f525))\n* Show which HushGram settings clash with the Instagram patches ([af5e795](https://github.com/southstar21dev/southstar21-patches/commit/af5e795fecb4a38c10a7d8df468dee0f32dae373)), closes [#27](https://github.com/southstar21dev/southstar21-patches/issues/27) [#27](https://github.com/southstar21dev/southstar21-patches/issues/27)\n* Warn when a HushGram setting that clashes is turned on ([317576c](https://github.com/southstar21dev/southstar21-patches/commit/317576c7c7ed38d2e4dbef27c06ed5755d9ec7ae))",
-  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.6.0-dev.2/patches-1.6.0-dev.2.mpp",
+  "created_at": "2026-12-02T11:59:29",
+  "description": "## [1.6.0-dev.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.2...v1.6.0-dev.3) (2026-12-02)\n\n### 🐛 Bug Fixes\n\n* Shrink square and 4:5 reels once above the comments, with the backdrop round them ([0d64183](https://github.com/southstar21dev/southstar21-patches/commit/0d641836c457e366c2309b2089933ab94f00de49))",
+  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.6.0-dev.3/patches-1.6.0-dev.3.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.2"
+  "version": "1.6.0-dev.3"
 }
