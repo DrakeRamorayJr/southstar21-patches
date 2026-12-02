@@ -117,7 +117,7 @@ final class HushGram {
         }
     }
 
-    private static SharedPreferences preferences() {
+    static SharedPreferences preferences() {
         Context context = Settings.applicationOrNull();
         return context == null ? null : context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }

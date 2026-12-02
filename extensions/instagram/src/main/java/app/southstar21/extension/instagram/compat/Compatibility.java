@@ -135,9 +135,21 @@ public final class Compatibility {
         return false;
     }
 
-    /** Called whenever Instagram's main screen gets focus: keeps the Glass tab bar badge up to date. */
+    /**
+     * Called whenever Instagram's main screen gets focus: keeps the Glass tab bar badge up to date,
+     * and starts watching HushGram's settings for a clash being turned on.
+     */
     public static void onFocus(Activity activity) {
-        if (HushGram.installed()) ClashBadge.update(activity);
+        if (!HushGram.installed()) return;
+        ClashBadge.update(activity);
+        ClashWarning.watch(activity);
+    }
+
+    /** The clash HushGram's setting {@code key} belongs to, if it's on right now; null otherwise. */
+    static Clash activeFor(String key) {
+        if (key == null || !HushGram.installed() || HushGram.paused()) return null;
+        for (Clash clash : all()) if (clash.key.equals(key) && clash.active()) return clash;
+        return null;
     }
 
     public static boolean hushGramInstalled() {

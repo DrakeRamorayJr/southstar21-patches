@@ -81,7 +81,7 @@
 >
 > **Spotify** checks the app when you log in: a patched Spotify logs in on a regular phone, but is refused on emulators and other devices that fail Google's integrity check.
 >
-> **Instagram with HushGram:** both can be patched in together, but a few HushGram settings break these patches (Glass tab bar, for one, makes the navigation bar disappear). **Compatibility** in the patches menu on your profile lists the ones you have on and turns them off for you. While Glass tab bar hides the bar, a badge at the bottom of the screen takes you there.
+> **Instagram with HushGram:** both can be patched in together, but a few HushGram settings break these patches (Glass tab bar, for one, makes the navigation bar disappear). **Compatibility** in the patches menu on your profile lists the ones you have on and turns them off for you. Turning one on in HushGram's settings shows a warning, and you can keep it on or turn it straight back off. While Glass tab bar hides the bar, a badge at the bottom of the screen takes you there.
 
 > [!WARNING]
 > The terms of Instagram, Spotify and YouTube Music don't allow modified clients. Use these patches at your own risk.
