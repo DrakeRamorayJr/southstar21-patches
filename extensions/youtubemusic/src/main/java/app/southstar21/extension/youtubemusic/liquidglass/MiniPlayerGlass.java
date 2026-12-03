@@ -74,7 +74,7 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
     private final ViewGroup page;
     private final int miniPlayerId;
     private final int artId;
-    private final int spacerId, titleId, subtitleId, routeId, askId, playId;
+    private final int spacerId, metadataId, titleId, subtitleId, routeId, askId, playId;
     private final int pagerId, swipeTitleId, swipeSubtitleId, swipeThumbId;
     /** The album art: a card YouTube Music grows from the mini player into the full player. */
     private View art;
@@ -137,6 +137,7 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         this.miniPlayerId = miniPlayerId;
         this.artId = artId;
         this.spacerId = LiquidGlassNavBarPatch.id(activity, "mini_player_watch_fragment_spacer");
+        this.metadataId = LiquidGlassNavBarPatch.id(activity, "mini_player_metadata");
         this.titleId = LiquidGlassNavBarPatch.id(activity, "mini_player_title");
         this.subtitleId = LiquidGlassNavBarPatch.id(activity, "mini_player_subtitle");
         this.routeId = LiquidGlassNavBarPatch.id(activity, "mini_player_media_route_container");
@@ -209,9 +210,12 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         });
     }
 
-    /** The glass bar: the title and artist (a tap opens the player), then the buttons. */
+    /**
+     * The glass bar: the title and artist (a tap opens the player, a swipe sideways changes the
+     * song), then the buttons.
+     */
     private android.widget.LinearLayout makeChip() {
-        android.widget.LinearLayout bar = new android.widget.LinearLayout(page.getContext());
+        android.widget.LinearLayout bar = new SwipeChip(page.getContext());
         bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(0, 0, dp(4), 0);
@@ -227,10 +231,13 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         // A tap opens the player, like a tap on the mini player.
-        text.setOnClickListener(v -> {
-            if (miniPlayer != null) miniPlayer.performClick();
-        });
-        bar.addView(text, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        text.setOnClickListener(v -> openPlayer());
+        // In a box of its own, which clips it while it slides with a swipe: it never passes over
+        // the buttons.
+        android.widget.FrameLayout box = new android.widget.FrameLayout(page.getContext());
+        box.addView(text, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bar.addView(box, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         chipText = text;
 
         bar.addView(button(new Glyph(Glyph.PREVIOUS), "Previous", v -> {
@@ -265,6 +272,21 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         button.setOnClickListener(click);
         button.setLayoutParams(new android.widget.LinearLayout.LayoutParams(dp(BUTTON_SIZE_DP), dp(BUTTON_SIZE_DP)));
         return button;
+    }
+
+    /**
+     * Opens the player as a tap on the mini player does. YouTube Music listens for that tap on
+     * the mini player's metadata (or the page), not on the mini player itself: a click on the
+     * mini player did nothing.
+     */
+    private void openPlayer() {
+        View metadata = metadataId == 0 ? null : page.findViewById(metadataId);
+        for (View view : new View[]{metadata, miniPlayer, page}) {
+            if (view != null && view.hasOnClickListeners()) {
+                view.performClick();
+                return;
+            }
+        }
     }
 
     private boolean isPlaying() {
@@ -388,9 +410,12 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
             View mini = miniPlayer;
             Dock.playerShown = mini != null && isPlayerShown();
             float shown = mini == null || mini.getWidth() == 0 ? 0f : visibleAlpha(mini);
-            // With the queue sheet pulled up YouTube Music shows its mini player again (the small
-            // cover top right): still the open player, not one closing.
-            boolean pulled = sheetPulled();
+            // With the queue sheet pulled up, or a panel such as the lyrics or the comments over
+            // the open player, YouTube Music shows its mini player again as the bar at the top
+            // (the small cover top right): still the open player, not one closing.
+            // (Only while it shows: undocking whenever the player opens would lay it out again on
+            // every open and close.)
+            boolean pulled = sheetPulled() || shown > 0f && pageOpen();
             if (shown > 0f && pulled) shown = 0f;
             background.setGlassAlpha(shown);
             roundArt(shown);
@@ -795,7 +820,216 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private void hideChip() {
-        if (chip.getVisibility() != View.GONE) chip.setVisibility(View.GONE);
+        if (chip.getVisibility() == View.GONE) return;
+        chip.setVisibility(View.GONE);
+        // A swipe left halfway: the title back in its place for the next time.
+        chip.removeCallbacks(slideTitleIn);
+        chipText.animate().cancel();
+        chipText.setTranslationX(0f);
+        chipText.setAlpha(1f);
+        pendingSkip = 0;
+        titleOut = false;
+    }
+
+    // Swiping the glass bar sideways changes the song, like YouTube Music's own mini player:
+    // left for the next one, right for the previous one. The title follows the finger, leaves
+    // the way it was swiped, and the new song's title comes in from the other side.
+
+    /** The song a swipe went to: 1 the next, -1 the previous, 0 none waiting for its title. */
+    private int pendingSkip;
+    /** The old title is still sliding out. */
+    private boolean titleOut;
+    /** The new song's title arrived while the old one was sliding out. */
+    private boolean titleChanged;
+    /** Brings the title back in: when the new song's arrives, or after a while without it. */
+    private final Runnable slideTitleIn = this::slideTitleIn;
+
+    /** The title follows the finger, fading as it goes. */
+    private void dragTitle(float dx) {
+        chipText.animate().cancel();
+        float w = Math.max(1, chipText.getWidth());
+        chipText.setTranslationX(dx);
+        chipText.setAlpha(Math.max(0f, 1f - Math.abs(dx) / (w * 0.6f)));
+    }
+
+    /**
+     * Past a quarter of the title's width, or flung, the swipe changes the song; otherwise the
+     * title goes back.
+     */
+    private void endSwipe(float dx, float velocityX) {
+        float w = Math.max(1, chipText.getWidth());
+        float fling = 600 * density;
+        int skip = 0;
+        if (dx < 0 && (-dx > w * 0.25f || velocityX < -fling)) skip = 1;
+        else if (dx > 0 && (dx > w * 0.25f || velocityX > fling)) skip = -1;
+        if (skip == 0) {
+            settleTitle();
+            return;
+        }
+        MediaController c = controller();
+        if (c == null) {
+            settleTitle();
+            return;
+        }
+        if (skip > 0) {
+            c.getTransportControls().skipToNext();
+        } else {
+            // A few seconds into a song YouTube Music's previous starts it over (as its button
+            // does). Its own mini player's swipe goes to the song before: from the start, so
+            // does this.
+            if (position() > 2500) c.getTransportControls().seekTo(0);
+            c.getTransportControls().skipToPrevious();
+        }
+        // Read the new song soon, for its title.
+        nextRead = SystemClock.uptimeMillis() + 150;
+        pendingSkip = skip;
+        titleChanged = false;
+        titleOut = true;
+        chipText.animate()
+                .translationX(-skip * w * 0.5f)
+                .alpha(0f)
+                .setDuration(120)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                .withEndAction(() -> {
+                    titleOut = false;
+                    if (titleChanged) slideTitleIn();
+                    // Going back can start the same song over: its title never changes.
+                    else chip.postDelayed(slideTitleIn, 600);
+                })
+                .start();
+    }
+
+    /** Back to its place, as it was. */
+    private void settleTitle() {
+        chipText.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(180)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    private void slideTitleIn() {
+        if (pendingSkip == 0) return;
+        chip.removeCallbacks(slideTitleIn);
+        int skip = pendingSkip;
+        pendingSkip = 0;
+        chipText.animate().cancel();
+        chipText.setTranslationX(skip * Math.max(1, chipText.getWidth()) * 0.3f);
+        settleTitle();
+    }
+
+    /** Called with a new title: brings it in if a swipe is waiting for it. */
+    private void onTitleChanged() {
+        if (pendingSkip == 0) return;
+        if (titleOut) titleChanged = true;
+        else slideTitleIn();
+    }
+
+    /**
+     * The glass bar's layout, which also takes a sideways swipe. Taps go on to the title and the
+     * buttons as before: only a finger moving sideways past the touch slop becomes a swipe (they
+     * get a cancel then).
+     */
+    private final class SwipeChip extends android.widget.LinearLayout {
+        private final int slop;
+        private float downX, downY;
+        private boolean swiping;
+        private android.view.VelocityTracker velocity;
+
+        SwipeChip(android.content.Context context) {
+            super(context);
+            slop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    down(event);
+                    return false;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    track(event);
+                    return startsSwipe(event);
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    recycle();
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    // Only on the glass between the title and the buttons: kept, for a swipe.
+                    down(event);
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    track(event);
+                    if (!swiping) startsSwipe(event);
+                    if (swiping) dragTitle(event.getX() - downX);
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    track(event);
+                    if (swiping) {
+                        float vx = 0f;
+                        if (velocity != null) {
+                            velocity.computeCurrentVelocity(1000);
+                            vx = velocity.getXVelocity();
+                        }
+                        endSwipe(event.getX() - downX, vx);
+                    }
+                    swiping = false;
+                    recycle();
+                    return true;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (swiping) settleTitle();
+                    swiping = false;
+                    recycle();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        private void down(android.view.MotionEvent event) {
+            downX = event.getX();
+            downY = event.getY();
+            swiping = false;
+            recycle();
+            track(event);
+        }
+
+        /** Whether the finger has moved far enough sideways (more than up or down) to swipe. */
+        private boolean startsSwipe(android.view.MotionEvent event) {
+            if (swiping) return true;
+            float dx = event.getX() - downX, dy = event.getY() - downY;
+            if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy) * 1.5f) return false;
+            swiping = true;
+            // The title starts moving from here, without a jump.
+            downX += Math.signum(dx) * slop;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            return true;
+        }
+
+        private void track(android.view.MotionEvent event) {
+            if (velocity == null) velocity = android.view.VelocityTracker.obtain();
+            // In the screen's coordinates: the bar can move under the finger.
+            android.view.MotionEvent copy = android.view.MotionEvent.obtain(event);
+            copy.setLocation(event.getRawX(), event.getRawY());
+            velocity.addMovement(copy);
+            copy.recycle();
+        }
+
+        private void recycle() {
+            if (velocity != null) {
+                velocity.recycle();
+                velocity = null;
+            }
+        }
     }
 
     /** Copies the title and artist from YouTube Music's mini player; false if there's no title. */
@@ -831,6 +1065,7 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         }
         chipText.setText(text);
         chipText.setContentDescription(subtitle == null ? title : title + ", " + subtitle);
+        onTitleChanged();
         return true;
     }
 
@@ -902,6 +1137,17 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
     /** The sheet's top while collapsed, in the page's coordinates. */
     private int sheetRest = Integer.MAX_VALUE;
 
+    /**
+     * Whether the player page is up in the top half of the screen. The mini player only shows
+     * there as the open player's top bar (over the lyrics or the comments, which aren't the
+     * queue sheet): sliding up or down it is gone a third of the way from its rest.
+     */
+    private boolean pageOpen() {
+        if (!(page.getParent() instanceof View)) return false;
+        float top = page.getTop() + page.getTranslationY();
+        return top < ((View) page.getParent()).getHeight() / 2f;
+    }
+
     /** The mini player's alpha with its parents' up to the page: it fades as the player opens. */
     private float visibleAlpha(View view) {
         float alpha = 1f;
@@ -969,12 +1215,19 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         if (state == null || metadata == null) return -1f;
         long duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
         if (duration <= 0) return -1f;
+        return Math.max(0f, Math.min(1f, position() / (float) duration));
+    }
+
+    /** Where playback is in the song (ms), or 0 if unknown. */
+    private long position() {
+        PlaybackState state = playbackState();
+        if (state == null) return 0;
         long position = state.getPosition();
         if (state.getState() == PlaybackState.STATE_PLAYING && state.getLastPositionUpdateTime() > 0) {
             position += (long) ((SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime())
                     * state.getPlaybackSpeed());
         }
-        return Math.max(0f, Math.min(1f, position / (float) duration));
+        return Math.max(0, position);
     }
 
     /**
