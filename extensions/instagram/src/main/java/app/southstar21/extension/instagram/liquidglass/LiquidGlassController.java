@@ -63,6 +63,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private int appliedForWidth = -1;
     /** How much taller than Instagram's the pill was made when the padding was last applied. */
     private int appliedGrow = -1;
+    /** The side padding of Instagram's that the padding was last applied with (see sidePadding). */
+    private int keptPadLeft = -1, keptPadRight = -1;
     /** The NavbarStyle version the geometry and shadow were last applied for. */
     private int appliedStyleVersion = -1;
     /** Driving a preview in the settings rather than Instagram's bar. */
@@ -510,6 +512,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             appliedGrow = grow;
             appliedForWidth = -1;
         }
+        int padLeft = sidePadding(basePadLeft, true);
+        int padRight = sidePadding(basePadRight, false);
+        if (padLeft != keptPadLeft || padRight != keptPadRight) {
+            keptPadLeft = padLeft;
+            keptPadRight = padRight;
+            appliedForWidth = -1;
+        }
         if (lp != null && lp.height > 0) {
             int want = baseHeight - empty + gap + grow;
             if (lp.height != want) {
@@ -529,20 +538,44 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
 
         int side = dp(style.sideMarginDp);
         int maxPill = dp(MAX_PILL_WIDTH_DP);
-        int usable = width - basePadLeft - basePadRight;
+        int usable = width - padLeft - padRight;
         if (usable - 2 * side > maxPill) side = (usable - maxPill) / 2;
 
         int inner = dp(style.tabInsetDp);
-        appliedPadLeft = basePadLeft + side + inner;
+        appliedPadLeft = padLeft + side + inner;
         appliedPadTop = basePadTop + grow / 2;
-        appliedPadRight = basePadRight + side + inner;
+        appliedPadRight = padRight + side + inner;
         appliedPadBottom = basePadBottom + gap + (grow - grow / 2);
         appliedForWidth = width;
 
-        glass.setPillInsets(basePadLeft + side, basePadRight + side, basePadBottom + gap);
+        glass.setPillInsets(padLeft + side, padRight + side, basePadBottom + gap);
         bar.setPadding(appliedPadLeft, appliedPadTop, appliedPadRight, appliedPadBottom);
         relaidOut = true;
         bar.invalidateOutline();
+    }
+
+    /**
+     * How much of Instagram's side padding to keep: only what keeps the tabs clear of the system
+     * bars and the display cutout (in landscape). The newer floating bar (rolled out server side)
+     * also pads each side by 24dp for its own pill, and on top of the Side margin that made ours
+     * 48dp narrower than it was with the full width bar. Never more than Instagram's padding.
+     */
+    private int sidePadding(int base, boolean left) {
+        if (base <= 0) return base;
+        android.view.WindowInsets insets = bar.getRootWindowInsets();
+        // Not attached yet: keep Instagram's padding until the insets are known.
+        if (insets == null) return base;
+        int inset;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.graphics.Insets i = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            inset = left ? i.left : i.right;
+        } else {
+            inset = left ? insets.getSystemWindowInsetLeft() : insets.getSystemWindowInsetRight();
+        }
+        bar.getLocationInWindow(location);
+        int edge = left ? location[0] : bar.getRootView().getWidth() - (location[0] + bar.getWidth());
+        return Math.min(base, Math.max(0, inset - edge));
     }
 
     /**
