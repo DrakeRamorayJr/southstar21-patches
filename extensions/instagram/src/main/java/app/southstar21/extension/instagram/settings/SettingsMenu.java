@@ -35,7 +35,11 @@ import android.widget.Toast;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import app.southstar21.extension.instagram.compat.Compatibility;
 
@@ -60,13 +64,46 @@ public final class SettingsMenu {
     private final int background, card, textPrimary, textSecondary, textTertiary, divider, pressed;
 
     private Dialog dialog;
+    private FrameLayout root;
     private FrameLayout pages;
     private View restartBanner;
-    private boolean restartNeeded;
+    private TextView restartTitle, restartSummary;
+    /** Shown since a reset or a HushGram fix, which can't be undone by switching back. */
+    private boolean restartForced;
+    /** Each restart setting's value when it was first changed in this menu, by key. */
+    private final Map<String, Object> restartOriginal = new HashMap<>();
+    /** Restart settings now different from that value: key to the name shown in the banner. */
+    private final Map<String, String> restartChanged = new LinkedHashMap<>();
+    /** Names for the banner where a setting's own title says too little, e.g. a patch's "Enabled". */
+    private final Map<String, String> restartNames = new HashMap<>();
+    /** The "changed" dots on screen, by setting key. */
+    private final Map<String, List<View>> dots = new HashMap<>();
+    private View undoBar, undoDrain;
+    private TextView undoText;
+    private Runnable undoAction;
+    private final Runnable hideUndoLater = this::hideUndo;
+    /** What's typed in search, kept so the page comes back with it after opening a result. */
+    private String searchQuery = "";
+    /** A setting to scroll to and make glow on the next page pushed, after picking it in search. */
+    private String pendingReveal;
+    /** The icon of the row just tapped, flown into the next page's header. */
+    private View sharedIcon;
+    /** The system's predictive back callback (API 34+), registered while a page can be popped. */
+    private Object backCallback;
+    private boolean backRegistered;
+    /** The views of the page being dragged back by the predictive back gesture. */
+    private View backTop, backBelow;
     /** Open pages, the list at the bottom. */
     private final ArrayDeque<Page> stack = new ArrayDeque<>();
     /** Set while a page slides, so a quick second tap or back press can't mix up the pages. */
     private boolean animating;
+    /** Shown in the first page's back button: where the menu was opened from, or null for none. */
+    private String rootBackLabel;
+    /** Instagram's own views, slid along as the menu slides in or out over them. */
+    private final List<View> behind = new ArrayList<>();
+    /** Shades Instagram while the menu covers it. */
+    private View scrim;
+    private boolean closing;
 
     /** A page and how to rebuild it, so the list can refresh when you come back to it. */
     private interface Page {
@@ -74,8 +111,26 @@ public final class SettingsMenu {
     }
 
     public static void show(Activity activity) {
+        show(activity, null);
+    }
+
+    /**
+     * Opens the menu from the profile page's button: it grows out of {@code source} the way an
+     * app opens from its icon on iOS, while the profile zooms in a little behind it.
+     */
+    public static void show(Activity activity, View source) {
         Settings.init(activity);
-        new SettingsMenu(activity).open(false);
+        SettingsMenu menu = new SettingsMenu(activity);
+        menu.rootBackLabel = "Profile";
+        if (source != null && source.isAttachedToWindow()) {
+            int[] at = new int[2];
+            source.getLocationOnScreen(at);
+            // A rounded square, about the size of an app icon, centered on the button.
+            float side = Math.min(source.getHeight(), 44 * menu.density);
+            float cx = at[0] + source.getWidth() / 2f, cy = at[1] + source.getHeight() / 2f;
+            menu.origin = new android.graphics.RectF(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2);
+        }
+        menu.open(false);
     }
 
     /** Opens the menu on the Compatibility page, with the patch list behind it. */
@@ -104,24 +159,180 @@ public final class SettingsMenu {
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
             @Override
             public void onBackPressed() {
-                if (!pop()) super.onBackPressed();
+                if (!pop()) close();
             }
         };
-        dialog.setContentView(buildRoot());
+        // The menu's window is see-through: the menu slides in over Instagram, which slides a
+        // little to the left under a shade, like a pushed page on iOS.
+        FrameLayout shell = new FrameLayout(activity);
+        scrim = new View(activity);
+        scrim.setBackgroundColor(Color.BLACK);
+        scrim.setAlpha(0f);
+        shell.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        shell.addView(buildRoot(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.setContentView(shell);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setStatusBarColor(background);
-            window.setNavigationBarColor(background);
-            window.setBackgroundDrawable(new ColorDrawable(background));
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setWindowAnimations(0);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
+        Window app = activity.getWindow();
+        if (app != null && app.getDecorView() instanceof ViewGroup) {
+            ViewGroup decor = (ViewGroup) app.getDecorView();
+            for (int i = 0; i < decor.getChildCount(); i++) behind.add(decor.getChildAt(i));
+        }
+        dialog.setOnDismissListener(d -> {
+            // However the menu went away, Instagram goes back where it was.
+            for (View view : behind) {
+                view.setScaleX(1f);
+                view.setScaleY(1f);
+            }
+        });
         push(this::buildPatchList, false);
         if (compatibility) push(this::buildCompatibilityPage, false);
+        root.setAlpha(0f);
         dialog.show();
+        updateBackCallback();
+        root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                setOpenProgress(0f);
+                animateOpen(1f, OPEN_MS, OPEN_CURVE, null);
+                return true;
+            }
+        });
+    }
+
+    private static final long OPEN_MS = 520;
+    /** Quick out of the icon, a hint of overshoot, then settles: the iOS app-open feel. */
+    private static final PathInterpolator OPEN_CURVE = new PathInterpolator(0.25f, 1.08f, 0.35f, 1f);
+    private static final PathInterpolator CLOSE_CURVE = new PathInterpolator(0.3f, 0.8f, 0.3f, 1f);
+
+    /** Where the menu grows from and shrinks back into, on screen; null for the middle of the screen. */
+    private android.graphics.RectF origin;
+    private final android.graphics.RectF frame = new android.graphics.RectF();
+    private float frameRadius;
+
+    /** How far the menu has slid in: 0 off to the right, 1 covering Instagram. */
+    private float openProgress;
+    private android.animation.ValueAnimator openAnimator;
+
+    private static float lerp(float a, float b, float f) {
+        return a + (b - a) * f;
+    }
+
+    /**
+     * Places the menu {@code f} of the way from its icon (0) to full screen (1): a rounded card
+     * whose frame morphs from the icon's square to the screen, the menu scaled to its width inside.
+     */
+    private void setOpenProgress(float f) {
+        openProgress = f;
+        float width = root.getWidth(), height = root.getHeight();
+        if (width <= 0 || height <= 0) return;
+        // The shell around the menu never moves, so it maps screen positions to the menu's.
+        int[] at = new int[2];
+        ((View) root.getParent()).getLocationOnScreen(at);
+        android.graphics.RectF from = new android.graphics.RectF();
+        if (origin != null) {
+            from.set(origin);
+            from.offset(-at[0], -at[1]);
+        } else {
+            float side = 64 * density;
+            from.set(width / 2 - side / 2, height / 2 - side / 2, width / 2 + side / 2, height / 2 + side / 2);
+        }
+        frame.set(lerp(from.left, 0, f), lerp(from.top, 0, f), lerp(from.right, width, f), lerp(from.bottom, height, f));
+        float scale = frame.width() / width;
+        // Rounded like an icon at first, like the screen's corners on the way, square once it's there.
+        float radius = lerp(from.width() * 0.3f, 38 * density, Math.min(1f, f));
+        if (f > 0.9f) radius *= Math.max(0f, (1f - f) / 0.1f);
+        frameRadius = radius / Math.max(0.01f, scale);
+        float clipHeight = frame.height() / Math.max(0.01f, scale);
+
+        root.setPivotX(0f);
+        root.setPivotY(0f);
+        root.setScaleX(scale);
+        root.setScaleY(scale);
+        root.setTranslationX(frame.left);
+        root.setTranslationY(frame.top);
+        // The menu shows through as it leaves the icon.
+        root.setAlpha(Math.max(0f, Math.min(1f, f / 0.25f)));
+        boolean settled = f >= 1f;
+        root.setElevation(settled ? 0f : 16 * density / Math.max(0.2f, scale));
+        root.setClipToOutline(!settled);
+        if (!settled) {
+            int clipH = Math.round(Math.min(height, clipHeight));
+            float r = frameRadius;
+            root.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), clipH, r);
+                }
+            });
+        } else {
+            root.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        }
+
+        // Instagram zooms in toward the icon and dims, like the home screen behind an opening app.
+        float zoom = 1f + 0.08f * Math.max(0f, Math.min(1.1f, f));
+        float px = origin != null ? origin.centerX() : width / 2, py = origin != null ? origin.centerY() : height / 2;
+        for (View view : behind) {
+            view.setPivotX(px - view.getLeft());
+            view.setPivotY(py - view.getTop());
+            view.setScaleX(zoom);
+            view.setScaleY(zoom);
+        }
+        scrim.setAlpha((dark ? 0.5f : 0.25f) * Math.max(0f, Math.min(1f, f)));
+    }
+
+    private void animateOpen(float target, long duration, Runnable end) {
+        animateOpen(target, duration, CLOSE_CURVE, end);
+    }
+
+    private void animateOpen(float target, long duration, android.animation.TimeInterpolator curve, Runnable end) {
+        if (openAnimator != null) openAnimator.cancel();
+        android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(openProgress, target);
+        animator.setDuration(duration);
+        animator.setInterpolator(curve);
+        animator.addUpdateListener(a -> setOpenProgress((float) a.getAnimatedValue()));
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (!cancelled && end != null) end.run();
+            }
+        });
+        openAnimator = animator;
+        animator.start();
+    }
+
+    /** Slides the menu away to the right, Instagram coming back with it, then closes it. */
+    private void close() {
+        if (closing) return;
+        closing = true;
+        updateBackCallback();
+        hideKeyboard(root);
+        long duration = Math.max(200, Math.round(440 * Math.min(1f, openProgress)));
+        animateOpen(0f, duration, () -> {
+            if (dialog.isShowing()) dialog.dismiss();
+        });
     }
 
     private View buildRoot() {
-        FrameLayout root = new FrameLayout(activity);
+        root = new FrameLayout(activity);
         root.setBackgroundColor(background);
 
         pages = new FrameLayout(activity);
@@ -135,6 +346,13 @@ public final class SettingsMenu {
         root.addView(restartBanner, lp);
         restartBanner.setVisibility(View.GONE);
 
+        undoBar = buildUndoBar();
+        FrameLayout.LayoutParams undoLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        undoLp.setMargins(dp(12), 0, dp(12), dp(12));
+        root.addView(undoBar, undoLp);
+        undoBar.setVisibility(View.GONE);
+
         // The window is drawn edge to edge: keep the content clear of the status and nav bars.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -147,12 +365,19 @@ public final class SettingsMenu {
     // region Navigation
 
     private void push(Page page, boolean animate) {
+        View from = sharedIcon;
+        sharedIcon = null;
         if (animating) return;
         View previous = pages.getChildCount() > 0 ? pages.getChildAt(pages.getChildCount() - 1) : null;
         View view = page.build();
         stack.push(page);
         pages.addView(view);
+        updateBackCallback();
+        String reveal = pendingReveal;
+        pendingReveal = null;
+        if (reveal != null) view.postDelayed(() -> revealSetting(view, reveal), animate ? PUSH_MS : 60);
         if (!animate || previous == null) return;
+        if (from != null) flyIconAfterLayout(view, from, view.findViewWithTag("shared_icon"));
 
         float width = pages.getWidth() > 0 ? pages.getWidth() : activity.getResources().getDisplayMetrics().widthPixels;
         view.setTranslationX(width);
@@ -178,13 +403,31 @@ public final class SettingsMenu {
         View fresh = stack.peek().build();
         fresh.setTranslationX(below.getTranslationX());
         fresh.setAlpha(below.getAlpha());
+        fresh.setVisibility(View.VISIBLE);
         pages.removeView(below);
         pages.addView(fresh, index);
         restoreScroll(below, fresh);
+        updateBackCallback();
+
+        // The header icon flies back into its row, when the row is on screen.
+        Object key = top.getTag();
+        View header = top.findViewWithTag("shared_icon");
+        if (key instanceof String && ((String) key).startsWith("page:") && header != null) {
+            String rowTag = "row_icon:" + ((String) key).substring(5);
+            fresh.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    fresh.getViewTreeObserver().removeOnPreDrawListener(this);
+                    View row = fresh.findViewWithTag(rowTag);
+                    if (row != null) flyIcon(header, 0f, row, fresh.getTranslationX());
+                    return true;
+                }
+            });
+        }
 
         float width = pages.getWidth();
         fresh.animate().translationX(0f).alpha(1f).setDuration(PUSH_MS).setInterpolator(ease()).start();
-        top.animate().translationX(width).setDuration(PUSH_MS).setInterpolator(ease())
+        top.animate().translationX(width).scaleX(Math.min(1f, top.getScaleX())).setDuration(PUSH_MS).setInterpolator(ease())
                 .withEndAction(() -> {
                     pages.removeView(top);
                     animating = false;
@@ -196,8 +439,17 @@ public final class SettingsMenu {
         if (from instanceof ViewGroup && to instanceof ViewGroup) {
             ScrollView a = findScroll((ViewGroup) from), b = findScroll((ViewGroup) to);
             if (a != null && b != null) {
+                // Scrolled before the first frame, not after it: no flash of the top of the page,
+                // and the row an icon flies back into is already where it will stay.
                 int y = a.getScrollY();
-                b.post(() -> b.scrollTo(0, y));
+                b.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override
+                    public boolean onPreDraw() {
+                        b.getViewTreeObserver().removeOnPreDrawListener(this);
+                        b.scrollTo(0, y);
+                        return true;
+                    }
+                });
             }
         }
     }
@@ -214,6 +466,151 @@ public final class SettingsMenu {
         return new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
     }
 
+    /** Flies {@code from} into {@code to} once {@code page} is laid out, which happens on its first frame. */
+    private void flyIconAfterLayout(View page, View from, View to) {
+        if (to == null) return;
+        page.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                page.getViewTreeObserver().removeOnPreDrawListener(this);
+                flyIcon(from, 0f, to, page.getTranslationX());
+                return true;
+            }
+        });
+    }
+
+    /**
+     * Flies a copy of the icon {@code from} to where {@code to} will be once its page has slid
+     * {@code toShiftX} pixels back into place, hiding both meanwhile so only the copy moves.
+     */
+    private void flyIcon(View from, float fromShiftX, View to, float toShiftX) {
+        if (!(from instanceof ImageView) || root == null || from.getWidth() == 0 || to.getWidth() == 0) return;
+        int[] rootAt = new int[2], fromAt = new int[2], toAt = new int[2];
+        root.getLocationInWindow(rootAt);
+        from.getLocationInWindow(fromAt);
+        to.getLocationInWindow(toAt);
+        float fx = fromAt[0] - rootAt[0] - fromShiftX, fy = fromAt[1] - rootAt[1];
+        float tx = toAt[0] - rootAt[0] - toShiftX, ty = toAt[1] - rootAt[1];
+        if (ty < -to.getHeight() || ty > root.getHeight()) return;
+
+        ImageView copy = new ImageView(activity);
+        copy.setImageDrawable(((ImageView) from).getDrawable().getConstantState() != null
+                ? ((ImageView) from).getDrawable().getConstantState().newDrawable() : ((ImageView) from).getDrawable());
+        root.addView(copy, new FrameLayout.LayoutParams(from.getWidth(), from.getHeight()));
+        copy.setPivotX(0f);
+        copy.setPivotY(0f);
+        copy.setX(fx);
+        copy.setY(fy);
+        copy.setElevation(dp(8));
+        from.setAlpha(0f);
+        to.setAlpha(0f);
+        float scale = to.getWidth() / (float) from.getWidth();
+        copy.animate().x(tx).y(ty).scaleX(scale).scaleY(scale).setDuration(440)
+                .setInterpolator(new PathInterpolator(0.3f, 1.15f, 0.5f, 1f))
+                .withEndAction(() -> {
+                    to.setAlpha(1f);
+                    from.setAlpha(1f);
+                    root.removeView(copy);
+                }).start();
+    }
+
+    /**
+     * Lets the system's predictive back gesture drag the top page (Android 14+): it shrinks into a
+     * card that follows the finger, with the page underneath sliding in behind it.
+     */
+    private void updateBackCallback() {
+        if (android.os.Build.VERSION.SDK_INT < 34 || dialog == null) return;
+        // On the first page the gesture drags the whole menu off, back to Instagram.
+        boolean want = !closing;
+        if (want == backRegistered) return;
+        android.window.OnBackInvokedDispatcher dispatcher = dialog.getOnBackInvokedDispatcher();
+        if (backCallback == null) backCallback = new android.window.OnBackAnimationCallback() {
+            boolean closeDrag;
+
+            @Override
+            public void onBackStarted(android.window.BackEvent event) {
+                closeDrag = stack.size() <= 1 && !animating;
+                if (closeDrag) {
+                    if (openAnimator != null) openAnimator.cancel();
+                } else {
+                    startBackDrag();
+                }
+            }
+
+            @Override
+            public void onBackProgressed(android.window.BackEvent event) {
+                if (closeDrag) setOpenProgress(1f - 0.55f * event.getProgress());
+                else dragBack(event.getProgress(), event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT);
+            }
+
+            @Override
+            public void onBackInvoked() {
+                if (closeDrag) {
+                    closeDrag = false;
+                    close();
+                    return;
+                }
+                backTop = backBelow = null;
+                if (!pop()) close();
+            }
+
+            @Override
+            public void onBackCancelled() {
+                if (closeDrag) {
+                    closeDrag = false;
+                    animateOpen(1f, 300, OPEN_CURVE, null);
+                } else {
+                    cancelBackDrag();
+                }
+            }
+        };
+        android.window.OnBackInvokedCallback callback = (android.window.OnBackInvokedCallback) backCallback;
+        if (want) dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+        else dispatcher.unregisterOnBackInvokedCallback(callback);
+        backRegistered = want;
+    }
+
+    private void startBackDrag() {
+        if (animating || pages.getChildCount() < 2) return;
+        backTop = pages.getChildAt(pages.getChildCount() - 1);
+        backBelow = pages.getChildAt(pages.getChildCount() - 2);
+        backBelow.setVisibility(View.VISIBLE);
+        backTop.setClipToOutline(true);
+    }
+
+    private void dragBack(float progress, boolean fromRight) {
+        if (backTop == null) return;
+        float width = pages.getWidth();
+        float eased = 1f - (1f - progress) * (1f - progress);
+        float scale = 1f - 0.1f * eased;
+        backTop.setScaleX(scale);
+        backTop.setScaleY(scale);
+        backTop.setTranslationX((fromRight ? -1 : 1) * dp(40) * eased);
+        float radius = dp(28) * eased;
+        backTop.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        backBelow.setTranslationX(-width * 0.3f * (1f - eased * 0.6f));
+        backBelow.setAlpha(0.6f + 0.25f * eased);
+    }
+
+    private void cancelBackDrag() {
+        View top = backTop, below = backBelow;
+        backTop = backBelow = null;
+        if (top == null) return;
+        float width = pages.getWidth();
+        top.animate().scaleX(1f).scaleY(1f).translationX(0f).setDuration(220).setInterpolator(ease())
+                .withEndAction(() -> {
+                    top.setClipToOutline(false);
+                    top.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                }).start();
+        below.animate().translationX(-width * 0.3f).alpha(0.6f).setDuration(220).setInterpolator(ease())
+                .withEndAction(() -> below.setVisibility(View.INVISIBLE)).start();
+    }
+
     // endregion
 
     // region Pages
@@ -221,20 +618,33 @@ public final class SettingsMenu {
     private View buildPatchList() {
         LinearLayout list = pageList();
 
-        // southstar21.dev logo, centered, in the brand kit's colours for this theme.
+        // southstar21.dev logo, centered, the glass one from the README for this theme. Its view
+        // is taller than the 26dp lettering, to leave room for the shadow.
         ImageView logo = new ImageView(activity);
         logo.setImageDrawable(new Logo(dark));
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setContentDescription("southstar21.dev");
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(26));
-        logoParams.setMargins(dp(12), dp(8), dp(12), 0);
+        float logoUnit = dp(26) / Logo.HEIGHT;
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round((Logo.HEIGHT + Logo.PAD_TOP + Logo.PAD_BOTTOM) * logoUnit));
+        logoParams.setMargins(dp(12), Math.max(0, dp(8) - Math.round(Logo.PAD_TOP * logoUnit)), dp(12), 0);
         list.addView(logo, logoParams);
         TextView subtitle = text("southstar21 Patches for Instagram", 15, textSecondary, false);
+        subtitle.setTag("bar_anchor");
         subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(dp(4), dp(10), dp(4), dp(8));
+        subtitle.setPadding(dp(4), Math.max(0, dp(10) - Math.round(Logo.PAD_BOTTOM * logoUnit)), dp(4), dp(8));
         list.addView(subtitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        int searchable = searchIndex().size();
+        if (searchable > 0) {
+            TextView search = searchField("Search " + searchable + " settings");
+            search.setOnClickListener(v -> {
+                if (!animating) push(this::buildSearchPage, true);
+            });
+            LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            searchLp.topMargin = dp(8);
+            list.addView(search, searchLp);
+        }
 
         List<PatchSettings> patches = Settings.includedPatches();
         if (patches.isEmpty()) {
@@ -282,7 +692,7 @@ public final class SettingsMenu {
         }
         list.addView(app);
 
-        return page(null, list);
+        return page(rootBackLabel, "Patches", list, null);
     }
 
     /** The Compatibility row on the first page: a tick when nothing clashes, else how many settings do. */
@@ -315,6 +725,7 @@ public final class SettingsMenu {
         icon.setImageDrawable(Icons.tile(ok ? Icons.Glyph.CHECK : Icons.Glyph.WARNING, ok ? GREEN : ORANGE, density));
         header.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(64)));
         TextView name = text("HushGram", 24, textPrimary, true);
+        name.setTag("bar_anchor");
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(12), 0, 0);
         header.addView(name);
@@ -333,7 +744,7 @@ public final class SettingsMenu {
             list.addView(card);
             list.addView(sectionFooter("If you also patch Instagram with HushGram, the settings of it that "
                     + "clash with these patches show up here."));
-            return page("Patches", list);
+            return tagged(page("Patches", "HushGram", list, null), "HushGram", icon);
         }
 
         if (Compatibility.hushGramPaused()) {
@@ -379,7 +790,7 @@ public final class SettingsMenu {
         }));
         list.addView(open);
         list.addView(sectionFooter("They also open from the top of Instagram's Settings and activity."));
-        return page("Patches", list);
+        return tagged(page("Patches", "HushGram", list, null), "HushGram", icon);
     }
 
     /** An icon, a title and a summary, with nothing to tap. */
@@ -437,6 +848,7 @@ public final class SettingsMenu {
         TextView name = text(patch.title, 24, textPrimary, true);
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(12), 0, 0);
+        name.setTag("bar_anchor");
         header.addView(name);
         if (!TextUtils.isEmpty(patch.description)) {
             TextView description = text(patch.description, 15, textSecondary, false);
@@ -461,9 +873,19 @@ public final class SettingsMenu {
 
         list.addView(sectionHeader(null));
         LinearLayout main = cardView();
-        main.addView(switchRow(patch.enabled, "Enabled", null,
-                enabled -> setEnabled(dependent, enabled)));
+        restartNames.put(patch.enabled.key, patch.title);
+        TextView offHint = text("While it's off, Instagram works as without the patch. Your settings here are kept.",
+                13, textSecondary, false);
+        offHint.setPadding(dp(16), dp(7), dp(16), 0);
+        offHint.setVisibility(patch.enabled.get() ? View.GONE : View.VISIBLE);
+        main.addView(switchRow(patch.enabled, "Enabled", null, enabled -> {
+            setEnabled(dependent, enabled);
+            if (enabled) Motion.collapse(offHint);
+            else Motion.expand(offHint);
+        }));
         list.addView(main);
+        list.addView(offHint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (patch.header != null) {
             View block = null;
@@ -502,17 +924,15 @@ public final class SettingsMenu {
         resetText.setGravity(Gravity.CENTER);
         resetText.setMinHeight(dp(50));
         resetText.setBackground(ripple());
-        resetText.setOnClickListener(v -> confirm("Reset " + patch.title + "?",
-                "Its settings go back to the defaults chosen in Morphe Manager.", "Reset", () -> {
-                    patch.reset();
-                    markRestartNeeded();
-                    replaceTop();
-                }));
+        resetText.setOnClickListener(v -> resetWithUndo(patch.allSettings(), patch.title + " reset to defaults",
+                patch::reset, true));
         reset.addView(resetText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         list.addView(reset);
+        list.addView(sectionFooter("A blue dot marks a setting you changed from its default. Long press "
+                + "a setting to put it back on its own."));
 
-        return page("Patches", list);
+        return tagged(page("Patches", patch.title, list, null), patch.title, icon);
     }
 
     /**
@@ -530,11 +950,9 @@ public final class SettingsMenu {
         resetText.setGravity(Gravity.CENTER);
         resetText.setMinHeight(dp(50));
         resetText.setBackground(ripple());
-        resetText.setOnClickListener(v -> confirm("Reset " + page.title + "?",
-                "Everything on this page goes back to its default.", "Reset", () -> {
-                    for (Setting setting : page.settings) setting.reset();
-                    replaceTop();
-                }));
+        resetText.setOnClickListener(v -> resetWithUndo(page.settings, page.title + " reset to defaults", () -> {
+            for (Setting setting : page.settings) setting.reset();
+        }, false));
         reset.addView(resetText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         list.addView(reset);
@@ -545,7 +963,7 @@ public final class SettingsMenu {
         } catch (Throwable t) {
             android.util.Log.e("southstar21", "Preview failed", t);
         }
-        return page(patch.title, list, preview);
+        return page(patch.title, null, list, preview);
     }
 
     /**
@@ -557,38 +975,52 @@ public final class SettingsMenu {
     private void addGroups(LinearLayout list, PatchSettings patch, List<SettingsGroup> groups,
                            List<View> dependent, boolean live) {
         helpPatch = patch;
+        Map<BooleanSetting, List<View>> folds = new HashMap<>();
         for (SettingsGroup group : groups) {
             View headerView = sectionHeader(group.title);
             list.addView(headerView);
             LinearLayout groupCard = cardView();
-            List<Setting> shown = new ArrayList<>();
             for (Setting setting : group.settings) {
-                if (setting.shownWhen == null || setting.shownWhen.get()) shown.add(setting);
-            }
-            for (int i = 0; i < shown.size(); i++) {
-                Setting setting = shown.get(i);
-                if (i > 0) groupCard.addView(dividerView(false));
+                View row;
                 if (setting instanceof TimeSetting) {
-                    groupCard.addView(timeRow((TimeSetting) setting));
+                    row = timeRow((TimeSetting) setting);
                 } else if (setting instanceof StringSetting) {
-                    groupCard.addView(textRow((StringSetting) setting));
+                    row = textRow((StringSetting) setting);
                 } else if (setting instanceof ActionSetting) {
-                    groupCard.addView(buttonRow((ActionSetting) setting));
+                    row = buttonRow((ActionSetting) setting);
                 } else if (setting instanceof IntSetting) {
-                    groupCard.addView(sliderRow((IntSetting) setting, live));
+                    row = sliderRow((IntSetting) setting, live);
                 } else if (setting instanceof ChoiceSetting) {
-                    groupCard.addView(choiceRow((ChoiceSetting) setting));
+                    row = choiceRow((ChoiceSetting) setting);
                 } else {
-                    // Switching a setting that others depend on shows or hides them.
-                    boolean hasDependents = false;
-                    for (Setting other : patch.settings) {
-                        if (other.shownWhen == setting) hasDependents = true;
-                    }
-                    for (Setting other : patch.customizeSettings) {
-                        if (other.shownWhen == setting) hasDependents = true;
-                    }
-                    groupCard.addView(switchRow((BooleanSetting) setting, setting.title, setting.summary,
-                            hasDependents ? checked -> replaceTop() : null));
+                    // Switching a setting that others depend on unfolds or folds them away.
+                    BooleanSetting parent = (BooleanSetting) setting;
+                    row = switchRow(parent, setting.title, setting.summary, checked -> {
+                        List<View> children = folds.get(parent);
+                        if (children == null) return;
+                        for (View child : children) {
+                            if (checked) Motion.expand(child);
+                            else Motion.collapse(child);
+                        }
+                    });
+                }
+                row.setTag("setting:" + setting.key);
+                boolean first = groupCard.getChildCount() == 0;
+                if (setting.shownWhen != null) {
+                    // Divider and row fold together.
+                    LinearLayout fold = new LinearLayout(activity);
+                    fold.setOrientation(LinearLayout.VERTICAL);
+                    if (!first) fold.addView(dividerView(false));
+                    fold.addView(row);
+                    fold.setVisibility(setting.shownWhen.get() ? View.VISIBLE : View.GONE);
+                    List<View> children = folds.get(setting.shownWhen);
+                    if (children == null) folds.put(setting.shownWhen, children = new ArrayList<>());
+                    children.add(fold);
+                    groupCard.addView(fold, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                } else {
+                    if (!first) groupCard.addView(dividerView(false));
+                    groupCard.addView(row);
                 }
             }
             list.addView(groupCard);
@@ -621,7 +1053,7 @@ public final class SettingsMenu {
 
         addAboutSection(list, "What it does", patch.aboutWhat);
         addAboutSection(list, "What it's for", patch.aboutWhy);
-        return page(patch.title, list);
+        return page(patch.title, null, list, null);
     }
 
     private void addAboutSection(LinearLayout list, String title, String body) {
@@ -650,12 +1082,20 @@ public final class SettingsMenu {
      * A page: a top bar with a back button, and the scrolling content. On the first page
      * the back button closes the menu.
      */
-    private View page(String backLabel, LinearLayout content) {
-        return page(backLabel, content, null);
+    /** Marks a page and its header icon so the icon can fly to and from the row that opened it. */
+    private static View tagged(View page, String key, View icon) {
+        page.setTag("page:" + key);
+        icon.setTag("shared_icon");
+        return page;
     }
 
-    /** A page with {@code pinned} (e.g. a live preview) fixed between the top bar and the content. */
-    private View page(String backLabel, LinearLayout content, View pinned) {
+    /**
+     * A page with {@code pinned} (e.g. a live preview) fixed between the top bar and the content.
+     *
+     * @param barTitle shown small in the top bar once the page's own title (tagged "bar_anchor")
+     *                 has scrolled under it; null for none
+     */
+    private View page(String backLabel, String barTitle, LinearLayout content, View pinned) {
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(background);
@@ -676,10 +1116,27 @@ public final class SettingsMenu {
         }
         back.setBackground(ripple());
         back.setOnClickListener(v -> {
-            if (!pop()) dialog.dismiss();
+            if (!pop()) close();
         });
         bar.addView(back, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48),
                 Gravity.START | Gravity.CENTER_VERTICAL));
+        TextView barTitleView = null;
+        View hairline = new View(activity);
+        hairline.setBackgroundColor(divider);
+        hairline.setAlpha(0f);
+        bar.addView(hairline, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.max(1, Math.round(0.5f * density)), Gravity.BOTTOM));
+        if (barTitle != null) {
+            barTitleView = text(barTitle, 17, textPrimary, true);
+            barTitleView.setSingleLine(true);
+            barTitleView.setEllipsize(TextUtils.TruncateAt.END);
+            barTitleView.setGravity(Gravity.CENTER);
+            barTitleView.setAlpha(0f);
+            FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            titleLp.leftMargin = titleLp.rightMargin = dp(104);
+            bar.addView(barTitleView, titleLp);
+        }
         page.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
         if (pinned != null) {
@@ -695,6 +1152,22 @@ public final class SettingsMenu {
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         scroll.addView(content);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // The title fades into the bar, with a hairline under it, as the page's own title scrolls away.
+        TextView titleView = barTitleView;
+        View anchor = content.findViewWithTag("bar_anchor");
+        if (titleView != null && anchor == null) titleView.setAlpha(1f);
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            hairline.setAlpha(Math.min(1f, y / (float) dp(12)));
+            if (titleView == null || anchor == null) return;
+            int bottom = anchor.getBottom();
+            for (View p = (View) anchor.getParent(); p != null && p != content; p = (View) p.getParent()) {
+                bottom += p.getTop();
+            }
+            float f = Math.max(0f, Math.min(1f, (y - bottom + dp(6)) / (float) dp(22)));
+            titleView.setAlpha(f);
+            titleView.setTranslationY((1f - f) * dp(6));
+        });
         return page;
     }
 
@@ -704,6 +1177,326 @@ public final class SettingsMenu {
         // Room at the bottom for the restart banner.
         list.setPadding(dp(16), 0, dp(16), dp(104));
         return list;
+    }
+
+    // endregion
+
+    // region Search
+
+    /** A setting as search finds it: its patch, the customization page it's on (or null) and its group. */
+    private static final class Hit {
+        final PatchSettings patch;
+        final PatchSettings.CustomizePage page;
+        final String group;
+        final Setting setting;
+
+        Hit(PatchSettings patch, PatchSettings.CustomizePage page, String group, Setting setting) {
+            this.patch = patch;
+            this.page = page;
+            this.group = group;
+            this.setting = setting;
+        }
+    }
+
+    /** Every setting with a row, in menu order, each once. */
+    private static List<Hit> searchIndex() {
+        List<Hit> hits = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (PatchSettings patch : Settings.includedPatches()) {
+            for (SettingsGroup group : patch.groups) {
+                for (Setting s : group.settings) {
+                    if (seen.add(s.key)) hits.add(new Hit(patch, null, group.title, s));
+                }
+            }
+            for (PatchSettings.CustomizePage page : patch.customizePages) {
+                for (SettingsGroup group : page.groups) {
+                    for (Setting s : group.settings) {
+                        if (seen.add(s.key)) hits.add(new Hit(patch, page, group.title, s));
+                    }
+                }
+            }
+        }
+        return hits;
+    }
+
+    /** A rounded field with a magnifier, as on the first page and the search page. */
+    private TextView searchField(String hint) {
+        TextView field = text(hint, 16, textSecondary, false);
+        field.setGravity(Gravity.CENTER_VERTICAL);
+        field.setSingleLine(true);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(dark ? 0xFF1C1C1E : 0xFFE3E3E8);
+        shape.setCornerRadius(dp(12));
+        field.setBackground(shape);
+        field.setPadding(dp(12), 0, dp(12), 0);
+        field.setCompoundDrawablePadding(dp(8));
+        field.setCompoundDrawablesRelative(magnifier(), null, null, null);
+        return field;
+    }
+
+    private android.graphics.drawable.Drawable magnifier() {
+        int size = dp(18);
+        int color = textSecondary;
+        android.graphics.drawable.Drawable d = new android.graphics.drawable.Drawable() {
+            private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            public void draw(android.graphics.Canvas canvas) {
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setStrokeWidth(2 * density);
+                paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                paint.setColor(color);
+                float s = getBounds().width();
+                canvas.drawCircle(s * 0.44f, s * 0.44f, s * 0.3f, paint);
+                canvas.drawLine(s * 0.66f, s * 0.66f, s * 0.88f, s * 0.88f, paint);
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+            }
+
+            @Override
+            public void setColorFilter(android.graphics.ColorFilter filter) {
+            }
+
+            @Override
+            public int getOpacity() {
+                return android.graphics.PixelFormat.TRANSLUCENT;
+            }
+        };
+        d.setBounds(0, 0, size, size);
+        return d;
+    }
+
+    /** Search across every setting: by name, by what it does, or by words in its help. */
+    private View buildSearchPage() {
+        LinearLayout list = pageList();
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(dark ? 0xFF1C1C1E : 0xFFE3E3E8);
+        shape.setCornerRadius(dp(12));
+        box.setBackground(shape);
+        box.setPadding(dp(12), 0, dp(6), 0);
+        ImageView glass = new ImageView(activity);
+        glass.setImageDrawable(magnifier());
+        box.addView(glass, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        EditText field = new EditText(activity);
+        field.setBackground(null);
+        field.setSingleLine(true);
+        field.setHint("Search settings");
+        field.setHintTextColor(textTertiary);
+        field.setTextColor(textPrimary);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        field.setPadding(dp(8), 0, dp(4), 0);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        field.setText(searchQuery);
+        field.setSelection(field.getText().length());
+        box.addView(field, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        TextView clear = text("\u2715", 13, textSecondary, true);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("Clear");
+        clear.setOnClickListener(v -> field.setText(""));
+        box.addView(clear, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        LinearLayout results = new LinearLayout(activity);
+        results.setOrientation(LinearLayout.VERTICAL);
+        list.addView(results);
+        renderResults(results, searchQuery);
+        clear.setVisibility(searchQuery.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                searchQuery = s.toString();
+                clear.setVisibility(searchQuery.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+                renderResults(results, searchQuery);
+            }
+        });
+        field.setOnEditorActionListener((v, actionId, event) -> {
+            hideKeyboard(field);
+            return true;
+        });
+
+        View page = page("Patches", null, list, box);
+        if (searchQuery.isEmpty()) {
+            field.postDelayed(() -> {
+                field.requestFocus();
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                        activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(field, 0);
+            }, PUSH_MS);
+        }
+        return page;
+    }
+
+    private void hideKeyboard(View view) {
+        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+    }
+
+    private void renderResults(LinearLayout results, String query) {
+        results.removeAllViews();
+        String q = query.trim().toLowerCase(java.util.Locale.ROOT);
+        List<Hit> all = searchIndex();
+        if (q.isEmpty()) {
+            int patches = Settings.includedPatches().size();
+            results.addView(sectionFooter("Search the " + all.size() + " settings of your " + patches
+                    + (patches == 1 ? " patch" : " patches") + " by their name, what they do, or words in their help."));
+            return;
+        }
+        // Name matches first, then what it does, then its help.
+        List<Hit> found = new ArrayList<>();
+        for (int pass = 0; pass < 3; pass++) {
+            for (Hit hit : all) {
+                if (found.contains(hit)) continue;
+                String text = pass == 0 ? hit.setting.title : pass == 1 ? hit.setting.summary : hit.setting.help;
+                if (text != null && text.toLowerCase(java.util.Locale.ROOT).contains(q)) found.add(hit);
+            }
+        }
+        if (found.isEmpty()) {
+            results.addView(sectionFooter("No setting matches \u201C" + query.trim() + "\u201D."));
+            return;
+        }
+        Map<PatchSettings, List<Hit>> byPatch = new LinkedHashMap<>();
+        for (Hit hit : found) {
+            List<Hit> list = byPatch.get(hit.patch);
+            if (list == null) byPatch.put(hit.patch, list = new ArrayList<>());
+            list.add(hit);
+        }
+        for (Map.Entry<PatchSettings, List<Hit>> entry : byPatch.entrySet()) {
+            results.addView(sectionHeader(entry.getKey().title));
+            LinearLayout card = cardView();
+            List<Hit> hits = entry.getValue();
+            for (int i = 0; i < hits.size(); i++) {
+                if (i > 0) card.addView(dividerView(true));
+                card.addView(resultRow(hits.get(i), q));
+            }
+            results.addView(card);
+        }
+        results.addView(sectionFooter(found.size() + (found.size() == 1 ? " setting" : " settings") + " in "
+                + byPatch.size() + (byPatch.size() == 1 ? " patch." : " patches.")));
+    }
+
+    private View resultRow(Hit hit, String q) {
+        Setting s = hit.setting;
+        LinearLayout row = rowContainer(dp(60));
+        View icon = iconView(hit.patch.glyph, hit.patch.color, 30);
+        row.addView(icon);
+
+        LinearLayout labels = new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text(s.title, 16, textPrimary, false);
+        title.setText(highlight(s.title, q));
+        labels.addView(title);
+        String where;
+        String lowerTitle = s.title.toLowerCase(java.util.Locale.ROOT);
+        String summary = s.summary == null ? "" : s.summary;
+        if (!lowerTitle.contains(q) && !summary.toLowerCase(java.util.Locale.ROOT).contains(q) && s.help != null) {
+            where = "In its help: " + snippet(s.help, q);
+        } else {
+            where = hit.page != null ? hit.page.title + (hit.group != null ? " \u203A " + hit.group : "")
+                    : (hit.group != null ? hit.group : hit.patch.title);
+            if (s.shownWhen != null && !s.shownWhen.get()) where += ". Shows when " + s.shownWhen.title + " is on";
+        }
+        TextView sub = text(where, 13, textSecondary, false);
+        sub.setText(highlight(where, q));
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setPadding(0, dp(2), dp(8), 0);
+        labels.addView(sub);
+        LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelsLp.leftMargin = dp(12);
+        row.addView(labels, labelsLp);
+
+        String value = valueText(s);
+        if (value != null) row.addView(text(value, 15, textSecondary, false));
+        row.setBackground(ripple());
+        squeezeOnPress(row, icon);
+        row.setOnClickListener(v -> {
+            if (animating) return;
+            hideKeyboard(v);
+            if (hit.page == null) {
+                pendingReveal = s.key;
+                push(() -> buildPatchPage(hit.patch), true);
+            } else {
+                push(() -> buildPatchPage(hit.patch), false);
+                pendingReveal = s.key;
+                push(() -> buildCustomizePage(hit.patch, hit.page), true);
+            }
+        });
+        return row;
+    }
+
+    /** {@code text} with each place {@code q} appears in it tinted. */
+    private CharSequence highlight(String text, String q) {
+        android.text.SpannableString span = new android.text.SpannableString(text);
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        for (int at = lower.indexOf(q); at >= 0 && !q.isEmpty(); at = lower.indexOf(q, at + q.length())) {
+            span.setSpan(new android.text.style.BackgroundColorSpan((ACCENT & 0x00FFFFFF) | 0x4D000000), at,
+                    at + q.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            span.setSpan(new android.text.style.ForegroundColorSpan(textPrimary), at, at + q.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return span;
+    }
+
+    /** A few words of {@code text} around where {@code q} appears. */
+    private static String snippet(String text, String q) {
+        int at = text.toLowerCase(java.util.Locale.ROOT).indexOf(q);
+        if (at < 0) return text;
+        int start = Math.max(0, text.lastIndexOf(' ', Math.max(0, at - 24)) + 1);
+        int end = Math.min(text.length(), at + q.length() + 40);
+        int space = text.indexOf(' ', end);
+        if (space > 0 && space < end + 12) end = space;
+        return (start > 0 ? "\u2026" : "") + text.substring(start, end) + (end < text.length() ? "\u2026" : "");
+    }
+
+    /** A setting's current value in words, for search results. */
+    private String valueText(Setting s) {
+        if (s instanceof BooleanSetting) return ((BooleanSetting) s).get() ? "On" : "Off";
+        if (s instanceof IntSetting) return format((IntSetting) s, ((IntSetting) s).get());
+        if (s instanceof ChoiceSetting) return choiceLabel((ChoiceSetting) s, ((ChoiceSetting) s).get());
+        if (s instanceof TimeSetting) return TimeSetting.format(((TimeSetting) s).get());
+        return null;
+    }
+
+    /** Scrolls {@code page} to the setting's row and makes it glow twice, so it's easy to find. */
+    private void revealSetting(View page, String key) {
+        View row = page.findViewWithTag("setting:" + key);
+        if (row == null || !(page instanceof ViewGroup) || !row.isShown()) return;
+        ScrollView scroll = findScroll((ViewGroup) page);
+        if (scroll == null) return;
+        int top = row.getTop();
+        for (View p = (View) row.getParent(); p != null && p != scroll; p = (View) p.getParent()) top += p.getTop();
+        scroll.smoothScrollTo(0, Math.max(0, top - dp(120)));
+        ColorDrawable glow = new ColorDrawable((ACCENT & 0x00FFFFFF) | 0x55000000);
+        glow.setAlpha(0);
+        row.setForeground(glow);
+        android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animator.setStartDelay(250);
+        animator.setDuration(1500);
+        animator.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            glow.setAlpha(Math.round(255 * Math.abs((float) Math.sin(f * Math.PI * 2))));
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                row.setForeground(null);
+            }
+        });
+        animator.start();
     }
 
     // endregion
@@ -718,28 +1511,55 @@ public final class SettingsMenu {
     private View navigationRow(Icons.Glyph glyph, int color, String title, String summary, String status,
                                Runnable onClick) {
         LinearLayout row = rowContainer(dp(60));
-        row.addView(iconView(glyph, color, 32));
+        View icon = iconView(glyph, color, 32);
+        icon.setTag("row_icon:" + title);
+        row.addView(icon);
 
         LinearLayout labels = labels(title, summary, true);
         LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         labelsLp.leftMargin = dp(12);
         row.addView(labels, labelsLp);
 
-        TextView value = text(status, 16, textSecondary, false);
-        value.setPadding(dp(8), 0, dp(2), 0);
-        row.addView(value);
+        boolean pill = "On".equals(status) || "Off".equals(status);
+        TextView value = text(status, pill ? 13 : 16, textSecondary, pill);
+        if (pill) {
+            boolean on = "On".equals(status);
+            int fg = on ? (dark ? 0xFF30D158 : 0xFF248A3D) : textSecondary;
+            value.setTextColor(fg);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setCornerRadius(dp(10));
+            shape.setColor(on ? (fg & 0x00FFFFFF) | 0x29000000 : (dark ? 0xFF2C2C2E : 0xFFE5E5EA));
+            value.setBackground(shape);
+            value.setPadding(dp(9), dp(3), dp(9), dp(3));
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            pillLp.leftMargin = dp(8);
+            pillLp.rightMargin = dp(4);
+            row.addView(value, pillLp);
+        } else {
+            value.setPadding(dp(8), 0, dp(2), 0);
+            row.addView(value);
+        }
         ImageView chevron = new ImageView(activity);
         chevron.setImageDrawable(Icons.chevron(textTertiary, density, false));
         row.addView(chevron, new LinearLayout.LayoutParams(dp(18), dp(18)));
 
         row.setBackground(ripple());
-        row.setOnClickListener(v -> onClick.run());
+        squeezeOnPress(row, icon);
+        row.setOnClickListener(v -> {
+            if (animating) return;
+            sharedIcon = icon;
+            onClick.run();
+            sharedIcon = null;
+        });
         return row;
     }
 
     private View actionRow(Icons.Glyph glyph, int color, String title, int titleColor, Runnable onClick) {
         LinearLayout row = rowContainer(dp(52));
-        row.addView(iconView(glyph, color, 30));
+        View icon = iconView(glyph, color, 30);
+        row.addView(icon);
+        squeezeOnPress(row, icon);
         TextView label = text(title, 16, titleColor, false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.leftMargin = dp(12);
@@ -831,19 +1651,31 @@ public final class SettingsMenu {
         LinearLayout row = rowContainer(dp(52));
         row.addView(labels(title, summary, false, setting), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch toggle = new Switch(activity);
-        toggle.setChecked(setting.get());
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        toggle.setThumbTintList(new ColorStateList(states, new int[]{Color.WHITE, dark ? 0xFFCCCCCC : Color.WHITE}));
-        toggle.setTrackTintList(new ColorStateList(states, new int[]{GREEN, dark ? 0xFF39393D : 0xFFE9E9EA}));
-        toggle.setOnCheckedChangeListener((button, checked) -> {
+        SpringSwitch toggle = new SpringSwitch(activity, dark, GREEN);
+        toggle.setChecked(setting.get(), false);
+        toggle.setContentDescription(title);
+        toggle.setListener(checked -> {
             setting.set(checked);
-            if (setting.requiresRestart) markRestartNeeded();
+            trackChange(setting, !checked, checked);
+            refreshDots(setting);
             if (listener != null) listener.onChanged(checked);
         });
-        row.addView(toggle);
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        toggleLp.leftMargin = dp(8);
+        row.addView(toggle, toggleLp);
         row.setBackground(ripple());
         row.setOnClickListener(v -> toggle.toggle());
+        // Pressing anywhere on the row stretches the thumb, as if the switch itself were held.
+        row.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) toggle.hold(true);
+            else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                toggle.hold(false);
+            }
+            return false;
+        });
+        if (!"Enabled".equals(title) || summary != null) attachLongPress(row, setting);
         return row;
     }
 
@@ -884,29 +1716,91 @@ public final class SettingsMenu {
         slider.setProgressTintList(ColorStateList.valueOf(ACCENT));
         slider.setProgressBackgroundTintList(ColorStateList.valueOf(dark ? 0xFF48484A : 0xFFD1D1D6));
         slider.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        int defaultProgress = setting.getDefault() - setting.min;
+        // Within this many steps of the default, the thumb snaps onto it.
+        int snap = Math.max(1, Math.round((setting.max - setting.min) * 0.025f));
+
+        // A small mark under the track where the default is.
+        FrameLayout trackBox = new FrameLayout(activity);
+        View tick = new View(activity);
+        GradientDrawable tickShape = new GradientDrawable();
+        tickShape.setColor(textTertiary);
+        tickShape.setCornerRadius(dp(1));
+        tick.setBackground(tickShape);
+        trackBox.addView(tick, new FrameLayout.LayoutParams(dp(2), dp(12), Gravity.CENTER_VERTICAL));
+        trackBox.addView(slider, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+        trackBox.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            int inner = slider.getWidth() - slider.getPaddingLeft() - slider.getPaddingRight();
+            float f = slider.getMax() == 0 ? 0f : defaultProgress / (float) slider.getMax();
+            tick.setTranslationX(slider.getPaddingLeft() + inner * f - dp(1));
+        });
+        tick.setContentDescription("Default " + format(setting, setting.getDefault()));
+
+        // Double tap the value to put the default back.
+        android.view.GestureDetector doubleTap = new android.view.GestureDetector(activity,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDown(android.view.MotionEvent e) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onDoubleTap(android.view.MotionEvent e) {
+                        int before = setting.get();
+                        slider.setProgress(defaultProgress);
+                        setting.set(setting.getDefault());
+                        trackChange(setting, before, setting.getDefault());
+                        refreshDots(setting);
+                        value.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                        return true;
+                    }
+                });
+        value.setOnTouchListener((v, e) -> doubleTap.onTouchEvent(e));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            int shown = slider.getProgress();
+
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser && progress != defaultProgress && Math.abs(progress - defaultProgress) <= snap) {
+                    boolean wasDefault = shown == defaultProgress;
+                    seekBar.setProgress(defaultProgress);
+                    if (!wasDefault) seekBar.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    if (live) setting.set(setting.getDefault());
+                    return;
+                }
+                if (fromUser && progress != shown && (progress == defaultProgress || progress == 0
+                        || progress == seekBar.getMax())) {
+                    seekBar.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                }
+                if (progress != shown) bump(value);
+                shown = progress;
                 value.setText(format(setting, setting.min + progress));
                 if (live && fromUser) setting.set(setting.min + progress);
             }
 
+            int before;
+
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
+                before = setting.get();
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
-                setting.set(setting.min + seekBar.getProgress());
-                if (setting.requiresRestart) markRestartNeeded();
+                int after = setting.min + seekBar.getProgress();
+                setting.set(after);
+                trackChange(setting, before, after);
+                refreshDots(setting);
             }
         });
-        track.addView(slider, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        track.addView(trackBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         track.addView(text(format(setting, setting.max), 12, textTertiary, false));
         LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         trackLp.topMargin = dp(6);
         row.addView(track, trackLp);
+        attachLongPress(row, setting);
         return row;
     }
 
@@ -970,11 +1864,14 @@ public final class SettingsMenu {
                         refreshCustomSwatch(setting, v);
                         chosen.setText(choiceLabel(setting, setting.get()));
                         markChoice(setting, chips, setting.get());
+                        refreshDots(setting);
                     });
                     return;
                 }
+                int before = setting.get();
                 setting.set(index);
-                if (setting.requiresRestart) markRestartNeeded();
+                trackChange(setting, before, index);
+                refreshDots(setting);
                 chosen.setText(choiceLabel(setting, index));
                 markChoice(setting, chips, index);
             });
@@ -989,6 +1886,7 @@ public final class SettingsMenu {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         scrollerLp.topMargin = dp(10);
         row.addView(scroller, scrollerLp);
+        attachLongPress(row, setting);
         return row;
     }
 
@@ -1220,9 +2118,6 @@ public final class SettingsMenu {
      * changes (when the patch has demos) and the explanation.
      */
     private void showHelp(PatchSettings patch, Setting setting) {
-        Dialog sheet = new Dialog(activity, dark
-                ? android.R.style.Theme_DeviceDefault_Dialog_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(10), dp(20), dp(20));
@@ -1275,21 +2170,120 @@ public final class SettingsMenu {
         pill.setColor(ACCENT);
         pill.setCornerRadius(dp(24));
         done.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), pill, null));
-        done.setOnClickListener(v -> sheet.dismiss());
         content.addView(done, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        Runnable close = presentSheet(content, 0.45f);
+        done.setOnClickListener(v -> close.run());
+    }
 
-        sheet.setContentView(content);
+    /**
+     * Shows {@code content} as a bottom sheet over the menu: it springs up while the menu dims
+     * behind it, follows a finger dragging it down, and closes when dragged far enough, on a tap
+     * outside or on back.
+     *
+     * @return closes the sheet with its slide down
+     */
+    private Runnable presentSheet(View content, float dimAmount) {
+        boolean[] closing = {false};
+        Runnable[] close = new Runnable[1];
+        Dialog sheet = new Dialog(activity, dark
+                ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
+            @Override
+            public void onBackPressed() {
+                close[0].run();
+            }
+        };
+        FrameLayout frame = new FrameLayout(activity);
+        View dim = new View(activity);
+        dim.setBackgroundColor(Color.BLACK);
+        dim.setAlpha(0f);
+        frame.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // The sheet reaches past the bottom edge, so its spring overshoot never shows a gap under it.
+        int overhang = dp(48);
+        FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        contentLp.bottomMargin = -overhang;
+        frame.addView(content, contentLp);
+        int padBottom = content.getPaddingBottom() + overhang;
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(),
+                    padBottom + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+
+        close[0] = () -> {
+            if (closing[0]) return;
+            closing[0] = true;
+            dim.animate().alpha(0f).setDuration(240).start();
+            content.animate().translationY(content.getHeight() + dp(20)).setDuration(260)
+                    .setInterpolator(Motion.EASE).withEndAction(sheet::dismiss).start();
+        };
+        dim.setOnClickListener(v -> close[0].run());
+
+        // Dragging the sheet down: it follows the finger, the dim fades with it.
+        float[] startY = new float[1];
+        android.view.VelocityTracker[] tracker = new android.view.VelocityTracker[1];
+        content.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    content.animate().cancel();
+                    startY[0] = event.getRawY() - content.getTranslationY();
+                    tracker[0] = android.view.VelocityTracker.obtain();
+                    tracker[0].addMovement(event);
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    if (tracker[0] != null) tracker[0].addMovement(event);
+                    float dy = event.getRawY() - startY[0];
+                    float y = dy > 0 ? dy : -Math.min(dp(16), -dy / 5f);
+                    content.setTranslationY(y);
+                    dim.setAlpha(dimAmount * Math.max(0f, 1f - Math.max(0f, y) / Math.max(1, content.getHeight())));
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL: {
+                    float velocity = 0f;
+                    if (tracker[0] != null) {
+                        tracker[0].addMovement(event);
+                        tracker[0].computeCurrentVelocity(1000);
+                        velocity = tracker[0].getYVelocity();
+                        tracker[0].recycle();
+                        tracker[0] = null;
+                    }
+                    float y = content.getTranslationY();
+                    if (y > content.getHeight() * 0.3f || (y > dp(24) && velocity > 1200 * density / 3f)) {
+                        close[0].run();
+                    } else {
+                        content.animate().translationY(0f).setDuration(380).setInterpolator(Motion.SPRING).start();
+                        dim.animate().alpha(dimAmount).setDuration(200).start();
+                    }
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        });
+
+        sheet.setContentView(frame);
         Window window = sheet.getWindow();
         if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setWindowAnimations(android.R.style.Animation_InputMethod);
-            window.setDimAmount(0.4f);
+            window.setWindowAnimations(0);
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
         }
-        sheet.setCanceledOnTouchOutside(true);
+        content.setVisibility(View.INVISIBLE);
         sheet.show();
+        content.post(() -> {
+            content.setTranslationY(content.getHeight() + dp(20));
+            content.setVisibility(View.VISIBLE);
+            content.animate().translationY(0f).setDuration(480).setInterpolator(Motion.SPRING).start();
+            dim.animate().alpha(dimAmount).setDuration(300).start();
+        });
+        return close[0];
     }
 
     // endregion
@@ -1309,8 +2303,13 @@ public final class SettingsMenu {
 
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text("Restart required", 15, textPrimary, true));
-        labels.addView(text("Some changes apply after Instagram restarts.", 13, textSecondary, false));
+        restartTitle = text("Restart required", 15, textPrimary, true);
+        restartTitle.setPivotX(0f);
+        labels.addView(restartTitle);
+        restartSummary = text("Some changes apply after Instagram restarts.", 13, textSecondary, false);
+        restartSummary.setSingleLine(true);
+        restartSummary.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(restartSummary);
         bar.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView restart = text("Restart", 15, Color.WHITE, true);
@@ -1320,7 +2319,12 @@ public final class SettingsMenu {
         pill.setColor(ACCENT);
         pill.setCornerRadius(dp(20));
         restart.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), pill, null));
-        restart.setOnClickListener(v -> restartApp(activity));
+        restart.setOnClickListener(v -> {
+            // Answers the tap at once: the button says what's happening before the app closes.
+            restart.setText("Restarting");
+            restart.setEnabled(false);
+            restart.postDelayed(() -> restartApp(activity), 180);
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(12);
@@ -1328,14 +2332,161 @@ public final class SettingsMenu {
         return bar;
     }
 
+    /** For changes that can't be undone by switching back, like a reset: the banner stays. */
     private void markRestartNeeded() {
-        if (restartNeeded) return;
-        restartNeeded = true;
-        restartBanner.setVisibility(View.VISIBLE);
-        restartBanner.setAlpha(0f);
-        restartBanner.setTranslationY(dp(40));
-        restartBanner.animate().alpha(1f).translationY(0f).setDuration(260)
-                .setInterpolator(new DecelerateInterpolator()).start();
+        restartForced = true;
+        updateRestartBanner();
+    }
+
+    /**
+     * Notes a change of {@code setting} from {@code before} to {@code after}. A setting that needs a
+     * restart counts in the banner until it's back where it was when first changed here.
+     */
+    private void trackChange(Setting setting, Object before, Object after) {
+        if (!setting.requiresRestart) return;
+        if (!restartOriginal.containsKey(setting.key)) restartOriginal.put(setting.key, before);
+        if (Objects.equals(restartOriginal.get(setting.key), after)) {
+            restartChanged.remove(setting.key);
+        } else {
+            String name = restartNames.get(setting.key);
+            restartChanged.put(setting.key, name != null ? name : setting.title);
+        }
+        updateRestartBanner();
+    }
+
+    private boolean bannerShown;
+
+    private void updateRestartBanner() {
+        int count = restartChanged.size();
+        boolean show = restartForced || count > 0;
+        if (count > 0) {
+            restartTitle.setText(count == 1 ? "1 change waits for a restart" : count + " changes wait for a restart");
+            restartSummary.setText(TextUtils.join(", ", restartChanged.values()));
+        } else {
+            restartTitle.setText("Restart required");
+            restartSummary.setText("Some changes apply after Instagram restarts.");
+        }
+        restartBanner.animate().cancel();
+        if (show && !bannerShown) {
+            restartBanner.setVisibility(View.VISIBLE);
+            restartBanner.setAlpha(0f);
+            restartBanner.setTranslationY(dp(60));
+            restartBanner.animate().alpha(1f).translationY(0f).setDuration(460)
+                    .setInterpolator(Motion.SPRING).start();
+        } else if (show) {
+            restartBanner.setAlpha(1f);
+            restartBanner.setTranslationY(0f);
+            restartTitle.animate().cancel();
+            restartTitle.setScaleX(1.08f);
+            restartTitle.setScaleY(1.08f);
+            restartTitle.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Motion.SPRING).start();
+        } else if (bannerShown) {
+            restartBanner.animate().alpha(0f).translationY(dp(80)).setDuration(240).setInterpolator(Motion.EASE)
+                    .withEndAction(() -> restartBanner.setVisibility(View.GONE)).start();
+        }
+        bannerShown = show;
+        positionUndoBar();
+    }
+
+    // endregion
+
+    // region Undo
+
+    private View buildUndoBar() {
+        LinearLayout bar = new LinearLayout(activity);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(dark ? 0xFF2C2C2E : 0xFF1C1C1E);
+        shape.setCornerRadius(dp(16));
+        bar.setBackground(shape);
+        bar.setClipToOutline(true);
+        bar.setElevation(dp(10));
+        bar.setClickable(true);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(6), dp(6), dp(6));
+        undoText = text("", 15, 0xFFF5F5F5, false);
+        row.addView(undoText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView undo = text("Undo", 15, ACCENT, true);
+        undo.setPadding(dp(14), dp(12), dp(14), dp(12));
+        undo.setOnClickListener(v -> {
+            Runnable action = undoAction;
+            hideUndo();
+            if (action != null) action.run();
+        });
+        row.addView(undo);
+        bar.addView(row);
+
+        undoDrain = new View(activity);
+        undoDrain.setBackgroundColor(ACCENT);
+        undoDrain.setPivotX(0f);
+        bar.addView(undoDrain, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
+        return bar;
+    }
+
+    /** Shows {@code message} with an Undo button for four seconds, a line draining under it. */
+    private void showUndo(String message, Runnable undo) {
+        undoAction = undo;
+        undoText.setText(message);
+        root.removeCallbacks(hideUndoLater);
+        positionUndoBar();
+        undoBar.animate().cancel();
+        undoBar.setVisibility(View.VISIBLE);
+        undoBar.setAlpha(1f);
+        undoBar.setTranslationY(dp(90));
+        undoBar.animate().translationY(0f).setDuration(420).setInterpolator(Motion.SPRING).start();
+        undoDrain.animate().cancel();
+        undoDrain.setScaleX(1f);
+        undoDrain.animate().scaleX(0f).setDuration(4000).setInterpolator(new android.view.animation.LinearInterpolator())
+                .start();
+        root.postDelayed(hideUndoLater, 4000);
+    }
+
+    private void hideUndo() {
+        root.removeCallbacks(hideUndoLater);
+        undoAction = null;
+        if (undoBar.getVisibility() != View.VISIBLE) return;
+        undoBar.animate().cancel();
+        undoBar.animate().translationY(dp(90)).alpha(0f).setDuration(220).setInterpolator(Motion.EASE)
+                .withEndAction(() -> undoBar.setVisibility(View.GONE)).start();
+    }
+
+    /** Keeps the Undo bar above the restart banner when both show. */
+    private void positionUndoBar() {
+        if (undoBar == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) undoBar.getLayoutParams();
+        int banner = restartBanner.getHeight() > 0 ? restartBanner.getHeight() : dp(64);
+        int bottom = bannerShown ? dp(12) + banner + dp(8) : dp(12);
+        if (lp.bottomMargin == bottom) return;
+        lp.bottomMargin = bottom;
+        undoBar.setLayoutParams(lp);
+    }
+
+    /**
+     * Resets {@code settings} right away, without asking first, and offers to undo it: their
+     * stored values are kept until the Undo bar goes.
+     */
+    private void resetWithUndo(List<Setting> settings, String message, Runnable reset, boolean patchSwitch) {
+        boolean anyChanged = false, restart = false;
+        for (Setting s : settings) {
+            if (s.isChanged()) {
+                anyChanged = true;
+                if (s.requiresRestart) restart = true;
+            }
+        }
+        if (!anyChanged && !patchSwitch) {
+            Toast.makeText(activity, "Everything here is already at its default.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Motion.Snapshot snapshot = new Motion.Snapshot(settings);
+        reset.run();
+        if (restart) markRestartNeeded();
+        replaceTop();
+        showUndo(message, () -> {
+            snapshot.restore();
+            replaceTop();
+        });
     }
 
     /**
@@ -1422,22 +2573,12 @@ public final class SettingsMenu {
     private LinearLayout labels(String title, String summary, boolean singleLineSummary, Setting setting) {
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        if (setting != null && !TextUtils.isEmpty(setting.help)) {
+        if (setting != null) {
             LinearLayout titleRow = new LinearLayout(activity);
             titleRow.setGravity(Gravity.CENTER_VERTICAL);
             titleRow.addView(text(title, 16, textPrimary, false));
-            TextView help = text("?", 13, ACCENT, true);
-            help.setGravity(Gravity.CENTER);
-            GradientDrawable circle = new GradientDrawable();
-            circle.setShape(GradientDrawable.OVAL);
-            circle.setColor((ACCENT & 0x00FFFFFF) | (dark ? 0x40000000 : 0x24000000));
-            help.setBackground(circle);
-            help.setContentDescription("What " + title + " does");
-            PatchSettings patch = helpPatch;
-            help.setOnClickListener(v -> showHelp(patch, setting));
-            LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(dp(22), dp(22));
-            helpLp.leftMargin = dp(8);
-            titleRow.addView(help, helpLp);
+            if (!"Enabled".equals(title)) titleRow.addView(changedDot(setting));
+            if (!TextUtils.isEmpty(setting.help)) titleRow.addView(helpButton(title, setting));
             labels.addView(titleRow);
         } else {
             labels.addView(text(title, 16, textPrimary, false));
@@ -1454,6 +2595,141 @@ public final class SettingsMenu {
         return labels;
     }
 
+    /** A small blue dot after a setting's title while it differs from its default. */
+    private View changedDot(Setting setting) {
+        View dot = new View(activity);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(ACCENT);
+        dot.setBackground(circle);
+        dot.setContentDescription("Changed");
+        dot.setVisibility(setting.isChanged() ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        lp.leftMargin = dp(7);
+        dot.setLayoutParams(lp);
+        List<View> list = dots.get(setting.key);
+        if (list == null) dots.put(setting.key, list = new ArrayList<>());
+        list.add(dot);
+        return dot;
+    }
+
+    private void refreshDots(Setting setting) {
+        List<View> list = dots.get(setting.key);
+        if (list == null) return;
+        boolean changed = setting.isChanged();
+        for (View dot : list) Motion.pop(dot, changed);
+    }
+
+    private View helpButton(String title, Setting setting) {
+        {
+            TextView help = text("?", 13, ACCENT, true);
+            help.setGravity(Gravity.CENTER);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor((ACCENT & 0x00FFFFFF) | (dark ? 0x40000000 : 0x24000000));
+            help.setBackground(circle);
+            help.setContentDescription("What " + title + " does");
+            PatchSettings patch = helpPatch;
+            help.setOnClickListener(v -> showHelp(patch, setting));
+            LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            helpLp.leftMargin = dp(8);
+            help.setLayoutParams(helpLp);
+            return help;
+        }
+    }
+
+    /** Long pressing a setting's row offers to put just that setting back to its default. */
+    private void attachLongPress(View row, Setting setting) {
+        row.setLongClickable(true);
+        row.setOnLongClickListener(v -> {
+            showSettingMenu(v, setting);
+            return true;
+        });
+    }
+
+    private static Object currentValue(Setting setting) {
+        if (setting instanceof BooleanSetting) return ((BooleanSetting) setting).get();
+        if (setting instanceof IntSetting) return ((IntSetting) setting).get();
+        if (setting instanceof ChoiceSetting) return ((ChoiceSetting) setting).get();
+        if (setting instanceof TimeSetting) return ((TimeSetting) setting).get();
+        if (setting instanceof StringSetting) return ((StringSetting) setting).get();
+        return null;
+    }
+
+    /** What a setting goes back to, in words, e.g. "83%" or "On". */
+    private static String defaultText(Setting setting) {
+        if (setting instanceof BooleanSetting) return ((BooleanSetting) setting).getDefault() ? "On" : "Off";
+        if (setting instanceof IntSetting) {
+            IntSetting s = (IntSetting) setting;
+            return format(s, s.getDefault());
+        }
+        if (setting instanceof ChoiceSetting) {
+            ChoiceSetting s = (ChoiceSetting) setting;
+            return s.labels[s.getDefault()];
+        }
+        return null;
+    }
+
+    /** A small menu by the row: reset this one setting, and what it does when it has help. */
+    private void showSettingMenu(View row, Setting setting) {
+        LinearLayout menu = new LinearLayout(activity);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(dark ? 0xFF2C2C2E : Color.WHITE);
+        shape.setCornerRadius(dp(14));
+        menu.setBackground(shape);
+        menu.setClipToOutline(true);
+        menu.setElevation(dp(12));
+        android.widget.PopupWindow popup = new android.widget.PopupWindow(menu, dp(240),
+                ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(dp(12));
+
+        boolean changed = setting.isChanged();
+        String target = defaultText(setting);
+        TextView reset = text(changed ? (target != null ? "Reset to " + target : "Reset to default")
+                : "Already at its default", 16, changed ? textPrimary : textTertiary, false);
+        reset.setPadding(dp(16), dp(13), dp(16), dp(13));
+        if (changed) {
+            reset.setBackground(ripple());
+            reset.setOnClickListener(v -> {
+                Object before = currentValue(setting);
+                setting.reset();
+                trackChange(setting, before, currentValue(setting));
+                popup.dismiss();
+                replaceTop();
+            });
+        }
+        menu.addView(reset);
+        if (!TextUtils.isEmpty(setting.help)) {
+            View line = new View(activity);
+            line.setBackgroundColor(divider);
+            menu.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    Math.max(1, Math.round(0.5f * density))));
+            TextView what = text("What it does", 16, textPrimary, false);
+            what.setPadding(dp(16), dp(13), dp(16), dp(13));
+            what.setBackground(ripple());
+            PatchSettings patch = helpPatch;
+            what.setOnClickListener(v -> {
+                popup.dismiss();
+                showHelp(patch, setting);
+            });
+            menu.addView(what);
+        }
+
+        // The row lifts while its menu is open.
+        row.animate().scaleX(1.02f).scaleY(1.02f).setDuration(160).setInterpolator(Motion.EASE).start();
+        popup.setOnDismissListener(() -> row.animate().scaleX(1f).scaleY(1f).setDuration(200)
+                .setInterpolator(Motion.EASE).start());
+        menu.setPivotX(dp(20));
+        menu.setPivotY(0f);
+        menu.setScaleX(0.85f);
+        menu.setScaleY(0.85f);
+        menu.setAlpha(0f);
+        popup.showAsDropDown(row, dp(16), -dp(6));
+        menu.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220).setInterpolator(Motion.SPRING).start();
+    }
+
     /** Hairline between rows, indented past the icon when the rows have one. */
     private View dividerView(boolean pastIcon) {
         View line = new View(activity);
@@ -1465,8 +2741,35 @@ public final class SettingsMenu {
         return line;
     }
 
-    private RippleDrawable ripple() {
-        return new RippleDrawable(ColorStateList.valueOf(pressed), null, new ColorDrawable(Color.WHITE));
+    /** An instant highlight while pressed, fading out after: the iOS feel, rather than a ripple. */
+    private android.graphics.drawable.Drawable ripple() {
+        android.graphics.drawable.StateListDrawable highlight = new android.graphics.drawable.StateListDrawable();
+        highlight.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(pressed));
+        highlight.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        highlight.setExitFadeDuration(200);
+        return highlight;
+    }
+
+    /** A quick swell of a value that just changed. */
+    private static void bump(View view) {
+        if (view.getScaleX() > 1.01f) return;
+        view.animate().cancel();
+        view.setScaleX(1.1f);
+        view.setScaleY(1.1f);
+        view.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(Motion.SPRING).start();
+    }
+
+    /** Squeezes a row's icon while the row is pressed, springing back on release. */
+    private static void squeezeOnPress(View row, View icon) {
+        row.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                icon.animate().scaleX(0.88f).scaleY(0.88f).setDuration(120).setInterpolator(Motion.EASE).start();
+            } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                icon.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(Motion.SPRING).start();
+            }
+            return false;
+        });
     }
 
     private TextView text(String value, int sp, int color, boolean bold) {

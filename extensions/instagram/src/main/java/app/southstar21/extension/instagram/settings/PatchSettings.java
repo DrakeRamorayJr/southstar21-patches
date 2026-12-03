@@ -179,6 +179,16 @@ public final class PatchSettings {
         return this;
     }
 
+    /** Every setting reset with the patch: its switch, its rows, unlisted ones and customization. */
+    public List<Setting> allSettings() {
+        List<Setting> all = new ArrayList<>();
+        all.add(enabled);
+        for (Setting s : settings) if (!all.contains(s)) all.add(s);
+        for (Setting s : unlisted) if (!all.contains(s)) all.add(s);
+        for (Setting s : customizeSettings) if (!all.contains(s)) all.add(s);
+        return all;
+    }
+
     /** Forgets every stored value of the customization page. */
     public void resetCustomization() {
         for (Setting s : customizeSettings) s.reset();
