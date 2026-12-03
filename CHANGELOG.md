@@ -1,3 +1,9 @@
+## [1.6.0-dev.4](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-03)
+
+### ✨ New Features
+
+* **YouTube Music:** Swipe the glass bar to change songs ([9a7f0bb](https://github.com/southstar21dev/southstar21-patches/commit/9a7f0bb3737254bdb83e45d84bb8bc51cb8f4cb8))
+
 ## [1.6.0-dev.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.2...v1.6.0-dev.3) (2026-12-02)
 
 ### 🐛 Bug Fixes
