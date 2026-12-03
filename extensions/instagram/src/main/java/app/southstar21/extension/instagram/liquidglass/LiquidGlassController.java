@@ -61,6 +61,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private int appliedPadLeft = -1, appliedPadTop = -1, appliedPadRight = -1, appliedPadBottom = -1;
     private int basePadLeft, basePadTop, basePadRight, basePadBottom;
     private int appliedForWidth = -1;
+    /** How much taller than Instagram's the pill was made when the padding was last applied. */
+    private int appliedGrow = -1;
     /** The NavbarStyle version the geometry and shadow were last applied for. */
     private int appliedStyleVersion = -1;
     /** Driving a preview in the settings rather than Instagram's bar. */
@@ -497,12 +499,19 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         // A height we didn't set is Instagram's own: the base everything is added to.
         if (lp != null && lp.height > 0 && lp.height != appliedHeight) baseHeight = lp.height;
+        int empty = emptyAboveTabs();
         // Grow the bar until the pill (the bar less its bottom padding) is the chosen height. A
         // bar that wraps its content grows through the padding alone, from Android's 48dp.
-        int pillBase = baseHeight > 0 ? baseHeight - basePadBottom : dp(48);
+        int pillBase = baseHeight > 0 ? baseHeight - empty - basePadBottom : dp(48);
         int grow = Math.max(0, dp(style.heightDp) - pillBase);
+        // The padding centers the tabs in what we grew: Instagram changing the height alone
+        // (it does on page switches) needs it again.
+        if (grow != appliedGrow) {
+            appliedGrow = grow;
+            appliedForWidth = -1;
+        }
         if (lp != null && lp.height > 0) {
-            int want = baseHeight + gap + grow;
+            int want = baseHeight - empty + gap + grow;
             if (lp.height != want) {
                 lp.height = want;
                 appliedHeight = want;
@@ -534,6 +543,30 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         bar.setPadding(appliedPadLeft, appliedPadTop, appliedPadRight, appliedPadBottom);
         relaidOut = true;
         bar.invalidateOutline();
+    }
+
+    /**
+     * Room in Instagram's own bar height that no tab fills. The newer floating bar (rolled out
+     * server side) is taller than its tabs, 8dp more on most pages than on Reels, and keeps them
+     * at the bottom. Counted as part of the pill, that room pushed the tabs below its center
+     * everywhere but Reels, and a low Height setting couldn't shrink the pill past it. 0 until
+     * the tabs are measured, and for a bar whose tabs fill it.
+     */
+    private int emptyAboveTabs() {
+        if (baseHeight <= 0) return 0;
+        int tallest = 0;
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            View child = bar.getChildAt(i);
+            if (child.getVisibility() == View.GONE) continue;
+            int height = child.getMeasuredHeight();
+            if (child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
+                height += lp.topMargin + lp.bottomMargin;
+            }
+            tallest = Math.max(tallest, height);
+        }
+        int room = baseHeight - basePadTop - basePadBottom;
+        return tallest > 0 && tallest < room ? room - tallest : 0;
     }
 
     /**
