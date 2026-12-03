@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-03T18:34:43",
-  "description": "## [1.6.0-dev.4](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-03)\n\n### ✨ New Features\n\n* **YouTube Music:** Swipe the glass bar to change songs ([9a7f0bb](https://github.com/southstar21dev/southstar21-patches/commit/9a7f0bb3737254bdb83e45d84bb8bc51cb8f4cb8))",
-  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.6.0-dev.4/patches-1.6.0-dev.4.mpp",
+  "created_at": "2026-12-03T18:46:55",
+  "description": "## [1.6.0-dev.5](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.4...v1.6.0-dev.5) (2026-12-03)\n\n### 🐛 Bug Fixes\n\n* Center the tab icons in Instagram's new floating tab bar ([37c37d8](https://github.com/southstar21dev/southstar21-patches/commit/37c37d8b8b6031ecbbad2e2e79452abc45ae757b)), closes [#38](https://github.com/southstar21dev/southstar21-patches/issues/38)\n* Keep the tab bar its full width in Instagram's new floating tab bar ([4ca067f](https://github.com/southstar21dev/southstar21-patches/commit/4ca067f0b76f5e71fde5a6da860afddc097f804b))",
+  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.6.0-dev.5/patches-1.6.0-dev.5.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.4"
+  "version": "1.6.0-dev.5"
 }

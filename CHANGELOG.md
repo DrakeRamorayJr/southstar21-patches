@@ -1,3 +1,10 @@
+## [1.6.0-dev.5](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.4...v1.6.0-dev.5) (2026-12-03)
+
+### 🐛 Bug Fixes
+
+* Center the tab icons in Instagram's new floating tab bar ([37c37d8](https://github.com/southstar21dev/southstar21-patches/commit/37c37d8b8b6031ecbbad2e2e79452abc45ae757b)), closes [#38](https://github.com/southstar21dev/southstar21-patches/issues/38)
+* Keep the tab bar its full width in Instagram's new floating tab bar ([4ca067f](https://github.com/southstar21dev/southstar21-patches/commit/4ca067f0b76f5e71fde5a6da860afddc097f804b))
+
 ## [1.6.0-dev.4](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-03)
 
 ### ✨ New Features
