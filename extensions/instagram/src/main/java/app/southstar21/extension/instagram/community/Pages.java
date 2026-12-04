@@ -230,9 +230,26 @@ public final class Pages {
         body.setOrientation(LinearLayout.VERTICAL);
         list.addView(body);
         fillGallery(body);
-        View page = host.frame("Patches", "Community", list);
-        page.setBackgroundColor(ui.card);
-        return page;
+
+        TextView beta = ui.text("Community is in beta, so things may still change.", 13, ui.text2, false);
+        beta.setGravity(Gravity.CENTER);
+        beta.setPadding(ui.dp(16), ui.dp(28), ui.dp(16), 0);
+        list.addView(beta);
+        // What the first open said, to read again, and the privacy policy.
+        LinearLayout links = new LinearLayout(ui.activity);
+        links.setGravity(Gravity.CENTER);
+        TextView about = ui.text("About Community", 14, Ui.ACCENT, false);
+        about.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        about.setOnClickListener(v -> sheets.firstOpen(() -> {
+        }));
+        links.addView(about);
+        TextView privacy = ui.text("Privacy policy", 14, Ui.ACCENT, false);
+        privacy.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        privacy.setOnClickListener(v -> sheets.openUrl(Sheets.PRIVACY));
+        links.addView(privacy);
+        list.addView(links, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return frame("Patches", "Community", list);
     }
 
     private View searchField() {

@@ -163,17 +163,24 @@ final class Sheets {
         icon.setImageDrawable(app.southstar21.extension.instagram.settings.Icons.tile(
                 app.southstar21.extension.instagram.settings.Icons.Glyph.COMMUNITY, Ui.PURPLE, ui.density));
         body.addView(icon, new LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)));
-        TextView title = ui.text("Community", 24, ui.text1, true);
-        title.setGravity(Gravity.CENTER);
-        title.setPadding(0, ui.dp(14), 0, 0);
-        body.addView(title);
+        LinearLayout titleRow = new LinearLayout(ui.activity);
+        titleRow.setGravity(Gravity.CENTER);
+        titleRow.setPadding(0, ui.dp(14), 0, 0);
+        titleRow.addView(ui.text("Community", 24, ui.text1, true));
+        TextView beta = ui.pill("Beta", Ui.ORANGE);
+        LinearLayout.LayoutParams betaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        betaLp.leftMargin = ui.dp(8);
+        titleRow.addView(beta, betaLp);
+        body.addView(titleRow);
         body.addView(centeredNote("Glass themes made by other people. Try one on your bar, keep the ones you like.",
                 16, 6));
-        TextView privacy = centeredNote("Nothing goes to the server until you tap Open. Privacy", 13, 12);
-        android.text.SpannableString s = new android.text.SpannableString(privacy.getText());
-        int at = s.toString().indexOf("Privacy");
-        s.setSpan(new android.text.style.ForegroundColorSpan(Ui.ACCENT), at, s.length(), 0);
-        privacy.setText(s);
+        body.addView(centeredNote("Opening the gallery loads themes from the southstar21 Patches server. Adding a "
+                + "theme sends a random id made for this install, never anything about you or your Instagram "
+                + "account. Nothing is sent until you tap Open the gallery.", 13, 12));
+        TextView privacy = centeredNote("Privacy policy", 14, 8);
+        privacy.setTextColor(Ui.ACCENT);
+        privacy.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(4));
         privacy.setOnClickListener(v -> openUrl(PRIVACY));
         body.addView(privacy);
         LinearLayout buttons = new LinearLayout(ui.activity);

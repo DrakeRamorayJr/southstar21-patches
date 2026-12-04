@@ -863,7 +863,7 @@ public final class SettingsMenu {
         LinearLayout community = cardView();
         community.addView(navigationRow(Icons.Glyph.COMMUNITY, PURPLE, "Community",
                 app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
-                        ? "Glass themes by other people" : "Glass themes by other people. Needs its patch.", null,
+                        ? "Glass themes by other people" : "Glass themes by other people. Needs its patch.", "Beta",
                 this::openCommunity));
         list.addView(community);
 
@@ -1921,15 +1921,16 @@ public final class SettingsMenu {
         labelsLp.leftMargin = dp(12);
         row.addView(labels, labelsLp);
 
-        boolean pill = "On".equals(status) || "Off".equals(status);
+        boolean beta = "Beta".equals(status);
+        boolean pill = "On".equals(status) || "Off".equals(status) || beta;
         TextView value = text(status, pill ? 13 : 16, textSecondary, pill);
         if (pill) {
             boolean on = "On".equals(status);
-            int fg = on ? (dark ? 0xFF30D158 : 0xFF248A3D) : textSecondary;
+            int fg = beta ? (dark ? 0xFFFF9F0A : 0xFFC93400) : on ? (dark ? 0xFF30D158 : 0xFF248A3D) : textSecondary;
             value.setTextColor(fg);
             GradientDrawable shape = new GradientDrawable();
             shape.setCornerRadius(dp(10));
-            shape.setColor(on ? (fg & 0x00FFFFFF) | 0x29000000 : (dark ? 0xFF2C2C2E : 0xFFE5E5EA));
+            shape.setColor(on || beta ? (fg & 0x00FFFFFF) | 0x29000000 : (dark ? 0xFF2C2C2E : 0xFFE5E5EA));
             value.setBackground(shape);
             value.setPadding(dp(9), dp(3), dp(9), dp(3));
             LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
