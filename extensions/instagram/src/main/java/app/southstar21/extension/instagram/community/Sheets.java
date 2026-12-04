@@ -492,19 +492,21 @@ final class Sheets {
 
     // region Sharing (board 28)
 
-    /** Pick one of your saved builds to share. */
+    /** Pick what to share: the look on your bar now, or one of your saved builds. */
     void pickBuild() {
-        List<String[]> builds = Builds.saved();
-        LinearLayout card = sheetCard("Share a build");
-        if (builds.isEmpty()) {
-            card.addView(centeredNote("Save a build in the Glass garage first: Navigation bar, the garage, "
-                    + "Save and share.", 15, 10));
-            Runnable[] close = new Runnable[1];
-            card.addView(ui.button("Got it", Ui.PRIMARY, () -> close[0].run()), buttonBelow(18));
-            close[0] = present(card, false, null);
-            return;
+        List<String[]> builds = new java.util.ArrayList<>(Builds.saved());
+        // Your bar first, under its saved name if it's one of them: nothing to save before sharing.
+        String bar = Builds.canonical(Builds.barCode());
+        String[] onBar = null;
+        for (String[] b : builds) {
+            if (b[1].equals(bar)) onBar = b;
         }
-        card.addView(centeredNote("Pick one of the builds you saved in the garage.", 14, 6));
+        if (onBar != null) builds.remove(onBar);
+        else if (bar != null) onBar = new String[]{"My bar", bar};
+        if (onBar != null) builds.add(0, onBar);
+
+        LinearLayout card = sheetCard("Share a build");
+        card.addView(centeredNote("Your bar as it is, or one of the builds you saved in the garage.", 14, 6));
         LinearLayout list = ui.card();
         list.setBackground(ui.round(ui.background, ui.dp(14)));
         android.widget.ScrollView scroll = new android.widget.ScrollView(ui.activity);
@@ -516,9 +518,12 @@ final class Sheets {
             LinearLayout row = ui.row(60);
             Builds.Stage stage = Builds.stage(ui.activity, b[1], 360, ui.dp(8), false);
             if (stage != null) row.addView(stage.view, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(40)));
-            TextView name = ui.line(b[0], 16, ui.text1, true);
-            name.setPadding(ui.dp(12), 0, 0, 0);
-            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout words = new LinearLayout(ui.activity);
+            words.setOrientation(LinearLayout.VERTICAL);
+            words.setPadding(ui.dp(12), 0, 0, 0);
+            words.addView(ui.line(b[0], 16, ui.text1, true));
+            if (b == onBar) words.addView(ui.line("On your bar now", 13, ui.text2, false));
+            row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.setOnClickListener(v -> {
                 close[0].run();
                 ui.activity.getWindow().getDecorView().postDelayed(() -> share(b[0], b[1]), 300);

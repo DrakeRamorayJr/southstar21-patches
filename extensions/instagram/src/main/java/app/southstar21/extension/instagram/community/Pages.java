@@ -119,9 +119,18 @@ public final class Pages {
         TextView title = ui.text("Community", 32, ui.text1, true);
         title.setTag("bar_anchor");
         head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Share yours, straight from here: your bar or a saved build (signs in first if needed).
+        ImageView shareYours = ui.iconView(Ui.SHARE, Ui.ACCENT, 26);
+        shareYours.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+        shareYours.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
+        shareYours.setContentDescription("Share a build");
+        shareYours.setOnClickListener(v -> sheets.pickBuild());
+        head.addView(shareYours);
         ImageView trophy = ui.iconView(Ui.TROPHY, Ui.ACCENT, 26);
         trophy.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        trophy.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
+        LinearLayout.LayoutParams trophyLp = new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38));
+        trophyLp.leftMargin = ui.dp(6);
+        trophy.setLayoutParams(trophyLp);
         trophy.setContentDescription("Leaderboards");
         trophy.setOnClickListener(v -> host.push(this::leaders));
         head.addView(trophy);
@@ -316,7 +325,7 @@ public final class Pages {
         List<Api.Theme> items = lists.get(which);
         if (items == null) return;
         if (items.isEmpty()) {
-            themes.addView(ui.problem("No themes here yet. Share one of your builds from You.", null));
+            themes.addView(ui.problem("No themes here yet. Share yours with the share button up top.", null));
             return;
         }
         themes.addView(grid(items, "tile"));
@@ -505,7 +514,7 @@ public final class Pages {
         TextView add = ui.button(saved ? "In your builds" : "Add", Ui.SECONDARY, null);
         add.setOnClickListener(v -> {
             if (Builds.isSaved(t.code)) {
-                sheets.toast("It's in your builds: the garage, Save and share.");
+                sheets.toast("It's in your builds in the Glass garage.");
                 return;
             }
             Builds.save(t.name, t.code);

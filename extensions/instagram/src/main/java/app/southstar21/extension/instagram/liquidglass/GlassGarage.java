@@ -1107,6 +1107,18 @@ final class GlassGarage {
             if (backLabel.getVisibility() != vis) bar.post(() -> backLabel.setVisibility(vis));
         });
 
+        // Share what's on the stage, saved or not: the way to share that's always in reach.
+        FrameLayout share = new FrameLayout(activity);
+        share.addView(new Glyph("share", ACCENT), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        share.setContentDescription("Share this build");
+        share.setOnClickListener(v -> openShare(draftName(), BuildCode.encode(draft), new HashMap<>(draft)));
+        pressable(share);
+        FrameLayout.LayoutParams shareLp = new FrameLayout.LayoutParams(dp(48), dp(48),
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        shareLp.rightMargin = dp(4);
+        bar.addView(share, shareLp);
+        headerShare = share;
+
         // What the touched setting does, in words, in place of the titles: the stage is only as
         // tall as the bar, with no room for it.
         caption = new LinearLayout(activity);
@@ -1133,6 +1145,9 @@ final class GlassGarage {
         bar.addView(caption, capLp);
         return bar;
     }
+
+    /** The header's share button: hidden while a caption takes the header. */
+    private View headerShare;
 
     private View stage() {
         FrameLayout stage = new FrameLayout(activity);
@@ -2043,11 +2058,9 @@ final class GlassGarage {
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
         group.setBackground(round(CARD, dp(14)));
-        // With Community themes, a build can also be shared there.
-        boolean community = app.southstar21.extension.instagram.community.CommunityPatch.isIncluded();
-        String[] items = community ? new String[]{"Share", "Share to Community", "Rename", "Delete"}
-                : new String[]{"Share", "Rename", "Delete"};
-        String[] glyphs = community ? new String[]{"share", "send", "pencil", null} : new String[]{"share", "pencil", null};
+        // Share opens the share sheet, which also shares to Community when that's there.
+        String[] items = {"Share", "Rename", "Delete"};
+        String[] glyphs = {"share", "pencil", null};
         int delete = items.length - 1;
         for (int i = 0; i < items.length; i++) {
             if (i > 0) {
@@ -2065,12 +2078,7 @@ final class GlassGarage {
             if (glyphs[i] != null) row.addView(new Glyph(glyphs[i], TEXT2), new LinearLayout.LayoutParams(dp(20), dp(20)));
             String item = items[i];
             row.setOnClickListener(v -> {
-                if ("Share to Community".equals(item)) {
-                    closeSheet();
-                    // Once the menu's sheet has gone down.
-                    handler.postDelayed(() -> app.southstar21.extension.instagram.community.Community
-                            .shareBuild(activity, build.name, build.code), 280);
-                } else if ("Share".equals(item)) {
+                if ("Share".equals(item)) {
                     try {
                         openShare(build.name, build.code, loadable(BuildCode.decode(build.code)));
                     } catch (BuildCode.BadCode ignored) {
@@ -2352,9 +2360,23 @@ final class GlassGarage {
         box.addView(say);
         card.addView(box, below(14));
 
+        // With Community themes: for everyone, after a look. Not saved first: sending is enough.
+        boolean community = app.southstar21.extension.instagram.community.CommunityPatch.isIncluded();
+        if (community) {
+            LinearLayout everyone = sheetAction("Share to Community", "send", true);
+            everyone.setOnClickListener(v -> {
+                closeSheet();
+                // Once this sheet has gone down.
+                handler.postDelayed(() -> app.southstar21.extension.instagram.community.Community
+                        .shareBuild(activity, name, code), 280);
+            });
+            LinearLayout.LayoutParams everyoneLp = below(14);
+            everyoneLp.height = dp(50);
+            card.addView(everyone, everyoneLp);
+        }
         LinearLayout copy = sheetAction("Copy", "copy", false);
         copy.setOnClickListener(v -> copyCode(code, (TextView) copy.getChildAt(1)));
-        LinearLayout send = sheetAction("Send", "share", true);
+        LinearLayout send = sheetAction("Send", "share", !community);
         send.setOnClickListener(v -> {
             android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType("text/plain")
@@ -2365,7 +2387,7 @@ final class GlassGarage {
                 // Nothing to share with: the code is still there to copy.
             }
         });
-        card.addView(sheetButtons(copy, send), below(14));
+        card.addView(sheetButtons(copy, send), below(community ? 10 : 14));
     }
 
     // endregion
@@ -3682,6 +3704,8 @@ final class GlassGarage {
                 caption.animate().alpha(0f).translationY(-dp(6)).setDuration(160)
                         .withEndAction(() -> caption.setVisibility(View.GONE)).start();
                 headerTitles.animate().alpha(1f).setDuration(200).start();
+                headerShare.animate().alpha(1f).setDuration(200).start();
+                headerShare.setClickable(true);
                 backLabel.animate().alpha(1f).setDuration(200).start();
             }
             return;
@@ -3703,6 +3727,8 @@ final class GlassGarage {
             caption.setTranslationY(-dp(6));
             caption.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(EASE).start();
             headerTitles.animate().alpha(0f).setDuration(140).start();
+            headerShare.animate().alpha(0f).setDuration(140).start();
+            headerShare.setClickable(false);
             // The caption is wider than the title: the page's name makes way, the chevron stays.
             backLabel.animate().alpha(0f).setDuration(140).start();
         }

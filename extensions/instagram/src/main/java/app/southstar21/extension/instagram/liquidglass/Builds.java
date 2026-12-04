@@ -240,6 +240,11 @@ public final class Builds {
         }
     }
 
+    /** The code of the look on your bar now. */
+    public static String barCode() {
+        return BuildCode.encode(NavbarStyle.storedValues());
+    }
+
     /** Opens the garage with the build in it as the draft: nothing changes until Apply. */
     public static void tryInGarage(Activity activity, String name, String code, Runnable onClose) {
         GlassGarage.openWithBuild(activity, name, code, onClose);
