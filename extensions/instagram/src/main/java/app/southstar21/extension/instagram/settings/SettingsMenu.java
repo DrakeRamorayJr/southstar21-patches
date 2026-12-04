@@ -111,6 +111,14 @@ public final class SettingsMenu {
         View build();
     }
 
+    /**
+     * A page that slides back in as it was left and is built again once it's still, for pages
+     * that are heavy to build and draw: Community's, whose bar previews would otherwise all
+     * draw their glass again right as the page slides in.
+     */
+    private interface LatePage extends Page {
+    }
+
     public static void show(Activity activity) {
         show(activity, null);
     }
@@ -467,6 +475,7 @@ public final class SettingsMenu {
         sharedIcon = null;
         if (animating) return;
         View previous = pages.getChildCount() > 0 ? pages.getChildAt(pages.getChildCount() - 1) : null;
+        boolean keep = stack.peek() instanceof LatePage;
         View view = page.build();
         stack.push(page);
         pages.addView(view);
@@ -484,7 +493,7 @@ public final class SettingsMenu {
         view.animate().translationX(0f).setDuration(PUSH_MS).setInterpolator(ease())
                 .withEndAction(() -> animating = false).start();
         previous.animate().translationX(-width * 0.3f).alpha(0.6f).setDuration(PUSH_MS).setInterpolator(ease())
-                .withEndAction(() -> previous.setVisibility(View.INVISIBLE)).start();
+                .withEndAction(() -> stash(previous, keep)).start();
     }
 
     /** @return false if already on the first page. */
@@ -495,16 +504,26 @@ public final class SettingsMenu {
         animating = true;
         View top = pages.getChildAt(pages.getChildCount() - 1);
         View below = pages.getChildAt(pages.getChildCount() - 2);
+        leave(top);
 
-        // Rebuild the page underneath so it shows what changed (e.g. a patch's On/Off).
-        int index = pages.indexOfChild(below);
-        View fresh = stack.peek().build();
-        fresh.setTranslationX(below.getTranslationX());
-        fresh.setAlpha(below.getAlpha());
-        fresh.setVisibility(View.VISIBLE);
-        pages.removeView(below);
-        pages.addView(fresh, index);
-        restoreScroll(below, fresh);
+        Page under = stack.peek();
+        boolean late = under instanceof LatePage;
+        View fresh;
+        if (late) {
+            // As it was left; built again once it's in place, below.
+            fresh = below;
+            unstash(fresh);
+        } else {
+            // Rebuild the page underneath so it shows what changed (e.g. a patch's On/Off).
+            int index = pages.indexOfChild(below);
+            fresh = under.build();
+            fresh.setTranslationX(below.getTranslationX());
+            fresh.setAlpha(below.getAlpha());
+            fresh.setVisibility(View.VISIBLE);
+            pages.removeView(below);
+            pages.addView(fresh, index);
+            restoreScroll(below, fresh);
+        }
         updateBackCallback();
 
         // The header icon flies back into its row, when the row is on screen.
@@ -529,8 +548,67 @@ public final class SettingsMenu {
                 .withEndAction(() -> {
                     pages.removeView(top);
                     animating = false;
+                    // A frame later, so the last frame of the slide isn't held up by it.
+                    if (late) pages.post(() -> rebuild(under, fresh));
                 }).start();
         return true;
+    }
+
+    /**
+     * Hides a page under the one on top. A {@link LatePage} only moves off screen: hidden, it would
+     * drop out of what's drawn, and Android would let go of its drawing, so it would all be drawn
+     * again (the bar previews' glass too) as it slides back.
+     */
+    private void stash(View page, boolean keep) {
+        if (!keep) {
+            page.setVisibility(View.INVISIBLE);
+            return;
+        }
+        page.setTranslationX(-Math.max(pages.getWidth(), page.getWidth()));
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+
+    /** Shows a page put away by {@link #stash}, where a page under the top one sits. */
+    private void unstash(View page) {
+        page.setVisibility(View.VISIBLE);
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        float under = -pages.getWidth() * 0.3f;
+        if (page.getTranslationX() < under) page.setTranslationX(under);
+    }
+
+    /**
+     * A page on its way out (slid or dragged away) is drawn once and then only moved: its live
+     * bar previews hold still, and it's kept as a picture while it slides.
+     */
+    private void leave(View page) {
+        app.southstar21.extension.instagram.liquidglass.Builds.hold(page, true);
+        page.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+    }
+
+    /** Undoes {@link #leave}: the page stayed after all. */
+    private void stay(View page) {
+        page.setLayerType(View.LAYER_TYPE_NONE, null);
+        app.southstar21.extension.instagram.liquidglass.Builds.hold(page, false);
+    }
+
+    /** Whether the page under the top one is a {@link LatePage}. */
+    private boolean lateUnder() {
+        java.util.Iterator<Page> it = stack.iterator();
+        if (!it.hasNext()) return false;
+        it.next();
+        return it.hasNext() && it.next() instanceof LatePage;
+    }
+
+    /** Builds {@code page} again in place of {@code view}, if they're still the page on top. */
+    private void rebuild(Page page, View view) {
+        if (stack.isEmpty() || stack.peek() != page || pages.getChildCount() == 0
+                || pages.getChildAt(pages.getChildCount() - 1) != view) return;
+        if (animating || backTop != null) {
+            // Not while it's being dragged or slid: once it's still again.
+            pages.postDelayed(() -> rebuild(page, view), PUSH_MS);
+            return;
+        }
+        refreshTop();
     }
 
     private static void restoreScroll(View from, View to) {
@@ -694,7 +772,8 @@ public final class SettingsMenu {
         if (animating || pages.getChildCount() < 2) return;
         backTop = pages.getChildAt(pages.getChildCount() - 1);
         backBelow = pages.getChildAt(pages.getChildCount() - 2);
-        backBelow.setVisibility(View.VISIBLE);
+        unstash(backBelow);
+        leave(backTop);
         backTop.setClipToOutline(true);
     }
 
@@ -721,6 +800,7 @@ public final class SettingsMenu {
         View top = backTop, below = backBelow;
         backTop = backBelow = null;
         if (top == null) return;
+        stay(top);
         float width = pages.getWidth();
         top.animate().scaleX(1f).scaleY(1f).translationX(0f).setDuration(220).setInterpolator(ease())
                 .withEndAction(() -> {
@@ -728,7 +808,7 @@ public final class SettingsMenu {
                     top.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
                 }).start();
         below.animate().translationX(-width * 0.3f).alpha(0.6f).setDuration(220).setInterpolator(ease())
-                .withEndAction(() -> below.setVisibility(View.INVISIBLE)).start();
+                .withEndAction(() -> stash(below, lateUnder())).start();
     }
 
     // endregion
@@ -858,7 +938,7 @@ public final class SettingsMenu {
                     new app.southstar21.extension.instagram.community.Host() {
                         @Override
                         public void push(PageBuilder page) {
-                            SettingsMenu.this.push(page::build, true);
+                            SettingsMenu.this.push((LatePage) page::build, true);
                         }
 
                         @Override

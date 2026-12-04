@@ -440,6 +440,27 @@ final class NavbarPreview extends FrameLayout {
         stillFrames = STILL_FRAMES;
     }
 
+    private float heldSpeed = Float.NaN;
+
+    /**
+     * Holds a live preview still while its page is on its way out, so it doesn't draw its glass
+     * every frame of the slide; {@link #letGo} starts it again (the page stayed after all).
+     */
+    void hold() {
+        if (stillFrames >= 0 || demo != null || garageGlide) return;
+        heldSpeed = feedSpeed;
+        still();
+    }
+
+    void letGo() {
+        if (Float.isNaN(heldSpeed)) return;
+        feedSpeed = heldSpeed;
+        heldSpeed = Float.NaN;
+        stillFrames = -1;
+        controller.freeze(false);
+        feed.invalidate();
+    }
+
     /** A still with something new to show draws again until it has settled. */
     private void restill() {
         if (stillFrames < 0) return;
@@ -589,7 +610,10 @@ final class NavbarPreview extends FrameLayout {
             applyTheme();
         }
         if (demo != null || garageGlide) postTicker();
-        restill();
+        // A settled still put back on a page (one built again from the same views) only draws
+        // once, with what it showed: settling it again would draw the glass of every still on
+        // the page for several frames at once, right as the page slides back in.
+        if (stillFrames != 0) restill();
     }
 
     private boolean tickerPosted;

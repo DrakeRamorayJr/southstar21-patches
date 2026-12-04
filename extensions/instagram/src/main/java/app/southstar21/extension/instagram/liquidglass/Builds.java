@@ -226,6 +226,20 @@ public final class Builds {
         return out;
     }
 
+    /**
+     * Holds the live bar previews on {@code page} still ({@code hold}), e.g. while the page is
+     * dragged or slid away, or lets them go on again.
+     */
+    public static void hold(View page, boolean hold) {
+        if (page instanceof NavbarPreview) {
+            if (hold) ((NavbarPreview) page).hold();
+            else ((NavbarPreview) page).letGo();
+        } else if (page instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) page;
+            for (int i = 0; i < group.getChildCount(); i++) hold(group.getChildAt(i), hold);
+        }
+    }
+
     /** Opens the garage with the build in it as the draft: nothing changes until Apply. */
     public static void tryInGarage(Activity activity, String name, String code, Runnable onClose) {
         GlassGarage.openWithBuild(activity, name, code, onClose);
