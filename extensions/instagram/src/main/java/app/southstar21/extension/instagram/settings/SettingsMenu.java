@@ -153,7 +153,32 @@ public final class SettingsMenu {
         pressed = dark ? 0x33FFFFFF : 0x1A000000;
     }
 
+    /**
+     * Takes a picture of Instagram first, so the zoom behind the menu moves a picture: zooming
+     * Instagram itself makes it draw its whole screen, glass bar and all, on every frame.
+     */
     private void open(boolean compatibility) {
+        Window app = activity.getWindow();
+        View decor = app != null ? app.getDecorView() : null;
+        if (android.os.Build.VERSION.SDK_INT >= 26 && decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
+            try {
+                android.graphics.Bitmap shot = android.graphics.Bitmap.createBitmap(decor.getWidth(), decor.getHeight(),
+                        android.graphics.Bitmap.Config.ARGB_8888);
+                android.view.PixelCopy.request(app, shot,
+                        result -> open(compatibility, result == android.view.PixelCopy.SUCCESS ? shot : null),
+                        new android.os.Handler(android.os.Looper.getMainLooper()));
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        open(compatibility, null);
+    }
+
+    /** The picture of Instagram behind the menu, zoomed in its place; null when there's none. */
+    private ImageView backdrop;
+
+    private void open(boolean compatibility, android.graphics.Bitmap shot) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         dialog = new Dialog(activity, dark
                 ? android.R.style.Theme_DeviceDefault_NoActionBar
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
@@ -165,6 +190,12 @@ public final class SettingsMenu {
         // The menu's window is see-through: the menu slides in over Instagram, which slides a
         // little to the left under a shade, like a pushed page on iOS.
         FrameLayout shell = new FrameLayout(activity);
+        if (shot != null) {
+            backdrop = new ImageView(activity);
+            backdrop.setScaleType(ImageView.ScaleType.FIT_XY);
+            backdrop.setImageBitmap(shot);
+            shell.addView(backdrop, new FrameLayout.LayoutParams(shot.getWidth(), shot.getHeight()));
+        }
         scrim = new View(activity);
         scrim.setBackgroundColor(Color.BLACK);
         scrim.setAlpha(0f);
@@ -184,7 +215,9 @@ public final class SettingsMenu {
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
         Window app = activity.getWindow();
-        if (app != null && app.getDecorView() instanceof ViewGroup) {
+        if (backdrop != null) {
+            behind.add(backdrop);
+        } else if (app != null && app.getDecorView() instanceof ViewGroup) {
             ViewGroup decor = (ViewGroup) app.getDecorView();
             for (int i = 0; i < decor.getChildCount(); i++) behind.add(decor.getChildAt(i));
         }
@@ -205,7 +238,11 @@ public final class SettingsMenu {
             public boolean onPreDraw() {
                 root.getViewTreeObserver().removeOnPreDrawListener(this);
                 setOpenProgress(0f);
-                animateOpen(1f, OPEN_MS, OPEN_CURVE, null);
+                // The first frame builds the whole menu and its window: start moving once that's
+                // done, so the first steps of the animation don't get swallowed by it.
+                root.buildLayer();
+                android.view.Choreographer c = android.view.Choreographer.getInstance();
+                c.postFrameCallback(t1 -> c.postFrameCallback(t2 -> animateOpen(1f, OPEN_MS, OPEN_CURVE, null)));
                 return true;
             }
         });
@@ -233,17 +270,31 @@ public final class SettingsMenu {
      * Places the menu {@code f} of the way from its icon (0) to full screen (1): a rounded card
      * whose frame morphs from the icon's square to the screen, the menu scaled to its width inside.
      */
+    /** Where the shell sits on screen; it never moves, so it's looked up once. */
+    private int[] shellAt;
+    private float clipHeight;
+    private boolean layered, pivotsSet;
+
+    /** One outline for every frame, reading the frame's size: no new object per frame. */
+    private final android.view.ViewOutlineProvider openOutline = new android.view.ViewOutlineProvider() {
+        @Override
+        public void getOutline(View view, android.graphics.Outline outline) {
+            outline.setRoundRect(0, 0, view.getWidth(), Math.round(Math.min(view.getHeight(), clipHeight)), frameRadius);
+        }
+    };
+
     private void setOpenProgress(float f) {
         openProgress = f;
         float width = root.getWidth(), height = root.getHeight();
         if (width <= 0 || height <= 0) return;
-        // The shell around the menu never moves, so it maps screen positions to the menu's.
-        int[] at = new int[2];
-        ((View) root.getParent()).getLocationOnScreen(at);
+        if (shellAt == null) {
+            shellAt = new int[2];
+            ((View) root.getParent()).getLocationOnScreen(shellAt);
+        }
         android.graphics.RectF from = new android.graphics.RectF();
         if (origin != null) {
             from.set(origin);
-            from.offset(-at[0], -at[1]);
+            from.offset(-shellAt[0], -shellAt[1]);
         } else {
             float side = 64 * density;
             from.set(width / 2 - side / 2, height / 2 - side / 2, width / 2 + side / 2, height / 2 + side / 2);
@@ -254,8 +305,18 @@ public final class SettingsMenu {
         float radius = lerp(from.width() * 0.3f, 38 * density, Math.min(1f, f));
         if (f > 0.9f) radius *= Math.max(0f, (1f - f) / 0.1f);
         frameRadius = radius / Math.max(0.01f, scale);
-        float clipHeight = frame.height() / Math.max(0.01f, scale);
+        clipHeight = frame.height() / Math.max(0.01f, scale);
 
+        boolean settled = f >= 1f;
+        // While it moves the menu is drawn once into a layer, and each frame only moves, scales
+        // and fades that picture: nothing inside is drawn again.
+        if (settled == layered) {
+            layered = !settled;
+            root.setLayerType(layered ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
+            root.setElevation(layered ? 12 * density : 0f);
+            root.setClipToOutline(layered);
+            root.setOutlineProvider(layered ? openOutline : android.view.ViewOutlineProvider.BACKGROUND);
+        }
         root.setPivotX(0f);
         root.setPivotY(0f);
         root.setScaleX(scale);
@@ -264,32 +325,57 @@ public final class SettingsMenu {
         root.setTranslationY(frame.top);
         // The menu shows through as it leaves the icon.
         root.setAlpha(Math.max(0f, Math.min(1f, f / 0.25f)));
-        boolean settled = f >= 1f;
-        root.setElevation(settled ? 0f : 16 * density / Math.max(0.2f, scale));
-        root.setClipToOutline(!settled);
-        if (!settled) {
-            int clipH = Math.round(Math.min(height, clipHeight));
-            float r = frameRadius;
-            root.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, android.graphics.Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), clipH, r);
-                }
-            });
-        } else {
-            root.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
-        }
+        if (layered) root.invalidateOutline();
 
         // Instagram zooms in toward the icon and dims, like the home screen behind an opening app.
         float zoom = 1f + 0.08f * Math.max(0f, Math.min(1.1f, f));
-        float px = origin != null ? origin.centerX() : width / 2, py = origin != null ? origin.centerY() : height / 2;
+        if (!pivotsSet) {
+            pivotsSet = true;
+            float px = origin != null ? origin.centerX() : width / 2, py = origin != null ? origin.centerY() : height / 2;
+            if (backdrop != null) {
+                // The picture sits where Instagram is on screen, which the menu's window may not.
+                int[] decorAt = new int[2];
+                activity.getWindow().getDecorView().getLocationOnScreen(decorAt);
+                backdrop.setTranslationX(decorAt[0] - shellAt[0]);
+                backdrop.setTranslationY(decorAt[1] - shellAt[1]);
+                backdrop.setPivotX(px - decorAt[0]);
+                backdrop.setPivotY(py - decorAt[1]);
+            } else {
+                for (View view : behind) {
+                    view.setPivotX(px - view.getLeft());
+                    view.setPivotY(py - view.getTop());
+                }
+            }
+        }
         for (View view : behind) {
-            view.setPivotX(px - view.getLeft());
-            view.setPivotY(py - view.getTop());
             view.setScaleX(zoom);
             view.setScaleY(zoom);
         }
         scrim.setAlpha((dark ? 0.5f : 0.25f) * Math.max(0f, Math.min(1f, f)));
+    }
+
+    /**
+     * Retakes the picture of Instagram, which may have changed under the menu (a new bar style),
+     * then runs {@code then}. Instagram's own window is copied, so the menu isn't in it.
+     */
+    private void refreshBackdrop(Runnable then) {
+        Window app = activity.getWindow();
+        android.graphics.drawable.Drawable old = backdrop != null ? backdrop.getDrawable() : null;
+        if (old == null || app == null || android.os.Build.VERSION.SDK_INT < 26) {
+            if (then != null) then.run();
+            return;
+        }
+        View decor = app.getDecorView();
+        try {
+            android.graphics.Bitmap shot = android.graphics.Bitmap.createBitmap(decor.getWidth(), decor.getHeight(),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            android.view.PixelCopy.request(app, shot, result -> {
+                if (result == android.view.PixelCopy.SUCCESS) backdrop.setImageBitmap(shot);
+                if (then != null) then.run();
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (Throwable t) {
+            if (then != null) then.run();
+        }
     }
 
     private void animateOpen(float target, long duration, Runnable end) {
@@ -326,9 +412,9 @@ public final class SettingsMenu {
         updateBackCallback();
         hideKeyboard(root);
         long duration = Math.max(200, Math.round(440 * Math.min(1f, openProgress)));
-        animateOpen(0f, duration, () -> {
+        refreshBackdrop(() -> animateOpen(0f, duration, () -> {
             if (dialog.isShowing()) dialog.dismiss();
-        });
+        }));
     }
 
     private View buildRoot() {
@@ -530,6 +616,7 @@ public final class SettingsMenu {
             @Override
             public void onBackStarted(android.window.BackEvent event) {
                 closeDrag = stack.size() <= 1 && !animating;
+                if (closeDrag) refreshBackdrop(null);
                 if (closeDrag) {
                     if (openAnimator != null) openAnimator.cancel();
                 } else {
