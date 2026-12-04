@@ -350,7 +350,8 @@ final class NavbarPreview extends FrameLayout {
     static View demo(Activity activity, Setting setting) {
         // No demo of their own: the explanation says it all.
         if (setting == LiquidGlassNavBarPatch.REELS_FULL_SCREEN
-                || setting == LiquidGlassNavBarPatch.WHITE_HEADER_TITLE) {
+                || setting == LiquidGlassNavBarPatch.WHITE_HEADER_TITLE
+                || setting == LiquidGlassNavBarPatch.SOLID_REELS) {
             return null;
         }
         return new NavbarPreview(activity, setting, null);

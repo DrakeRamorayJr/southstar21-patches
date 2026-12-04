@@ -52,6 +52,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private ReelsBlur reelsBlur;
     /** Whether the glass bar runs Reels behind it (Blur under Reels with Blur videos). */
     private boolean glassReels;
+    /** Whether the solid bar runs Reels behind it (Content behind bar with Reels behind solid bar). */
+    private boolean solidReels;
     /** Paints the gesture bar strip under open sheets. Null in a preview. */
     private SheetInsetFill sheetFill;
     /** The DM inbox's Instants stack, kept above the bar. Null in a preview. */
@@ -165,9 +167,10 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
 
         glassReels = LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.REELS_BLUR)
                 && LiquidGlassNavBarPatch.BLUR_VIDEOS.get();
-        // The solid bar runs Reels behind it with Content behind bar alone: its plain strip
-        // doesn't copy the video, so it needs neither of those.
-        if (!preview && (glassReels || extendContent)) {
+        // The solid bar's plain strip doesn't copy the video, so it needs neither of those, only
+        // its own switch (off by default: solid bars kept stock Reels before it existed).
+        solidReels = extendContent && LiquidGlassNavBarPatch.SOLID_REELS.get();
+        if (!preview && (glassReels || solidReels)) {
             ReelsBlur reels = new ReelsBlur(bar.getRootView(), density);
             if (reels.usable()) reelsBlur = reels;
         }
@@ -656,11 +659,11 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     }
 
     /**
-     * Whether Reels may run behind the bar in this style: the glass bar's frosted strip needs its
-     * own settings, the solid bar's plain one only Content behind bar.
+     * Whether Reels may run behind the bar in this style: each style has its own switch for it,
+     * Blur under Reels for the glass bar and Reels behind solid bar for the solid one.
      */
     private boolean reelsBehindBar(boolean solid) {
-        return solid ? extendContent : glassReels;
+        return solid ? solidReels : glassReels;
     }
 
     /** False while Instagram hides the bar (gone, collapsed or slid off screen). */
