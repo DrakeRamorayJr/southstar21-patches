@@ -1,3 +1,9 @@
+## [1.7.0-dev.4](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.3...v1.7.0-dev.4) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* Keep stock Reels under the solid bar unless asked for ([e3c8538](https://github.com/southstar21dev/southstar21-patches/commit/e3c8538cf4d4c764d5ea01d9a52080dab3631288))
+
 ## [1.7.0-dev.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.2...v1.7.0-dev.3) (2026-12-04)
 
 ### 🐛 Bug Fixes
