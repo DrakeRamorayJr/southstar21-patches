@@ -1,3 +1,10 @@
+## [1.7.0-dev.5](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.4...v1.7.0-dev.5) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* Keep the DM inbox's Instants above the solid bar ([654ee2f](https://github.com/southstar21dev/southstar21-patches/commit/654ee2fa58164111a29c9b1f3bde2f200fd1c0ec))
+* Lift the Instants stack on its first frame in the DM inbox ([a5a6946](https://github.com/southstar21dev/southstar21-patches/commit/a5a69469c6a69418813473d6b3390b3c100c2ed8))
+
 ## [1.7.0-dev.4](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.3...v1.7.0-dev.4) (2026-12-04)
 
 ### 🐛 Bug Fixes
