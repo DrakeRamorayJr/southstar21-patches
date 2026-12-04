@@ -516,7 +516,7 @@ public final class SettingsMenu {
                 public boolean onPreDraw() {
                     fresh.getViewTreeObserver().removeOnPreDrawListener(this);
                     View row = fresh.findViewWithTag(rowTag);
-                    if (row != null) flyIcon(header, 0f, row, fresh.getTranslationX());
+                    if (row != null) flyIcon(header, 0f, row, fresh);
                     return true;
                 }
             });
@@ -570,24 +570,25 @@ public final class SettingsMenu {
             @Override
             public boolean onPreDraw() {
                 page.getViewTreeObserver().removeOnPreDrawListener(this);
-                flyIcon(from, 0f, to, page.getTranslationX());
+                flyIcon(from, 0f, to, page);
                 return true;
             }
         });
     }
 
     /**
-     * Flies a copy of the icon {@code from} to where {@code to} will be once its page has slid
-     * {@code toShiftX} pixels back into place, hiding both meanwhile so only the copy moves.
+     * Flies a copy of the icon {@code from} to where {@code to} will be once {@code toPage} has
+     * slid back into place, hiding both meanwhile so only the copy moves. The target is looked up
+     * on every frame, so a page scrolled during the flight still gets the icon landing on its row.
      */
-    private void flyIcon(View from, float fromShiftX, View to, float toShiftX) {
+    private void flyIcon(View from, float fromShiftX, View to, View toPage) {
         if (!(from instanceof ImageView) || root == null || from.getWidth() == 0 || to.getWidth() == 0) return;
         int[] rootAt = new int[2], fromAt = new int[2], toAt = new int[2];
         root.getLocationInWindow(rootAt);
         from.getLocationInWindow(fromAt);
         to.getLocationInWindow(toAt);
         float fx = fromAt[0] - rootAt[0] - fromShiftX, fy = fromAt[1] - rootAt[1];
-        float tx = toAt[0] - rootAt[0] - toShiftX, ty = toAt[1] - rootAt[1];
+        float tx = toAt[0] - rootAt[0] - toPage.getTranslationX(), ty = toAt[1] - rootAt[1];
         if (ty < -to.getHeight() || ty > root.getHeight()) return;
 
         ImageView copy = new ImageView(activity);
@@ -602,13 +603,33 @@ public final class SettingsMenu {
         from.setAlpha(0f);
         to.setAlpha(0f);
         float scale = to.getWidth() / (float) from.getWidth();
-        copy.animate().x(tx).y(ty).scaleX(scale).scaleY(scale).setDuration(440)
-                .setInterpolator(new PathInterpolator(0.3f, 1.15f, 0.5f, 1f))
-                .withEndAction(() -> {
-                    to.setAlpha(1f);
-                    from.setAlpha(1f);
-                    root.removeView(copy);
-                }).start();
+        android.animation.ValueAnimator flight = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        flight.setDuration(440);
+        flight.setInterpolator(new PathInterpolator(0.3f, 1.15f, 0.5f, 1f));
+        float[] target = {tx, ty};
+        flight.addUpdateListener(a -> {
+            // Where the row is now: it moves if its page is scrolled mid-flight.
+            if (to.isAttachedToWindow()) {
+                root.getLocationInWindow(rootAt);
+                to.getLocationInWindow(toAt);
+                target[0] = toAt[0] - rootAt[0] - toPage.getTranslationX();
+                target[1] = toAt[1] - rootAt[1];
+            }
+            float f = (float) a.getAnimatedValue();
+            copy.setX(fx + (target[0] - fx) * f);
+            copy.setY(fy + (target[1] - fy) * f);
+            copy.setScaleX(1f + (scale - 1f) * f);
+            copy.setScaleY(1f + (scale - 1f) * f);
+        });
+        flight.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                to.setAlpha(1f);
+                from.setAlpha(1f);
+                root.removeView(copy);
+            }
+        });
+        flight.start();
     }
 
     /**
