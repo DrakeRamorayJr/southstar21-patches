@@ -253,6 +253,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             if (tab != lastTab) {
                 boolean switched = lastTab != null && tab != null;
                 lastTab = tab;
+                // Also on the first page: Instagram can start on the DM inbox.
+                if (instants != null && tab != null) instants.lookSoon();
                 if (switched && !preview) {
                     // A new page is coming in. Give it the frosted header on its first frame
                     // instead of up to a scan interval later (which popped it in and dropped a
@@ -352,7 +354,11 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             // scrolling mustn't move what sits above it); a little into its faint top edge.
             ViewGroup parent = (ViewGroup) bar.getParent();
             parent.getLocationInWindow(location);
-            int top = bottomBlur != null ? bottomBlur.getTop() : bar.getTop() - dp(36);
+            // Only while the blur is shown and laid out: under the solid bar it's always gone,
+            // never laid out, and its top of 0 lifted the stack to the top of the screen.
+            boolean blurLaidOut = bottomBlur != null && bottomBlur.getVisibility() == View.VISIBLE
+                    && bottomBlur.getHeight() > 0;
+            int top = blurLaidOut ? bottomBlur.getTop() : bar.getTop() - dp(36);
             limit = location[1] + top + dp(8);
         }
         if (instants.enforce(limit)) relaidOut = true;
