@@ -45,8 +45,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private EdgeBlurView bottomBlur;
     /** Progressive blur under the Home and Explore headers. Null when switched off or in a preview. */
     private HeaderBlurController headerBlur;
-    /** Frosted strip at the bottom of each reel on the Reels tab. Null when switched off or in a preview. */
+    /**
+     * Frosted strip at the bottom of each reel on the Reels tab, or under the solid bar a plain
+     * one (see ReelsBlur). Null when neither style may use it, or in a preview.
+     */
     private ReelsBlur reelsBlur;
+    /** Whether the glass bar runs Reels behind it (Blur under Reels with Blur videos). */
+    private boolean glassReels;
     /** Paints the gesture bar strip under open sheets. Null in a preview. */
     private SheetInsetFill sheetFill;
     /** The DM inbox's Instants stack, kept above the bar. Null in a preview. */
@@ -158,8 +163,11 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS));
         }
 
-        if (!preview && LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.REELS_BLUR)
-                && LiquidGlassNavBarPatch.BLUR_VIDEOS.get()) {
+        glassReels = LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.REELS_BLUR)
+                && LiquidGlassNavBarPatch.BLUR_VIDEOS.get();
+        // The solid bar runs Reels behind it with Content behind bar alone: its plain strip
+        // doesn't copy the video, so it needs neither of those.
+        if (!preview && (glassReels || extendContent)) {
             ReelsBlur reels = new ReelsBlur(bar.getRootView(), density);
             if (reels.usable()) reelsBlur = reels;
         }
@@ -256,13 +264,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     // Slid off by another patch (HushGram's Hide the tab bar on Reels), the reels still
                     // fill the screen and shrink above sheets; only the strip under the bar goes.
                     boolean slidOff = isBarSlidOff();
-                    boolean on = !solid && (isBarShown() || slidOff) && isReelsSelected();
+                    boolean on = reelsBehindBar(solid) && (isBarShown() || slidOff) && isReelsSelected();
                     ViewGroup parent = (ViewGroup) bar.getParent();
                     parent.getLocationInWindow(location);
                     // A little above the pill, from its layout position: the bar shrinking while
                     // scrolling mustn't move the strip or the caption above it.
                     int stripTop = location[1] + bar.getTop() + Math.round(glass.getPill().top) - dp(REELS_STRIP_ABOVE_PILL_DP);
-                    reelsBlur.onPreDraw(on, slidOff ? -1 : stripTop);
+                    reelsBlur.onPreDraw(on, solid, slidOff ? -1 : stripTop);
                     // The bar goes with the reel's own UI while the reel is small above a sheet.
                     float alpha = 1f - reelsBlur.smallReel();
                     if (bar.getAlpha() != alpha) bar.setAlpha(alpha);
@@ -631,9 +639,17 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         return extendContent && (!isReelsSelected() || reelsBlurShown());
     }
 
-    /** Reels runs behind the bar with a frosted strip per reel (see ReelsBlur). */
+    /** Reels runs behind the bar, with a strip per reel (see ReelsBlur). */
     private boolean reelsBlurShown() {
-        return reelsBlur != null && !styleSource.get().solid && isReelsSelected();
+        return reelsBlur != null && reelsBehindBar(styleSource.get().solid) && isReelsSelected();
+    }
+
+    /**
+     * Whether Reels may run behind the bar in this style: the glass bar's frosted strip needs its
+     * own settings, the solid bar's plain one only Content behind bar.
+     */
+    private boolean reelsBehindBar(boolean solid) {
+        return solid ? extendContent : glassReels;
     }
 
     /** False while Instagram hides the bar (gone, collapsed or slid off screen). */

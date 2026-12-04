@@ -57,9 +57,10 @@ public final class LiquidGlassNavBarPatch {
             "Content behind bar", "Pages run on under the bar, so it floats over them.", true,
             LiquidGlassNavBarPatch::extendContentBehindBar)
             .help("Pages reach down to the bottom of the screen and scroll on under the bar, so it floats "
-                    + "over them like on iOS, and the liquid glass has something to show through it. Off, "
-                    + "pages stop above the bar as they do on stock Instagram. Takes effect after Instagram "
-                    + "restarts.");
+                    + "over them like on iOS, and the liquid glass has something to show through it. With "
+                    + "the solid bar Reels does too: each reel runs on behind the bar, darkened a little "
+                    + "there, with its caption and buttons moved up above it. Off, pages stop above the bar "
+                    + "as they do on stock Instagram. Takes effect after Instagram restarts.");
     static final BooleanSetting SHRINK_ON_SCROLL = new BooleanSetting("liquid_glass_shrink_on_scroll",
             "Shrink while scrolling", "Scrolling down shrinks the bar, scrolling up restores it.", false, true)
             .help("Scrolling down a feed shrinks the bar out of the way, scrolling back up brings it back.");
