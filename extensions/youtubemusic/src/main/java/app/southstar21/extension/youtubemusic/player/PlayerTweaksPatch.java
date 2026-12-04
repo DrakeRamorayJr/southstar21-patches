@@ -190,7 +190,13 @@ public final class PlayerTweaksPatch {
         ViewGroup group = (ViewGroup) view;
         if (view.isClickable() && group.getChildCount() > 0) {
             View icon = group.getChildAt(0);
-            if (on) {
+            // Only once the label is gone: YouTube Music builds the button again for that (on
+            // the next song), and until then the label is still beside the icon. Without it,
+            // what's right of the icon is its padding plus the label's small margin.
+            int after = view.getWidth() - icon.getRight();
+            float density = view.getResources().getDisplayMetrics().density;
+            boolean labelGone = after - icon.getLeft() < 16 * density;
+            if (on && labelGone) {
                 float shift = (view.getWidth() - icon.getWidth()) / 2f - icon.getLeft();
                 if (icon.getTranslationX() != shift) icon.setTranslationX(shift);
                 centered.put(icon, Boolean.TRUE);
