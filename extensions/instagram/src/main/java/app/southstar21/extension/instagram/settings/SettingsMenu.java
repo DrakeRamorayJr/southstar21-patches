@@ -781,8 +781,10 @@ public final class SettingsMenu {
         // First: the community, before the patches.
         list.addView(sectionHeader("Community"));
         LinearLayout community = cardView();
-        community.addView(navigationRow(Icons.Glyph.COMMUNITY, PURPLE, "Community", "Great things coming soon...", null,
-                () -> push(this::buildCommunityPage, true)));
+        community.addView(navigationRow(Icons.Glyph.COMMUNITY, PURPLE, "Community",
+                app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
+                        ? "Glass themes by other people" : "Glass themes by other people. Needs its patch.", null,
+                this::openCommunity));
         list.addView(community);
 
         List<PatchSettings> patches = Settings.includedPatches();
@@ -843,7 +845,58 @@ public final class SettingsMenu {
         return page(rootBackLabel, "Patches", list, null);
     }
 
-    /** Nothing here yet: the community's own page, saying it's on the way. */
+    /** Community themes' pages, made the first time Community is opened. */
+    private app.southstar21.extension.instagram.community.Pages communityPages;
+
+    private void openCommunity() {
+        if (!app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()) {
+            push(this::buildCommunityPage, true);
+            return;
+        }
+        if (communityPages == null) {
+            communityPages = app.southstar21.extension.instagram.community.Community.pages(activity,
+                    new app.southstar21.extension.instagram.community.Host() {
+                        @Override
+                        public void push(PageBuilder page) {
+                            SettingsMenu.this.push(page::build, true);
+                        }
+
+                        @Override
+                        public void back() {
+                            pop();
+                        }
+
+                        @Override
+                        public void refresh() {
+                            refreshTop();
+                        }
+
+                        @Override
+                        public View frame(String backLabel, String title, LinearLayout content) {
+                            return page(backLabel, title, content, null);
+                        }
+
+                        @Override
+                        public LinearLayout list() {
+                            return pageList();
+                        }
+                    });
+        }
+        communityPages.open();
+    }
+
+    /** Builds the page on top again in place, scrolled where it was. */
+    private void refreshTop() {
+        if (animating || stack.isEmpty() || pages.getChildCount() == 0) return;
+        View old = pages.getChildAt(pages.getChildCount() - 1);
+        View fresh = stack.peek().build();
+        int index = pages.indexOfChild(old);
+        pages.removeView(old);
+        pages.addView(fresh, index);
+        restoreScroll(old, fresh);
+    }
+
+    /** Without the Community themes patch: what it is, and how to get it. */
     private View buildCommunityPage() {
         LinearLayout list = pageList();
         LinearLayout header = new LinearLayout(activity);
@@ -858,11 +911,14 @@ public final class SettingsMenu {
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(12), 0, 0);
         header.addView(name);
-        TextView soon = text("Great things coming soon...", 15, textSecondary, false);
+        TextView soon = text("Glass bar themes made by other people: try them on your bar, add the ones you "
+                + "like and share your own builds.", 15, textSecondary, false);
         soon.setGravity(Gravity.CENTER);
         soon.setPadding(0, dp(6), 0, 0);
         header.addView(soon);
         list.addView(header);
+        list.addView(sectionFooter("To use it, patch Instagram again with the Community themes patch turned on. "
+                + "It's off by default, so nothing goes to the server unless you choose it."));
         return page("Patches", "Community", list, null);
     }
 

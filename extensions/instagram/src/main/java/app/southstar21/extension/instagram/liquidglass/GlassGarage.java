@@ -434,6 +434,19 @@ final class GlassGarage {
 
     private Runnable onClosing;
 
+    /** Opens the garage with a build in it as the draft, e.g. a community theme to try. */
+    static void openWithBuild(Activity activity, String name, String code, Runnable onClose) {
+        Map<String, Integer> values;
+        try {
+            values = BuildCode.decode(code);
+        } catch (BuildCode.BadCode e) {
+            return;
+        }
+        GlassGarage garage = new GlassGarage(activity, null, onClose);
+        garage.show();
+        garage.handler.postDelayed(() -> garage.loadBuild(name, BuildCode.encode(values), garage.loadable(values)), 420);
+    }
+
     /** Opens the garage on {@code focus}: its category, scrolled to it and pointed at on the stage. */
     static void open(Activity activity, View from, Runnable onClose, Setting focus) {
         GlassGarage garage = new GlassGarage(activity, from, onClose);
@@ -2028,8 +2041,12 @@ final class GlassGarage {
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
         group.setBackground(round(CARD, dp(14)));
-        String[] items = {"Share", "Rename", "Delete"};
-        String[] glyphs = {"share", "pencil", null};
+        // With Community themes, a build can also be shared there.
+        boolean community = app.southstar21.extension.instagram.community.CommunityPatch.isIncluded();
+        String[] items = community ? new String[]{"Share", "Share to Community", "Rename", "Delete"}
+                : new String[]{"Share", "Rename", "Delete"};
+        String[] glyphs = community ? new String[]{"share", "send", "pencil", null} : new String[]{"share", "pencil", null};
+        int delete = items.length - 1;
         for (int i = 0; i < items.length; i++) {
             if (i > 0) {
                 View line = new View(activity);
@@ -2041,18 +2058,23 @@ final class GlassGarage {
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(16), 0, dp(16), 0);
-            row.addView(text(items[i], 17, i == 2 ? RED : TEXT, false), new LinearLayout.LayoutParams(0,
+            row.addView(text(items[i], 17, i == delete ? RED : TEXT, false), new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (glyphs[i] != null) row.addView(new Glyph(glyphs[i], TEXT2), new LinearLayout.LayoutParams(dp(20), dp(20)));
-            int which = i;
+            String item = items[i];
             row.setOnClickListener(v -> {
-                if (which == 0) {
+                if ("Share to Community".equals(item)) {
+                    closeSheet();
+                    // Once the menu's sheet has gone down.
+                    handler.postDelayed(() -> app.southstar21.extension.instagram.community.Community
+                            .shareBuild(activity, build.name, build.code), 280);
+                } else if ("Share".equals(item)) {
                     try {
                         openShare(build.name, build.code, loadable(BuildCode.decode(build.code)));
                     } catch (BuildCode.BadCode ignored) {
                         closeSheet();
                     }
-                } else if (which == 1) {
+                } else if ("Rename".equals(item)) {
                     renameBuild(build);
                 } else {
                     closeSheet();
