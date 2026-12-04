@@ -52,6 +52,7 @@ public final class Builds {
         public final View view;
         private NavbarPreview preview;
         private int kind;
+        private int palette = -1;
         private boolean dark = true;
 
         Stage(View view) {
@@ -65,6 +66,12 @@ public final class Builds {
             if (preview == null) return;
             preview.garageTheme(dark);
             preview.garageBackdrop(kind);
+        }
+
+        /** A poster behind the bar instead of a feed, its gradient picked by {@code palette}. */
+        public void poster(int palette) {
+            this.palette = palette;
+            if (preview != null) preview.garagePoster(palette);
         }
     }
 
@@ -139,7 +146,8 @@ public final class Builds {
             NavbarStyle style = NavbarStyle.withOverrides(values);
             NavbarPreview preview = NavbarPreview.standalone(activity, () -> style);
             preview.garageTheme(stage.dark);
-            preview.garageBackdrop(stage.kind);
+            if (stage.palette >= 0) preview.garagePoster(stage.palette);
+            else preview.garageBackdrop(stage.kind);
             preview.setPivotX(0);
             preview.setPivotY(0);
             made[0] = preview;

@@ -105,6 +105,8 @@ public final class Pages {
         if (stage == null) {
             stage = Builds.stage(ui.activity, code, virtualDp, ui.dp(cornerDp), false);
             if (stage == null) return null;
+            // A poster behind the bar, its colors from the code: the same theme looks the same everywhere.
+            stage.poster(Math.floorMod(code.hashCode(), 8));
             if (stills.size() >= 80) stills.clear();
             stills.put(key, stage);
         }
@@ -118,6 +120,62 @@ public final class Pages {
     /** The gallery's soft grey: fields, cards and buttons on its white page. */
     private int soft() {
         return ui.dark ? 0xFF2C2C2E : 0xFFF2F2F6;
+    }
+
+    /** A page framed by the menu, on the gallery's white. */
+    private View frame(String back, String title, LinearLayout list) {
+        View page = host.frame(back, title, list);
+        page.setBackgroundColor(ui.card);
+        return page;
+    }
+
+    /** A card on the white pages: soft grey, rounded. */
+    private LinearLayout softCard() {
+        LinearLayout card = ui.card();
+        card.setBackground(ui.round(soft(), ui.dp(20)));
+        return card;
+    }
+
+    /** A pill to pick with: tinted blue when chosen, soft grey when not. */
+    private TextView softChip(String label, boolean chosen) {
+        TextView c = ui.text(label, 14, chosen ? Ui.ACCENT : ui.text1, chosen);
+        c.setGravity(Gravity.CENTER);
+        c.setSingleLine(true);
+        c.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        c.setBackground(ui.round(chosen ? (ui.dark ? 0x400095F6 : 0x1F0095F6) : soft(), ui.dp(17)));
+        return c;
+    }
+
+    /** Tabs underlined in blue on a hairline, as at the top of the gallery. */
+    private View tabs(String[] names, String chosen, java.util.function.Consumer<String> pick) {
+        LinearLayout box = new LinearLayout(ui.activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(ui.activity);
+        row.setPadding(ui.dp(4), 0, 0, 0);
+        for (String name : names) {
+            boolean on = name.equals(chosen);
+            TextView label = ui.text(name, 17, on ? Ui.ACCENT : ui.text3, on);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(12));
+            if (on) {
+                android.graphics.drawable.LayerDrawable line = new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{ui.round(Ui.ACCENT, ui.dp(2))});
+                line.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+                line.setLayerHeight(0, ui.dp(3));
+                label.setBackground(line);
+            }
+            label.setContentDescription(name + (on ? ", selected" : ""));
+            label.setOnClickListener(v -> {
+                if (!name.equals(chosen)) pick.accept(name);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = ui.dp(26);
+            row.addView(label, lp);
+        }
+        box.addView(row);
+        box.addView(ui.hairline(0));
+        return box;
     }
 
     private View gallery() {
@@ -254,34 +312,11 @@ public final class Pages {
             return;
         }
 
-        // Trending, New, Top, underlined, on a hairline.
-        LinearLayout tabs = new LinearLayout(ui.activity);
-        tabs.setPadding(ui.dp(4), 0, 0, 0);
-        for (String name : new String[]{TRENDING, NEW, TOP}) {
-            boolean chosen = name.equals(tab);
-            TextView label = ui.text(name, 17, chosen ? Ui.ACCENT : ui.text3, chosen);
-            label.setGravity(Gravity.CENTER);
-            label.setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(12));
-            if (chosen) {
-                android.graphics.drawable.LayerDrawable line = new android.graphics.drawable.LayerDrawable(
-                        new android.graphics.drawable.Drawable[]{ui.round(Ui.ACCENT, ui.dp(2))});
-                line.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
-                line.setLayerHeight(0, ui.dp(3));
-                label.setBackground(line);
-            }
-            label.setContentDescription(name + (chosen ? ", selected" : ""));
-            label.setOnClickListener(v -> {
-                if (name.equals(tab)) return;
-                tab = name;
-                fillGallery(body);
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = ui.dp(26);
-            tabs.addView(label, lp);
-        }
-        body.addView(tabs, topMargin(10));
-        body.addView(ui.hairline(0));
+        // Trending, New, Top.
+        body.addView(tabs(new String[]{TRENDING, NEW, TOP}, tab, name -> {
+            tab = name;
+            fillGallery(body);
+        }), topMargin(10));
 
         // Theme of the Month, on Trending.
         if (TRENDING.equals(tab)) {
@@ -396,7 +431,7 @@ public final class Pages {
     }
 
     private View featuredCard(Api.Theme t) {
-        LinearLayout card = ui.card();
+        LinearLayout card = softCard();
         card.setBackground(ui.round(soft(), ui.dp(22)));
         FrameLayout top = picture(still("featured", t.code, 0), 360, 0);
         top.addView(addButton(t), corner(Gravity.TOP | Gravity.END));
@@ -572,7 +607,7 @@ public final class Pages {
             int[][] looks = {{0, 1}, {2, 1}, {1, 0}, {1, 1}};
             List<TextView> all = new ArrayList<>();
             for (int i = 0; i < names.length; i++) {
-                TextView chip = ui.chip(names[i], i == 0);
+                TextView chip = softChip(names[i], i == 0);
                 chip.setTextSize(13);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(30));
                 lp.setMargins(ui.dp(3), 0, ui.dp(3), 0);
@@ -581,9 +616,10 @@ public final class Pages {
                     stage.backdrop(looks[index][0], looks[index][1] == 1);
                     for (int k = 0; k < all.size(); k++) {
                         TextView c = all.get(k);
-                        TextView fresh = ui.chip(names[k], k == index);
+                        TextView fresh = softChip(names[k], k == index);
                         c.setBackground(fresh.getBackground());
                         c.setTextColor(fresh.getCurrentTextColor());
+                        c.setTypeface(fresh.getTypeface());
                     }
                 });
                 all.add(chip);
@@ -652,7 +688,7 @@ public final class Pages {
         list.addView(note);
 
         // Your rating, the code, the link, report.
-        LinearLayout card = ui.card();
+        LinearLayout card = softCard();
         LinearLayout rateRow = ui.row(52);
         rateRow.setBackground(null);
         rateRow.addView(ui.text("Your rating", 16, ui.text1, false), new LinearLayout.LayoutParams(0,
@@ -695,7 +731,7 @@ public final class Pages {
             card.addView(reportRow);
         }
         list.addView(card, topMargin(20));
-        return host.frame("Community", t.name, list);
+        return frame("Community", t.name, list);
     }
 
     private void fillStars(Api.Theme t, LinearLayout stars, int mine, String ratingId) {
@@ -760,7 +796,7 @@ public final class Pages {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
         box.setPadding(0, ui.dp(10), 0, ui.dp(10));
-        box.setBackground(ui.round(ui.card, ui.dp(12)));
+        box.setBackground(ui.round(soft(), ui.dp(16)));
         TextView v = ui.text(value, 19, ui.text1, true);
         v.setGravity(Gravity.CENTER);
         box.addView(v);
@@ -800,28 +836,16 @@ public final class Pages {
     private View leaders() {
         LinearLayout list = host.list();
         // Themes or creators.
-        LinearLayout segments = new LinearLayout(ui.activity);
-        segments.setBackground(ui.round(ui.dark ? 0xFF2C2C2E : 0xFFE3E3E8, ui.dp(10)));
-        segments.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
-        for (String name : new String[]{"Themes", "Creators"}) {
-            boolean on = "Creators".equals(name) == leadersCreators;
-            TextView s = ui.text(name, 15, ui.text1, true);
-            s.setGravity(Gravity.CENTER);
-            if (on) s.setBackground(ui.round(ui.dark ? 0xFF636366 : Color.WHITE, ui.dp(8)));
-            s.setOnClickListener(v -> {
-                if (on) return;
-                leadersCreators = "Creators".equals(name);
-                host.refresh();
-            });
-            segments.addView(s, new LinearLayout.LayoutParams(0, ui.dp(34), 1f));
-        }
-        list.addView(segments, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(38)));
+        list.addView(tabs(new String[]{"Themes", "Creators"}, leadersCreators ? "Creators" : "Themes", name -> {
+            leadersCreators = "Creators".equals(name);
+            host.refresh();
+        }));
 
         if (!leadersCreators) {
             LinearLayout chips = new LinearLayout(ui.activity);
             for (String name : new String[]{"This month", "All time"}) {
                 boolean on = "All time".equals(name) == leadersAllTime;
-                TextView chip = ui.chip(name, on);
+                TextView chip = softChip(name, on);
                 chip.setOnClickListener(v -> {
                     if (on) return;
                     leadersAllTime = "All time".equals(name);
@@ -842,7 +866,7 @@ public final class Pages {
                 ? "Ranked by every add of their themes, one per install."
                 : leadersAllTime ? "Ranked by adds, one per install."
                 : "Ranked by adds this month, one per install. The top theme on the 1st becomes Theme of the Month."));
-        return host.frame("Community", "Leaderboards", list);
+        return frame("Community", "Leaderboards", list);
     }
 
     private void fillLeaders(LinearLayout box) {
@@ -865,7 +889,7 @@ public final class Pages {
                 box.addView(ui.problem("No creators yet. Share a build and be the first.", null));
                 return;
             }
-            LinearLayout card = ui.card();
+            LinearLayout card = softCard();
             for (int i = 0; i < creators.size(); i++) {
                 Api.Creator c = creators.get(i);
                 if (i > 0) card.addView(ui.hairline(16 + 28 + 48));
@@ -908,7 +932,7 @@ public final class Pages {
             box.addView(ui.problem(leadersAllTime ? "No themes yet." : "No adds this month yet.", null));
             return;
         }
-        LinearLayout card = ui.card();
+        LinearLayout card = softCard();
         for (int i = 0; i < shown.size(); i++) {
             Api.Theme t = shown.get(i);
             if (i > 0) card.addView(ui.hairline(16 + 28 + 84));
@@ -972,7 +996,7 @@ public final class Pages {
         numbers.addView(addsStat, statLp(8));
         numbers.addView(rankStat, statLp(8));
         list.addView(numbers, topMargin(18));
-        list.addView(ui.header("Themes"));
+        list.addView(section("Themes", null, null));
         LinearLayout grid = new LinearLayout(ui.activity);
         grid.setOrientation(LinearLayout.VERTICAL);
         list.addView(grid);
@@ -1026,7 +1050,7 @@ public final class Pages {
                 fill.run();
             });
         }
-        return host.frame("Back", handle, list);
+        return frame("Back", handle, list);
     }
 
     private View badge(String label, int color) {
@@ -1069,7 +1093,7 @@ public final class Pages {
         LinearLayout list = host.list();
         Api.Account me = Api.account();
         if (me == null) {
-            LinearLayout card = ui.card();
+            LinearLayout card = softCard();
             card.setGravity(Gravity.CENTER_HORIZONTAL);
             card.setPadding(ui.dp(18), ui.dp(22), ui.dp(18), ui.dp(18));
             card.addView(ui.avatar(4, 56));
@@ -1091,14 +1115,14 @@ public final class Pages {
             list.addView(card);
             list.addView(ui.footer("Browsing, trying and adding themes works without an account."));
             addPrivacy(list);
-            return host.frame("Community", "You", list);
+            return frame("Community", "You", list);
         }
 
         TextView title = ui.text("You", 32, ui.text1, true);
         title.setTag("bar_anchor");
         title.setPadding(ui.dp(4), 0, 0, ui.dp(14));
         list.addView(title);
-        LinearLayout profile = ui.card();
+        LinearLayout profile = softCard();
         LinearLayout row = ui.row(72);
         row.addView(ui.avatar(me.avatar, 44));
         LinearLayout labels = new LinearLayout(ui.activity);
@@ -1113,14 +1137,14 @@ public final class Pages {
         profile.addView(row);
         list.addView(profile);
 
-        list.addView(ui.header("Your themes"));
-        LinearLayout themes = ui.card();
+        list.addView(section("Your themes", null, null));
+        LinearLayout themes = softCard();
         list.addView(themes);
         fillMine(themes);
         list.addView(ui.footer("You'll see here when a theme goes live, or why it didn't."));
 
-        list.addView(ui.header("Account"));
-        LinearLayout account = ui.card();
+        list.addView(section("Account", null, null));
+        LinearLayout account = softCard();
         LinearLayout out = ui.row(50);
         out.addView(ui.text("Sign out", 16, Ui.ACCENT, false));
         out.setOnClickListener(v -> {
@@ -1148,7 +1172,7 @@ public final class Pages {
         account.addView(delete);
         list.addView(account);
         addPrivacy(list);
-        return host.frame("Community", "You", list);
+        return frame("Community", "You", list);
     }
 
     private void addPrivacy(LinearLayout list) {

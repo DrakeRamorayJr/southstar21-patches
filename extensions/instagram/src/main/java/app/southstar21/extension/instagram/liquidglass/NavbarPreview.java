@@ -405,7 +405,20 @@ final class NavbarPreview extends FrameLayout {
         return dark;
     }
 
-    /** 0 photos, 1 text, 2 colors, 4 a grid (straight lines show where glass bends them). */
+    /** A poster's gradient, for {@link #garagePoster}. */
+    private int posterPalette;
+
+    /**
+     * A poster behind the bar (5): one gradient with a sun and stripes, as tall as the stage, for
+     * a theme's picture in a list. {@code palette} picks the gradient.
+     */
+    void garagePoster(int palette) {
+        posterPalette = palette;
+        garageBackdrop(5);
+        feed.invalidate();
+    }
+
+    /** 0 photos, 1 text, 2 colors, 4 a grid (straight lines show where glass bends them), 5 a poster. */
     void garageBackdrop(int kind) {
         if (kind == garageBackdrop) return;
         // From one backdrop to another (the grid for a close-up, back to photos): a cross-fade.
@@ -1423,6 +1436,10 @@ final class NavbarPreview extends FrameLayout {
                 drawGrid(canvas, ink);
                 return;
             }
+            if (kind == 5) {
+                drawPoster(canvas);
+                return;
+            }
             float post = (kind == 1 ? 200f : POST) * density;
             int first = (int) Math.floor(scroll / post);
             for (int k = first; k * post - scroll < getHeight(); k++) {
@@ -1451,6 +1468,32 @@ final class NavbarPreview extends FrameLayout {
             float offset = scroll % cell;
             for (float y = -offset; y < getHeight(); y += cell) {
                 canvas.drawRect(0, y, getWidth(), y + 1.5f * d, paint);
+            }
+        }
+
+        private final int[][] posters = {
+                {0xFFFF7E5F, 0xFFFEB47B}, {0xFF2193B0, 0xFF6DD5ED}, {0xFF8E2DE2, 0xFF4A00E0},
+                {0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFD200}, {0xFFFC466B, 0xFF3F5EFB},
+                {0xFF00C6FF, 0xFF0072FF}, {0xFFDA4453, 0xFF89216B}};
+
+        /** The post's picture without the post: a gradient, a sun and stripes, top to bottom. */
+        private void drawPoster(Canvas canvas) {
+            float d = density, w = getWidth(), h = getHeight();
+            int[] palette = posters[Math.floorMod(posterPalette, posters.length)];
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new LinearGradient(0, 0, w, h, palette[0], palette[1], Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            float sunY = Math.min(h * 0.3f, 130 * d);
+            paint.setShader(new RadialGradient(w * 0.72f, sunY, 70 * d, 0xD9FFFFFF, 0x00FFFFFF,
+                    Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.72f, sunY, 70 * d, paint);
+            paint.setShader(null);
+            paint.setColor(0x33FFFFFF);
+            paint.setStrokeWidth(10 * d);
+            float from = h * 0.42f;
+            for (int i = -6; i * 46 * d < w + 46 * d; i++) {
+                float x = i * 46 * d;
+                canvas.drawLine(x, h, x + (h - from) * 1.1f, from, paint);
             }
         }
 
