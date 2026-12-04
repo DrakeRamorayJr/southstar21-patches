@@ -1276,12 +1276,19 @@ public final class SettingsMenu {
         final PatchSettings.CustomizePage page;
         final String group;
         final Setting setting;
+        /** In the patch's full screen editor rather than on a page. */
+        final boolean studio;
 
         Hit(PatchSettings patch, PatchSettings.CustomizePage page, String group, Setting setting) {
+            this(patch, page, group, setting, false);
+        }
+
+        Hit(PatchSettings patch, PatchSettings.CustomizePage page, String group, Setting setting, boolean studio) {
             this.patch = patch;
             this.page = page;
             this.group = group;
             this.setting = setting;
+            this.studio = studio;
         }
     }
 
@@ -1295,6 +1302,9 @@ public final class SettingsMenu {
                     if (seen.add(s.key)) hits.add(new Hit(patch, null, group.title, s));
                 }
             }
+            // A setting in both goes where the patch's page leads now: the editor unless a page is linked.
+            boolean studioFirst = patch.studio != null && patch.activeCustomizePage() == null;
+            if (studioFirst) addStudioHits(hits, seen, patch);
             for (PatchSettings.CustomizePage page : patch.customizePages) {
                 for (SettingsGroup group : page.groups) {
                     for (Setting s : group.settings) {
@@ -1302,8 +1312,17 @@ public final class SettingsMenu {
                     }
                 }
             }
+            if (!studioFirst && patch.studio != null) addStudioHits(hits, seen, patch);
         }
         return hits;
+    }
+
+    private static void addStudioHits(List<Hit> hits, java.util.Set<String> seen, PatchSettings patch) {
+        for (SettingsGroup group : patch.studioGroups) {
+            for (Setting s : group.settings) {
+                if (seen.add(s.key)) hits.add(new Hit(patch, null, group.title, s, true));
+            }
+        }
     }
 
     /** A rounded field with a magnifier, as on the first page and the search page. */
@@ -1492,7 +1511,8 @@ public final class SettingsMenu {
         if (!lowerTitle.contains(q) && !summary.toLowerCase(java.util.Locale.ROOT).contains(q) && s.help != null) {
             where = "In its help: " + snippet(s.help, q);
         } else {
-            where = hit.page != null ? hit.page.title + (hit.group != null ? " \u203A " + hit.group : "")
+            where = hit.studio ? hit.patch.studioTitle + (hit.group != null ? " \u203A " + hit.group : "")
+                    : hit.page != null ? hit.page.title + (hit.group != null ? " \u203A " + hit.group : "")
                     : (hit.group != null ? hit.group : hit.patch.title);
             if (s.shownWhen != null && !s.shownWhen.get()) where += ". Shows when " + s.shownWhen.title + " is on";
         }
@@ -1513,7 +1533,17 @@ public final class SettingsMenu {
         row.setOnClickListener(v -> {
             if (animating) return;
             hideKeyboard(v);
-            if (hit.page == null) {
+            if (hit.studio) {
+                // The patch's page, then its editor over it, opened on the setting.
+                push(() -> buildPatchPage(hit.patch), true);
+                v.postDelayed(() -> {
+                    try {
+                        hit.patch.studio.open(activity, s, this::replaceTop);
+                    } catch (Throwable t) {
+                        android.util.Log.e("southstar21", "Editor failed", t);
+                    }
+                }, PUSH_MS);
+            } else if (hit.page == null) {
                 pendingReveal = s.key;
                 push(() -> buildPatchPage(hit.patch), true);
             } else {

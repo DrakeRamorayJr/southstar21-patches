@@ -34,6 +34,18 @@ public final class PatchSettings {
         android.view.View create(android.app.Activity activity, Runnable refresh);
     }
 
+    /**
+     * Opens a full screen editor for some of the patch's settings, in place of a customization
+     * page; search opens it on the setting it found.
+     */
+    public interface Studio {
+        /**
+         * @param focus   the setting to show first, or null
+         * @param onClose runs once it's closed, e.g. to rebuild the page under it
+         */
+        void open(android.app.Activity activity, Setting focus, Runnable onClose);
+    }
+
     /** Builds a short looping demo of one setting, shown behind its "?" button. */
     public interface DemoFactory {
         android.view.View create(android.app.Activity activity, Setting setting);
@@ -143,7 +155,31 @@ public final class PatchSettings {
         return this;
     }
 
-    /** With several customization pages: which one the patch's page links to, by index. */
+    /** The full screen editor, its name and its settings in groups (for search), or null. */
+    public Studio studio;
+    public String studioTitle;
+    public List<SettingsGroup> studioGroups = Collections.emptyList();
+
+    /**
+     * Adds a full screen editor for {@code groups}. It has no row of its own (the patch's
+     * {@link #header} opens it); search finds its settings and opens it on them.
+     */
+    public PatchSettings studio(String title, Studio studio, SettingsGroup... groups) {
+        List<SettingsGroup> list = new ArrayList<>();
+        for (SettingsGroup group : groups) {
+            if (group.settings.isEmpty()) continue;
+            list.add(group);
+            for (Setting setting : group.settings) {
+                if (!customizeSettings.contains(setting)) customizeSettings.add(setting);
+            }
+        }
+        this.studio = studio;
+        this.studioTitle = title;
+        this.studioGroups = Collections.unmodifiableList(list);
+        return this;
+    }
+
+    /** With several customization pages: which one the patch's page links to, by index; -1 for none. */
     public PatchSettings chooseCustomize(Callable<Integer> chooser) {
         this.customizeChooser = chooser;
         return this;
@@ -158,7 +194,8 @@ public final class PatchSettings {
         } catch (Exception ignored) {
             // The first page.
         }
-        return customizePages.get(Math.max(0, Math.min(customizePages.size() - 1, index)));
+        if (index < 0) return null;
+        return customizePages.get(Math.min(customizePages.size() - 1, index));
     }
 
     /** Adds a block under the patch's on/off switch. */

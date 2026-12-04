@@ -51,7 +51,7 @@ public final class Icons {
     }
 
     /** A thin "›" in {@code color}. */
-    static Drawable chevron(int color, float density, boolean pointsLeft) {
+    public static Drawable chevron(int color, float density, boolean pointsLeft) {
         return new Chevron(color, density, pointsLeft);
     }
 

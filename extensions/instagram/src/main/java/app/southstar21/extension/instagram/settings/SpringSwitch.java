@@ -17,8 +17,8 @@ import android.widget.Switch;
  * An iOS-style switch drawn by hand: the thumb stretches while it's held, springs across when
  * it's let go, and the track fades between its colors. Ticks when the user flips it.
  */
-final class SpringSwitch extends View {
-    interface Listener {
+public final class SpringSwitch extends View {
+    public interface Listener {
         void onChanged(boolean checked);
     }
 
@@ -39,7 +39,7 @@ final class SpringSwitch extends View {
     private ValueAnimator positionAnimator, stretchAnimator;
     private Listener listener;
 
-    SpringSwitch(Context context, boolean dark, int onColor) {
+    public SpringSwitch(Context context, boolean dark, int onColor) {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         this.onColor = onColor;
@@ -51,15 +51,15 @@ final class SpringSwitch extends View {
         setFocusable(true);
     }
 
-    void setListener(Listener listener) {
+    public void setListener(Listener listener) {
         this.listener = listener;
     }
 
-    boolean isChecked() {
+    public boolean isChecked() {
         return checked;
     }
 
-    void setChecked(boolean checked, boolean animate) {
+    public void setChecked(boolean checked, boolean animate) {
         if (positionAnimator != null) positionAnimator.cancel();
         this.checked = checked;
         float target = checked ? 1f : 0f;
@@ -79,7 +79,7 @@ final class SpringSwitch extends View {
     }
 
     /** Flips it as if tapped: animates, ticks and tells the listener. */
-    void toggle() {
+    public void toggle() {
         setChecked(!checked, true);
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED);
@@ -110,7 +110,7 @@ final class SpringSwitch extends View {
     }
 
     /** Stretches the thumb as if this switch were held, e.g. while its row is pressed. */
-    void hold(boolean held) {
+    public void hold(boolean held) {
         animateStretch(held ? 1f : 0f);
     }
 

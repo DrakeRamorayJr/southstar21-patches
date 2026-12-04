@@ -65,8 +65,10 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private int appliedGrow = -1;
     /** The side padding of Instagram's that the padding was last applied with (see sidePadding). */
     private int keptPadLeft = -1, keptPadRight = -1;
-    /** The NavbarStyle version the geometry and shadow were last applied for. */
+    /** The NavbarStyle version the shadow was last applied for. */
     private int appliedStyleVersion = -1;
+    /** The sizes and margins the padding was last applied for. */
+    private long appliedGeometry = Long.MIN_VALUE;
     /** Driving a preview in the settings rather than Instagram's bar. */
     private boolean preview;
     /** This pre-draw changed a size or margin, so the frame about to be drawn is stale. */
@@ -289,7 +291,9 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         // A frame drawn now would still show the old layout: the reel's video blanks and the
         // feed and reel swap back and forth while it opens or closes. Skip it and draw once the
         // new layout is in. The cap keeps a fight with Instagram from stalling drawing.
-        if (relaidOut && skippedFrames < MAX_SKIPPED_FRAMES) {
+        // A preview has no video to blank: it draws every frame, which keeps a slider being
+        // dragged in step with the finger.
+        if (relaidOut && !preview && skippedFrames < MAX_SKIPPED_FRAMES) {
             skippedFrames++;
             return false;
         }
@@ -337,6 +341,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
      * window itself already stops there).
      */
     private void updateSystemBarInsets() {
+        // A preview sits inside a page, never on the navigation bar. Moving (a page zooming in)
+        // it can pass near the screen bottom, and unclipping its parents then lets their
+        // scrolling content draw outside them.
+        if (preview) {
+            bottomInset = 0;
+            return;
+        }
         ViewGroup parent = (ViewGroup) bar.getParent();
         android.view.WindowInsets insets = bar.getRootWindowInsets();
         if (insets == null || parent.getHeight() == 0) return;
@@ -475,7 +486,14 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         NavbarStyle style = styleSource.get();
         if (style.version != appliedStyleVersion) {
             appliedStyleVersion = style.version;
-            appliedForWidth = -1;
+            // Only a size or margin needs the padding again. A preview dragging a slider makes a
+            // new version every frame, and a needless relayout would throw that frame away.
+            long geometry = ((long) style.sideMarginDp << 48) ^ ((long) style.tabInsetDp << 32)
+                    ^ ((long) style.bottomGapDp << 16) ^ style.heightDp;
+            if (geometry != appliedGeometry) {
+                appliedGeometry = geometry;
+                appliedForWidth = -1;
+            }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 // 3dp at the default 50%; the lens stays just above the bar.
                 float elevation = 6f * density * style.shadow;
@@ -549,8 +567,11 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         appliedForWidth = width;
 
         glass.setPillInsets(padLeft + side, padRight + side, basePadBottom + gap);
-        bar.setPadding(appliedPadLeft, appliedPadTop, appliedPadRight, appliedPadBottom);
-        relaidOut = true;
+        if (bar.getPaddingLeft() != appliedPadLeft || bar.getPaddingTop() != appliedPadTop
+                || bar.getPaddingRight() != appliedPadRight || bar.getPaddingBottom() != appliedPadBottom) {
+            bar.setPadding(appliedPadLeft, appliedPadTop, appliedPadRight, appliedPadBottom);
+            relaidOut = true;
+        }
         bar.invalidateOutline();
     }
 

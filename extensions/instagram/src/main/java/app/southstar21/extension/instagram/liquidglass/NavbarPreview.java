@@ -70,17 +70,16 @@ final class NavbarPreview extends FrameLayout {
     private long lastUserTouch;
     /** The demo's mock screen around the bar (a header, a share sheet), or null. */
     private Scene scene;
+    /** The garage's own choices, kept apart from the customize page's: theme, backdrop, feed speed. */
+    private Boolean garageTheme;
+    private int garageBackdrop = -1;
+    private float feedSpeed = 1f;
 
     // region Factories
 
-    /** The liquid glass customize page's preview, with its toolbar and presets under it. */
-    static View customizer(Activity activity, Runnable refresh) {
-        return customizer(activity, refresh, true);
-    }
-
-    /** The solid bar's customize page preview: the toolbar, no presets (those are glass looks). */
+    /** The solid bar's customize page preview, with its toolbar. (The glass has the garage.) */
     static View solidCustomizer(Activity activity, Runnable refresh) {
-        return customizer(activity, refresh, false);
+        return customizer(activity);
     }
 
     /**
@@ -128,11 +127,182 @@ final class NavbarPreview extends FrameLayout {
         note.setTextColor(dark ? 0xFF98989F : 0xFF6C6C70);
         note.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
         column.addView(note);
+        if (!solid) column.addView(garageCard(activity, ui, refresh));
         return column;
     }
 
-    private static View customizer(Activity activity, Runnable refresh, boolean withPresets) {
-        NavbarPreview preview = new NavbarPreview(activity, null);
+    /**
+     * The way into the glass garage: the bar as it looks now on a small stage, and what the
+     * garage does. The garage grows out of it.
+     */
+    private static View garageCard(Activity activity, Chrome ui, Runnable refresh) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(0xFF111113);
+        shape.setCornerRadius(ui.dp(20));
+        shape.setStroke(Math.max(1, ui.dp(1)), 0xFF2C2C2E);
+        card.setBackground(shape);
+        card.setClipToOutline(true);
+
+        // The bar as it is now, live: the feed scrolls under it and it hops between tabs.
+        Map<String, Integer> now = NavbarStyle.storedValues();
+        now.put(LiquidGlassNavBarPatch.SOLID.key, 0);
+        // It hops between tabs by itself: no buzz each time.
+        now.put(LiquidGlassNavBarPatch.HAPTICS.key, 0);
+        NavbarStyle look = NavbarStyle.withOverrides(now);
+        NavbarPreview stage = new NavbarPreview(activity, null, () -> look);
+        stage.carryIn();
+        stage.garageTheme(true);
+        stage.garageBackdrop(0);
+        stage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        // Touches go to the card, not the stage's tabs.
+        FrameLayout stageWrap = new FrameLayout(activity) {
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent ev) {
+                return true;
+            }
+        };
+        stageWrap.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // A still of the stage, standing in for it while the garage is open and closing.
+        android.widget.ImageView still = new android.widget.ImageView(activity);
+        still.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        still.setVisibility(View.GONE);
+        stageWrap.addView(still, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams lookLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(128));
+        lookLp.setMargins(ui.dp(8), ui.dp(8), ui.dp(8), 0);
+        card.addView(stageWrap, lookLp);
+        int[] order = {2, 4, 1, 3, 0};
+        int[] step = {0};
+        Runnable hop = new Runnable() {
+            @Override
+            public void run() {
+                if (!stage.isAttachedToWindow()) return;
+                if (stage.isShown()) stage.selectTab(order[step[0]++ % order.length]);
+                stage.postDelayed(this, 2400);
+            }
+        };
+        stage.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                stage.removeCallbacks(hop);
+                stage.postDelayed(hop, 1600);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                stage.removeCallbacks(hop);
+            }
+        });
+
+        // The name in the middle and what it's for under it; a chevron at the end says it opens.
+        FrameLayout foot = new FrameLayout(activity);
+        LinearLayout labels = new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_HORIZONTAL);
+        labels.setPadding(ui.dp(40), ui.dp(10), ui.dp(40), ui.dp(14));
+        TextView title = new TextView(activity);
+        title.setText("GLASS GARAGE");
+        title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        title.setLetterSpacing(0.12f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        title.setTextColor(0xFFF5F5F5);
+        title.setGravity(Gravity.CENTER);
+        labels.addView(title);
+        TextView sub = new TextView(activity);
+        sub.setText("Tune your navbar, your way.");
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setTextColor(0xFF98989F);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, ui.dp(2), 0, 0);
+        labels.addView(sub);
+        foot.addView(labels, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        android.widget.ImageView chevron = new android.widget.ImageView(activity);
+        chevron.setImageDrawable(app.southstar21.extension.instagram.settings.Icons.chevron(0xFF8E8E93, activity.getResources().getDisplayMetrics().density, false));
+        FrameLayout.LayoutParams chevronLp = new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20),
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        chevronLp.rightMargin = ui.dp(14);
+        foot.addView(chevron, chevronLp);
+        TextView fresh = new TextView(activity);
+        fresh.setText("NEW");
+        fresh.setTextColor(Color.WHITE);
+        fresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        fresh.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        fresh.setLetterSpacing(0.06f);
+        fresh.setIncludeFontPadding(false);
+        GradientDrawable freshBg = new GradientDrawable();
+        freshBg.setColor(0xFF0095F6);
+        freshBg.setCornerRadius(ui.dp(8));
+        fresh.setBackground(freshBg);
+        fresh.setPadding(ui.dp(7), ui.dp(4), ui.dp(7), ui.dp(4));
+        FrameLayout.LayoutParams freshLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        freshLp.leftMargin = ui.dp(14);
+        foot.addView(fresh, freshLp);
+        card.addView(foot);
+
+        card.setContentDescription("Glass garage. Tune the glass bar on a live preview.");
+        card.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(120).start();
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(240).start();
+            }
+            return false;
+        });
+        card.setOnClickListener(v -> {
+            // While the garage covers it, a still takes the stage's place, so two stages don't run
+            // at once, and the live one only starts again once the garage is gone: starting it
+            // while the garage shrinks back into the card made that stutter.
+            freezeStage(stage, still);
+            stage.carryOut();
+            // As the garage starts to close, the page builds a new card under it, its stage where
+            // the garage's is, so the garage shrinks onto the same picture.
+            GlassGarage.openWithClosing(activity, v, () -> {
+                if (refresh != null) {
+                    refresh.run();
+                } else {
+                    still.setVisibility(View.GONE);
+                    stage.setVisibility(View.VISIBLE);
+                }
+            }, null);
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ui.dp(16);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    /** Copies the stage into {@code still}, shows the still and hides the stage behind it. */
+    private static void freezeStage(NavbarPreview stage, android.widget.ImageView still) {
+        if (android.os.Build.VERSION.SDK_INT < 34 || stage.getWidth() == 0 || stage.getHeight() == 0) return;
+        try {
+            int[] at = new int[2];
+            stage.getLocationInWindow(at);
+            android.view.PixelCopy.Request request = android.view.PixelCopy.Request.Builder.ofWindow(stage)
+                    .setSourceRect(new android.graphics.Rect(at[0], at[1], at[0] + stage.getWidth(), at[1] + stage.getHeight()))
+                    .build();
+            android.view.PixelCopy.request(request, stage.getContext().getMainExecutor(), result -> {
+                if (result.getStatus() != android.view.PixelCopy.SUCCESS || !stage.isAttachedToWindow()) return;
+                still.setImageBitmap(result.getBitmap());
+                still.setClipToOutline(true);
+                still.setOutlineProvider(stage.getOutlineProvider());
+                still.setVisibility(View.VISIBLE);
+                // Hidden once the garage has grown over the card.
+                stage.postDelayed(() -> {
+                    if (still.getVisibility() == View.VISIBLE) stage.setVisibility(View.INVISIBLE);
+                }, 600);
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static View customizer(Activity activity) {
+        NavbarPreview preview = new NavbarPreview(activity, null, null);
         Chrome ui = new Chrome(activity, preview.appDark);
 
         LinearLayout column = new LinearLayout(activity);
@@ -140,14 +310,11 @@ final class NavbarPreview extends FrameLayout {
         column.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(220)));
 
         // Toolbar: theme and backdrop as segmented controls, then pause and compare.
-        java.util.List<PresetCard> cards = new java.util.ArrayList<>();
         LinearLayout tools = ui.row();
         tools.addView(ui.segmented(new String[]{"Auto", "Light", "Dark"},
                 previewDark == null ? 0 : previewDark ? 2 : 1, index -> {
                     previewDark = index == 0 ? null : index == 2;
                     preview.applyTheme();
-                    // The preset cards follow, so they show each look in the same theme.
-                    for (PresetCard card : cards) card.setDark(preview.dark);
                 }));
         tools.addView(ui.gap());
         tools.addView(ui.segmented(BACKDROPS, backdrop, index -> backdrop = index));
@@ -176,28 +343,6 @@ final class NavbarPreview extends FrameLayout {
         });
         tools.addView(compare);
         column.addView(ui.scroller(tools));
-        if (!withPresets) return column;
-
-        // Presets: each one a tiny navbar in its own look. Each starts from the defaults.
-        TextView presetsLabel = ui.label("Presets");
-        presetsLabel.setPadding(ui.dp(4), ui.dp(14), 0, ui.dp(2));
-        column.addView(presetsLabel);
-        LinearLayout presets = ui.row();
-        String active = NavbarStyle.activePreset();
-        boolean cardsDark = previewDark != null ? previewDark : preview.appDark;
-        for (String name : NavbarStyle.PRESETS.keySet()) {
-            PresetCard card = new PresetCard(activity, name, NavbarStyle.presetStyle(name), cardsDark,
-                    name.equals(active));
-            card.setOnClickListener(v -> {
-                NavbarStyle.applyPreset(name);
-                refresh.run();
-            });
-            cards.add(card);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.dp(116), ui.dp(96));
-            lp.rightMargin = ui.dp(10);
-            presets.addView(card, lp);
-        }
-        column.addView(ui.scroller(presets));
         return column;
     }
 
@@ -208,12 +353,145 @@ final class NavbarPreview extends FrameLayout {
                 || setting == LiquidGlassNavBarPatch.WHITE_HEADER_TITLE) {
             return null;
         }
-        return new NavbarPreview(activity, setting);
+        return new NavbarPreview(activity, setting, null);
+    }
+
+    /** The glass garage's stage: the bar drawn from {@code source}, the garage's draft. */
+    static NavbarPreview garage(Activity activity, NavbarStyle.Source source) {
+        NavbarPreview preview = new NavbarPreview(activity, null, source);
+        preview.carryIn();
+        return preview;
+    }
+
+    /**
+     * The tab and the feed's place handed from one stage to the next: from the garage card to
+     * the garage as it opens, and back to the card as it closes, so the one growing out of or
+     * shrinking into the other shows the same thing and nothing jumps.
+     */
+    private static int carryTab = -1;
+    private static float carryScroll = Float.NaN;
+
+    void carryOut() {
+        carryTab = selectedIndex();
+        carryScroll = feed.scroll;
+    }
+
+    /** Takes the handed over tab and feed place, if any. Before the stage is on screen. */
+    private void carryIn() {
+        if (carryTab >= 0 && carryTab < bar.getChildCount()) {
+            for (int i = 0; i < bar.getChildCount(); i++) bar.getChildAt(i).setSelected(i == carryTab);
+        }
+        if (!Float.isNaN(carryScroll)) feed.scroll = carryScroll;
+        carryTab = -1;
+        carryScroll = Float.NaN;
     }
 
     // endregion
 
-    private NavbarPreview(Activity activity, Setting demoSetting) {
+    // region Garage
+
+    void garageTheme(boolean dark) {
+        garageTheme = dark;
+        applyTheme();
+    }
+
+    boolean isDark() {
+        return dark;
+    }
+
+    /** 0 photos, 1 text, 2 colors, 4 a grid (straight lines show where glass bends them). */
+    void garageBackdrop(int kind) {
+        if (kind == garageBackdrop) return;
+        // From one backdrop to another (the grid for a close-up, back to photos): a cross-fade.
+        if (garageBackdrop >= 0 && isAttachedToWindow()) {
+            fadeFrom = garageBackdrop;
+            fadeStart = System.nanoTime();
+        }
+        garageBackdrop = kind;
+        feed.invalidate();
+    }
+
+    private static final long BACKDROP_FADE_NS = 260_000_000L;
+    private int fadeFrom = -1;
+    private long fadeStart;
+
+    /** How fast the feed scrolls by itself: 1 normally, faster for a test drive. */
+    void feedSpeed(float speed) {
+        feedSpeed = speed;
+    }
+
+    private static final long GLIDE_MS = 2600;
+    private boolean garageGlide;
+    private long glideStart, glideCycle;
+    private int glideStep;
+    private float glideX = Float.NaN;
+
+    /**
+     * Acts out a press and a glide along the bar, over and over, for settings that only show
+     * while a tab is pressed or dragged. Pauses while the preview itself is touched.
+     */
+    void garageGlide(boolean on) {
+        if (garageGlide == on) return;
+        garageGlide = on;
+        if (on) {
+            glideStart = System.nanoTime();
+            glideCycle = -1;
+            glideStep = 0;
+            if (isAttachedToWindow()) postTicker();
+        } else if (glideStep == 1 && !Float.isNaN(glideX) && router != null) {
+            controller.lens().endDrag(glideX);
+            glideStep = 2;
+        }
+    }
+
+    private void glideTick() {
+        if (router == null) return;
+        if (lastUserTouch != 0 && System.nanoTime() - lastUserTouch < 2_500_000_000L) return;
+        LiquidGlassLens lens = controller.lens();
+        long ms = (System.nanoTime() - glideStart) / 1_000_000L;
+        long c = ms / GLIDE_MS, t = ms % GLIDE_MS;
+        if (c != glideCycle) {
+            glideCycle = c;
+            glideStep = 0;
+        }
+        int from = c % 2 == 0 ? 1 : 3, to = c % 2 == 0 ? 3 : 1;
+        float x0 = lens.tabCenterX(from), x1 = lens.tabCenterX(to);
+        if (Float.isNaN(x0) || Float.isNaN(x1)) return;
+        // Pressed for a moment, a glide, a moment held at the end, then let go.
+        if (glideStep == 0 && t >= 250) {
+            glideStep = 1;
+            glideX = x0;
+            lens.beginPress(x0);
+        } else if (glideStep == 1 && t >= 700 && t < 1700) {
+            float f = (t - 700) / 1000f;
+            f = f * f * (3 - 2 * f);
+            glideX = x0 + (x1 - x0) * f;
+            lens.dragTo(glideX);
+        } else if (glideStep == 1 && t >= 2150) {
+            glideStep = 2;
+            lens.endDrag(x1);
+        }
+    }
+
+    int selectedTab() {
+        return selectedIndex();
+    }
+
+    private Runnable onSelectionChange;
+
+    /** Runs {@code r} whenever another tab gets selected, by a tap or {@link #selectTab}. */
+    void onSelectionChange(Runnable r) {
+        onSelectionChange = r;
+    }
+
+    /** Selects tab {@code index}, as a tap on it would. */
+    void selectTab(int index) {
+        if (index >= 0 && index < bar.getChildCount()) select(bar.getChildAt(index));
+    }
+
+    // endregion
+
+    private NavbarPreview(Activity activity, Setting demoSetting, NavbarStyle.Source custom) {
         super(activity);
         density = getResources().getDisplayMetrics().density;
         int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -250,7 +528,7 @@ final class NavbarPreview extends FrameLayout {
         // Instagram's bar is 48dp; the controller grows it to the chosen height.
         addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48), Gravity.BOTTOM));
 
-        NavbarStyle.Source source = demo != null ? demo::style
+        NavbarStyle.Source source = demo != null ? demo::style : custom != null ? custom
                 : () -> comparing ? NavbarStyle.defaults() : NavbarStyle.get();
         controller = new LiquidGlassController(bar, null, true, source);
         // The share sheet and the comments cover the bar, like Instagram's.
@@ -273,12 +551,21 @@ final class NavbarPreview extends FrameLayout {
             router = new TouchRouter(super::dispatchTouchEvent, controller.lens());
             applyTheme();
         }
-        if (demo != null) android.view.Choreographer.getInstance().postFrameCallback(ticker);
+        if (demo != null || garageGlide) postTicker();
+    }
+
+    private boolean tickerPosted;
+
+    private void postTicker() {
+        if (tickerPosted) return;
+        tickerPosted = true;
+        android.view.Choreographer.getInstance().postFrameCallback(ticker);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         android.view.Choreographer.getInstance().removeFrameCallback(ticker);
+        tickerPosted = false;
         super.onDetachedFromWindow();
     }
 
@@ -289,8 +576,12 @@ final class NavbarPreview extends FrameLayout {
     private final android.view.Choreographer.FrameCallback ticker = new android.view.Choreographer.FrameCallback() {
         @Override
         public void doFrame(long frameTimeNanos) {
-            if (!isAttachedToWindow()) return;
-            demo.tick();
+            if (!isAttachedToWindow() || (demo == null && !garageGlide)) {
+                tickerPosted = false;
+                return;
+            }
+            if (demo != null) demo.tick();
+            else glideTick();
             android.view.Choreographer.getInstance().postFrameCallback(this);
         }
     };
@@ -304,12 +595,13 @@ final class NavbarPreview extends FrameLayout {
 
     private boolean themeDark() {
         if (demo != null && demo.forcedDark != null) return demo.forcedDark;
+        if (garageTheme != null) return garageTheme;
         return previewDark != null ? previewDark : appDark;
     }
 
     private void applyTheme() {
         dark = themeDark();
-        boolean forced = (demo != null && demo.forcedDark != null) || previewDark != null;
+        boolean forced = (demo != null && demo.forcedDark != null) || previewDark != null || garageTheme != null;
         controller.forceDark(forced ? dark : null);
         feed.invalidate();
         for (int i = 0; i < bar.getChildCount(); i++) ((ViewGroup) bar.getChildAt(i)).getChildAt(0).invalidate();
@@ -322,11 +614,13 @@ final class NavbarPreview extends FrameLayout {
             SystemClock.sleep(PAGE_BUILD_MS);
             feed.newPage();
         }
+        boolean changed = !tab.isSelected();
         for (int i = 0; i < bar.getChildCount(); i++) {
             View child = bar.getChildAt(i);
             child.setSelected(child == tab);
             ((ViewGroup) child).getChildAt(0).invalidate();
         }
+        if (changed && onSelectionChange != null) onSelectionChange.run();
     }
 
     private int selectedIndex() {
@@ -995,7 +1289,7 @@ final class NavbarPreview extends FrameLayout {
         protected void onDraw(Canvas canvas) {
             long now = System.nanoTime();
             if (lastFrame != 0 && now > pausedUntil && !(paused && demo == null)) {
-                scroll += SPEED_DP * density * Math.min((now - lastFrame) / 1e9f, 0.05f);
+                scroll += SPEED_DP * feedSpeed * density * Math.min((now - lastFrame) / 1e9f, 0.05f);
             }
             lastFrame = now;
 
@@ -1003,7 +1297,8 @@ final class NavbarPreview extends FrameLayout {
             int faint = dark ? 0xFF3A3A3C : 0xFFDADADF;
             canvas.drawColor(dark ? 0xFF0B0F14 : Color.WHITE);
             // Scene demos use bold colors, so there's always something to see under the glass.
-            int kind = demo != null ? (demo.video ? 3 : scene != null ? 2 : 0) : backdrop;
+            int kind = demo != null ? (demo.video ? 3 : scene != null ? 2 : 0)
+                    : garageBackdrop >= 0 ? garageBackdrop : backdrop;
             if (demo != null && demo.reels) {
                 drawReels(canvas);
                 postInvalidateOnAnimation();
@@ -1014,13 +1309,23 @@ final class NavbarPreview extends FrameLayout {
                 postInvalidateOnAnimation();
                 return;
             }
-            float post = (kind == 1 ? 200f : POST) * density;
-            int first = (int) Math.floor(scroll / post);
-            for (int k = first; k * post - scroll < getHeight(); k++) {
-                float top = k * post - scroll;
-                if (kind == 1) drawText(canvas, k, top, ink, faint);
-                else if (kind == 2) drawColors(canvas, k, top, post);
-                else drawPost(canvas, k, top, ink, faint);
+            float fade = 1f;
+            if (fadeFrom >= 0) {
+                fade = (now - fadeStart) / (float) BACKDROP_FADE_NS;
+                if (fade >= 1f || demo != null || fadeFrom == 3) {
+                    fadeFrom = -1;
+                    fade = 1f;
+                }
+            }
+            if (fade < 1f) {
+                drawBackdrop(canvas, fadeFrom, ink, faint);
+                float e = fade * fade * (3f - 2f * fade);
+                int save = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * e));
+                canvas.drawColor(dark ? 0xFF0B0F14 : Color.WHITE);
+                drawBackdrop(canvas, kind, ink, faint);
+                canvas.restoreToCount(save);
+            } else {
+                drawBackdrop(canvas, kind, ink, faint);
             }
             if (demo != null && demo.extend && demo.lastValue == 0) {
                 // Like stock Instagram: the page ends where the bar starts, plain background below.
@@ -1031,6 +1336,43 @@ final class NavbarPreview extends FrameLayout {
             }
             // Keeps the frames coming, which also keeps the glass and the demo running.
             postInvalidateOnAnimation();
+        }
+
+        /** Photos (0), text (1), colors (2) or the grid (4), scrolled to where the feed is. */
+        private void drawBackdrop(Canvas canvas, int kind, int ink, int faint) {
+            if (kind == 4) {
+                drawGrid(canvas, ink);
+                return;
+            }
+            float post = (kind == 1 ? 200f : POST) * density;
+            int first = (int) Math.floor(scroll / post);
+            for (int k = first; k * post - scroll < getHeight(); k++) {
+                float top = k * post - scroll;
+                if (kind == 1) drawText(canvas, k, top, ink, faint);
+                else if (kind == 2) drawColors(canvas, k, top, post);
+                else drawPost(canvas, k, top, ink, faint);
+            }
+        }
+
+        /**
+         * Bold colored verticals and thin crossing lines, every 16dp: where glass bends what's
+         * behind it, the straight lines visibly curve.
+         */
+        private void drawGrid(Canvas canvas, int ink) {
+            float d = density, cell = 16 * d;
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            int columns = (int) Math.ceil(getWidth() / cell) + 1;
+            for (int i = 0; i < columns; i++) {
+                paint.setColor(colors[i % colors.length]);
+                float x = i * cell;
+                canvas.drawRect(x, 0, x + 3 * d, getHeight(), paint);
+            }
+            paint.setColor(ink);
+            float offset = scroll % cell;
+            for (float y = -offset; y < getHeight(); y += cell) {
+                canvas.drawRect(0, y, getWidth(), y + 1.5f * d, paint);
+            }
         }
 
         private void drawPost(Canvas canvas, int index, float top, int ink, int faint) {
@@ -1368,10 +1710,10 @@ final class NavbarPreview extends FrameLayout {
      * roundness, height, rim and selection over a small photo, with the name under it. The
      * preset the settings match now is ringed.
      */
-    private static final class PresetCard extends View {
+    static final class PresetCard extends View {
         private static final int ACCENT = 0xFF0095F6;
-        private final String name;
-        private final NavbarStyle style;
+        private String name;
+        private NavbarStyle style;
         private boolean dark;
         private final boolean active;
         private final float density;
@@ -1419,6 +1761,13 @@ final class NavbarPreview extends FrameLayout {
         void setDark(boolean dark) {
             if (this.dark == dark) return;
             this.dark = dark;
+            invalidate();
+        }
+
+        /** Shows another look under another name, e.g. as the garage's preview bubble moves. */
+        void show(String name, NavbarStyle style) {
+            this.name = name;
+            this.style = style;
             invalidate();
         }
 

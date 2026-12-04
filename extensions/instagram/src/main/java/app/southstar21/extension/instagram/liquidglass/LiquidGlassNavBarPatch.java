@@ -163,7 +163,8 @@ public final class LiquidGlassNavBarPatch {
             "A floating tab bar: a solid pill, or iOS 26 style liquid glass.",
             LiquidGlassNavBarPatch::isIncluded,
             new SettingsGroup("Behavior", EXTEND_CONTENT, SHRINK_ON_SCROLL,
-                    NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL), SWITCH_AFTER_GLIDE, HAPTICS))
+                    NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL), SWITCH_AFTER_GLIDE, HAPTICS,
+                    BLUR_VIDEOS))
             .header(NavbarPreview::styleCards)
             .unlisted(SOLID)
             .customize("Customize solid bar", "Color, shape and selection, with a live preview.",
@@ -173,8 +174,9 @@ public final class LiquidGlassNavBarPatch {
                             NavbarStyle.BOTTOM_GAP, NavbarStyle.ROUNDNESS, NavbarStyle.TAB_INSET),
                     new SettingsGroup("Selection", NavbarStyle.SELECTION_SHADE, NavbarStyle.SELECTION_WIDTH,
                             NavbarStyle.SELECTION_INSET))
-            .customize("Customize liquid glass", "Glass, shape and selection, with a live preview.",
-                    NavbarPreview::customizer,
+            // The liquid glass is tuned in the garage, opened from its card in the header.
+            .studio("Glass garage",
+                    (activity, focus, onClose) -> GlassGarage.open(activity, null, onClose, focus),
                     new SettingsGroup("Style", "The southstar21 style moves differently: the bar shrinks back "
                             + "and leans under your finger and the selection becomes a drop of glass.",
                             SOUTHSTAR21_STYLE),
@@ -187,9 +189,9 @@ public final class LiquidGlassNavBarPatch {
                     new SettingsGroup("Selection", "Edge colors need Android 13+.",
                             NavbarStyle.SELECTION_SHADE, NavbarStyle.SELECTION_WIDTH,
                             NavbarStyle.SELECTION_INSET, GLASSY_PILL, GLASS_WHILE_DRAGGING, EDGE_COLORS,
-                            NavbarStyle.DROP_SIZE.shownWhen(SOUTHSTAR21_STYLE)),
-                    new SettingsGroup("Videos", BLUR_VIDEOS))
-            .chooseCustomize(() -> SOLID.get() ? 0 : 1)
+                            NavbarStyle.DROP_SIZE.shownWhen(SOUTHSTAR21_STYLE)))
+            // The solid bar's page when it's chosen; the glass has the garage.
+            .chooseCustomize(() -> SOLID.get() ? 0 : -1)
             .demos(NavbarPreview::demo)
             .icon(Icons.Glyph.GLASS, 0xFF5E5CE6)
             .about("Turns the bottom tab bar into a pill floating over the page, in one of two styles. Solid "
