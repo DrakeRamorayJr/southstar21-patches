@@ -136,6 +136,32 @@ public final class WhatsNew {
 
     /** Thanks, and where the settings are, on a card over a blurred Instagram. */
     public static void showWelcome(Activity activity) {
+        showWelcome(activity, activity.getWindow());
+    }
+
+    /**
+     * Like {@link #showWelcome(Activity)}, over {@code behind} (the settings menu, when it's
+     * replayed from there). The blur is drawn from a picture of that window rather than asked of
+     * the system, which many phones (Samsung's among them) have switched off for apps.
+     */
+    public static void showWelcome(Activity activity, Window behind) {
+        View decor = behind != null ? behind.getDecorView() : null;
+        if (Build.VERSION.SDK_INT < 31 || decor == null || decor.getWidth() == 0 || decor.getHeight() == 0) {
+            buildWelcome(activity, null, null);
+            return;
+        }
+        Bitmap shot = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+        try {
+            PixelCopy.request(behind, shot, result -> {
+                if (activity.isFinishing()) return;
+                buildWelcome(activity, result == PixelCopy.SUCCESS ? shot : null, decor);
+            }, new Handler(Looper.getMainLooper()));
+        } catch (Throwable t) {
+            buildWelcome(activity, null, null);
+        }
+    }
+
+    private static void buildWelcome(Activity activity, Bitmap shot, View shotOf) {
         boolean dark = dark(activity);
         int textPrimary = dark ? 0xFFF5F5F5 : Color.BLACK;
         int textSecondary = dark ? 0xFFC7C7CC : 0xFF3A3A3C;
@@ -146,6 +172,35 @@ public final class WhatsNew {
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         FrameLayout root = new FrameLayout(activity);
         root.setOnClickListener(v -> dialog.dismiss());
+        // The screen behind, blurred and dimmed, under the card.
+        View backdrop = null;
+        if (shot != null) {
+            FrameLayout behind = new FrameLayout(activity);
+            ImageView blurred = new ImageView(activity);
+            blurred.setImageBitmap(shot);
+            blurred.setScaleType(ImageView.ScaleType.MATRIX);
+            float r = dp(activity, 24);
+            blurred.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r,
+                    android.graphics.Shader.TileMode.CLAMP));
+            behind.addView(blurred, new FrameLayout.LayoutParams(shot.getWidth(), shot.getHeight()));
+            View dim = new View(activity);
+            dim.setBackgroundColor(dark ? 0x73000000 : 0x47000000);
+            behind.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            root.addView(behind, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            backdrop = behind;
+            behind.setAlpha(0f);
+            // Lines the picture up with the screen, wherever this window starts on it.
+            root.post(() -> {
+                int[] rootAt = new int[2], shotAt = new int[2];
+                root.getLocationOnScreen(rootAt);
+                shotOf.getLocationOnScreen(shotAt);
+                blurred.setTranslationX(shotAt[0] - rootAt[0]);
+                blurred.setTranslationY(shotAt[1] - rootAt[1]);
+                behind.animate().alpha(1f).setDuration(260).setInterpolator(EASE).start();
+            });
+        }
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -218,12 +273,10 @@ public final class WhatsNew {
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
             window.setWindowAnimations(0);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(dark ? 0.45f : 0.28f);
-            // Instagram blurred behind the card, where the phone can.
-            if (Build.VERSION.SDK_INT >= 31) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                window.getAttributes().setBlurBehindRadius(dp(activity, 22));
+            if (backdrop == null) {
+                // No picture to blur: a plain dim.
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                window.setDimAmount(dark ? 0.45f : 0.28f);
             }
         }
         card.setAlpha(0f);

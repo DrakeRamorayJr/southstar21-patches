@@ -118,7 +118,7 @@ public final class Settings {
         return contextOrNull();
     }
 
-    static SharedPreferences preferencesOrNull() {
+    public static SharedPreferences preferencesOrNull() {
         if (preferences == null) {
             try {
                 Context app = (Context) Class.forName("android.app.ActivityThread")

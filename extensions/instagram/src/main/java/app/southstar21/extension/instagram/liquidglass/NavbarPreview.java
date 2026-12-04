@@ -363,6 +363,11 @@ final class NavbarPreview extends FrameLayout {
         return preview;
     }
 
+    /** A stage on its own, e.g. a build in a list: like the garage's, without its handed-over tab. */
+    static NavbarPreview standalone(Activity activity, NavbarStyle.Source source) {
+        return new NavbarPreview(activity, null, source);
+    }
+
     /**
      * The tab and the feed's place handed from one stage to the next: from the garage card to
      * the garage as it opens, and back to the card as it closes, so the one growing out of or
@@ -393,13 +398,27 @@ final class NavbarPreview extends FrameLayout {
     void garageTheme(boolean dark) {
         garageTheme = dark;
         applyTheme();
+        restill();
     }
 
     boolean isDark() {
         return dark;
     }
 
-    /** 0 photos, 1 text, 2 colors, 4 a grid (straight lines show where glass bends them). */
+    /** A poster's gradient, for {@link #garagePoster}. */
+    private int posterPalette;
+
+    /**
+     * A poster behind the bar (5): one gradient with a sun and stripes, as tall as the stage, for
+     * a theme's picture in a list. {@code palette} picks the gradient.
+     */
+    void garagePoster(int palette) {
+        posterPalette = palette;
+        garageBackdrop(5);
+        feed.invalidate();
+    }
+
+    /** 0 photos, 1 text, 2 colors, 4 a grid (straight lines show where glass bends them), 5 a poster. */
     void garageBackdrop(int kind) {
         if (kind == garageBackdrop) return;
         // From one backdrop to another (the grid for a close-up, back to photos): a cross-fade.
@@ -408,6 +427,7 @@ final class NavbarPreview extends FrameLayout {
             fadeStart = System.nanoTime();
         }
         garageBackdrop = kind;
+        restill();
         feed.invalidate();
     }
 
@@ -418,6 +438,57 @@ final class NavbarPreview extends FrameLayout {
     /** How fast the feed scrolls by itself: 1 normally, faster for a test drive. */
     void feedSpeed(float speed) {
         feedSpeed = speed;
+    }
+
+    /** Frames a still preview draws before it stops (for the glass to settle); -1 for a live one. */
+    private static final int STILL_FRAMES = 6;
+    private int stillFrames = -1;
+
+    /**
+     * Makes this a still: the feed stands, and once the glass has settled it stops drawing, so
+     * a page can show many of them, e.g. the garage's saved builds.
+     */
+    void still() {
+        feedSpeed = 0f;
+        stillFrames = STILL_FRAMES;
+    }
+
+    private float heldSpeed = Float.NaN;
+
+    /**
+     * Holds a live preview still while its page is on its way out, so it doesn't draw its glass
+     * every frame of the slide; {@link #letGo} starts it again (the page stayed after all).
+     */
+    void hold() {
+        if (stillFrames >= 0 || demo != null || garageGlide) return;
+        heldSpeed = feedSpeed;
+        still();
+    }
+
+    void letGo() {
+        if (Float.isNaN(heldSpeed)) return;
+        feedSpeed = heldSpeed;
+        heldSpeed = Float.NaN;
+        stillFrames = -1;
+        controller.freeze(false);
+        feed.invalidate();
+    }
+
+    /** A still with something new to show draws again until it has settled. */
+    private void restill() {
+        if (stillFrames < 0) return;
+        stillFrames = STILL_FRAMES;
+        controller.freeze(false);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        // Resized: a still draws again until the glass has settled at the new size.
+        if (stillFrames >= 0) {
+            restill();
+            feed.invalidate();
+        }
     }
 
     private static final long GLIDE_MS = 2600;
@@ -552,6 +623,10 @@ final class NavbarPreview extends FrameLayout {
             applyTheme();
         }
         if (demo != null || garageGlide) postTicker();
+        // A settled still put back on a page (one built again from the same views) only draws
+        // once, with what it showed: settling it again would draw the glass of every still on
+        // the page for several frames at once, right as the page slides back in.
+        if (stillFrames != 0) restill();
     }
 
     private boolean tickerPosted;
@@ -590,7 +665,15 @@ final class NavbarPreview extends FrameLayout {
     public boolean dispatchTouchEvent(MotionEvent event) {
         lastUserTouch = System.nanoTime();
         // Like on Instagram: taps go to the tabs, a drag along the bar glides the selection.
-        return router != null ? router.dispatchTouchEvent(event) : super.dispatchTouchEvent(event);
+        boolean handled = router != null ? router.dispatchTouchEvent(event) : super.dispatchTouchEvent(event);
+        // A press on the lens is the lens's until the finger lifts: a page scrolling under it (a
+        // theme's page) would otherwise take the drag as soon as the finger drifts up or down,
+        // and the lens would snap back.
+        if (router != null && event.getActionMasked() == MotionEvent.ACTION_DOWN && controller.lens().claimedDown
+                && getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        return handled;
     }
 
     private boolean themeDark() {
@@ -1334,14 +1417,27 @@ final class NavbarPreview extends FrameLayout {
                 paint.setColor(dark ? 0xFF0B0F14 : Color.WHITE);
                 canvas.drawRect(0, bar.getTop(), getWidth(), getHeight(), paint);
             }
-            // Keeps the frames coming, which also keeps the glass and the demo running.
-            postInvalidateOnAnimation();
+            // Keeps the frames coming, which also keeps the glass and the demo running; a still
+            // stops once settled.
+            if (stillFrames < 0) {
+                postInvalidateOnAnimation();
+            } else if (stillFrames > 0) {
+                stillFrames--;
+                postInvalidateOnAnimation();
+            } else {
+                // Settled: the glass stops following the page's frames too.
+                controller.freeze(true);
+            }
         }
 
         /** Photos (0), text (1), colors (2) or the grid (4), scrolled to where the feed is. */
         private void drawBackdrop(Canvas canvas, int kind, int ink, int faint) {
             if (kind == 4) {
                 drawGrid(canvas, ink);
+                return;
+            }
+            if (kind == 5) {
+                drawPoster(canvas);
                 return;
             }
             float post = (kind == 1 ? 200f : POST) * density;
@@ -1372,6 +1468,32 @@ final class NavbarPreview extends FrameLayout {
             float offset = scroll % cell;
             for (float y = -offset; y < getHeight(); y += cell) {
                 canvas.drawRect(0, y, getWidth(), y + 1.5f * d, paint);
+            }
+        }
+
+        private final int[][] posters = {
+                {0xFFFF7E5F, 0xFFFEB47B}, {0xFF2193B0, 0xFF6DD5ED}, {0xFF8E2DE2, 0xFF4A00E0},
+                {0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFD200}, {0xFFFC466B, 0xFF3F5EFB},
+                {0xFF00C6FF, 0xFF0072FF}, {0xFFDA4453, 0xFF89216B}};
+
+        /** The post's picture without the post: a gradient, a sun and stripes, top to bottom. */
+        private void drawPoster(Canvas canvas) {
+            float d = density, w = getWidth(), h = getHeight();
+            int[] palette = posters[Math.floorMod(posterPalette, posters.length)];
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new LinearGradient(0, 0, w, h, palette[0], palette[1], Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            float sunY = Math.min(h * 0.3f, 130 * d);
+            paint.setShader(new RadialGradient(w * 0.72f, sunY, 70 * d, 0xD9FFFFFF, 0x00FFFFFF,
+                    Shader.TileMode.CLAMP));
+            canvas.drawCircle(w * 0.72f, sunY, 70 * d, paint);
+            paint.setShader(null);
+            paint.setColor(0x33FFFFFF);
+            paint.setStrokeWidth(10 * d);
+            float from = h * 0.42f;
+            for (int i = -6; i * 46 * d < w + 46 * d; i++) {
+                float x = i * 46 * d;
+                canvas.drawLine(x, h, x + (h - from) * 1.1f, from, paint);
             }
         }
 

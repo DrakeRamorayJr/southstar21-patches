@@ -111,6 +111,14 @@ public final class SettingsMenu {
         View build();
     }
 
+    /**
+     * A page that slides back in as it was left and is built again once it's still, for pages
+     * that are heavy to build and draw: Community's, whose bar previews would otherwise all
+     * draw their glass again right as the page slides in.
+     */
+    private interface LatePage extends Page {
+    }
+
     public static void show(Activity activity) {
         show(activity, null);
     }
@@ -467,6 +475,7 @@ public final class SettingsMenu {
         sharedIcon = null;
         if (animating) return;
         View previous = pages.getChildCount() > 0 ? pages.getChildAt(pages.getChildCount() - 1) : null;
+        boolean keep = stack.peek() instanceof LatePage;
         View view = page.build();
         stack.push(page);
         pages.addView(view);
@@ -484,7 +493,7 @@ public final class SettingsMenu {
         view.animate().translationX(0f).setDuration(PUSH_MS).setInterpolator(ease())
                 .withEndAction(() -> animating = false).start();
         previous.animate().translationX(-width * 0.3f).alpha(0.6f).setDuration(PUSH_MS).setInterpolator(ease())
-                .withEndAction(() -> previous.setVisibility(View.INVISIBLE)).start();
+                .withEndAction(() -> stash(previous, keep)).start();
     }
 
     /** @return false if already on the first page. */
@@ -495,16 +504,26 @@ public final class SettingsMenu {
         animating = true;
         View top = pages.getChildAt(pages.getChildCount() - 1);
         View below = pages.getChildAt(pages.getChildCount() - 2);
+        leave(top);
 
-        // Rebuild the page underneath so it shows what changed (e.g. a patch's On/Off).
-        int index = pages.indexOfChild(below);
-        View fresh = stack.peek().build();
-        fresh.setTranslationX(below.getTranslationX());
-        fresh.setAlpha(below.getAlpha());
-        fresh.setVisibility(View.VISIBLE);
-        pages.removeView(below);
-        pages.addView(fresh, index);
-        restoreScroll(below, fresh);
+        Page under = stack.peek();
+        boolean late = under instanceof LatePage;
+        View fresh;
+        if (late) {
+            // As it was left; built again once it's in place, below.
+            fresh = below;
+            unstash(fresh);
+        } else {
+            // Rebuild the page underneath so it shows what changed (e.g. a patch's On/Off).
+            int index = pages.indexOfChild(below);
+            fresh = under.build();
+            fresh.setTranslationX(below.getTranslationX());
+            fresh.setAlpha(below.getAlpha());
+            fresh.setVisibility(View.VISIBLE);
+            pages.removeView(below);
+            pages.addView(fresh, index);
+            restoreScroll(below, fresh);
+        }
         updateBackCallback();
 
         // The header icon flies back into its row, when the row is on screen.
@@ -529,8 +548,67 @@ public final class SettingsMenu {
                 .withEndAction(() -> {
                     pages.removeView(top);
                     animating = false;
+                    // A frame later, so the last frame of the slide isn't held up by it.
+                    if (late) pages.post(() -> rebuild(under, fresh));
                 }).start();
         return true;
+    }
+
+    /**
+     * Hides a page under the one on top. A {@link LatePage} only moves off screen: hidden, it would
+     * drop out of what's drawn, and Android would let go of its drawing, so it would all be drawn
+     * again (the bar previews' glass too) as it slides back.
+     */
+    private void stash(View page, boolean keep) {
+        if (!keep) {
+            page.setVisibility(View.INVISIBLE);
+            return;
+        }
+        page.setTranslationX(-Math.max(pages.getWidth(), page.getWidth()));
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+
+    /** Shows a page put away by {@link #stash}, where a page under the top one sits. */
+    private void unstash(View page) {
+        page.setVisibility(View.VISIBLE);
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        float under = -pages.getWidth() * 0.3f;
+        if (page.getTranslationX() < under) page.setTranslationX(under);
+    }
+
+    /**
+     * A page on its way out (slid or dragged away) is drawn once and then only moved: its live
+     * bar previews hold still, and it's kept as a picture while it slides.
+     */
+    private void leave(View page) {
+        app.southstar21.extension.instagram.liquidglass.Builds.hold(page, true);
+        page.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+    }
+
+    /** Undoes {@link #leave}: the page stayed after all. */
+    private void stay(View page) {
+        page.setLayerType(View.LAYER_TYPE_NONE, null);
+        app.southstar21.extension.instagram.liquidglass.Builds.hold(page, false);
+    }
+
+    /** Whether the page under the top one is a {@link LatePage}. */
+    private boolean lateUnder() {
+        java.util.Iterator<Page> it = stack.iterator();
+        if (!it.hasNext()) return false;
+        it.next();
+        return it.hasNext() && it.next() instanceof LatePage;
+    }
+
+    /** Builds {@code page} again in place of {@code view}, if they're still the page on top. */
+    private void rebuild(Page page, View view) {
+        if (stack.isEmpty() || stack.peek() != page || pages.getChildCount() == 0
+                || pages.getChildAt(pages.getChildCount() - 1) != view) return;
+        if (animating || backTop != null) {
+            // Not while it's being dragged or slid: once it's still again.
+            pages.postDelayed(() -> rebuild(page, view), PUSH_MS);
+            return;
+        }
+        refreshTop();
     }
 
     private static void restoreScroll(View from, View to) {
@@ -694,7 +772,8 @@ public final class SettingsMenu {
         if (animating || pages.getChildCount() < 2) return;
         backTop = pages.getChildAt(pages.getChildCount() - 1);
         backBelow = pages.getChildAt(pages.getChildCount() - 2);
-        backBelow.setVisibility(View.VISIBLE);
+        unstash(backBelow);
+        leave(backTop);
         backTop.setClipToOutline(true);
     }
 
@@ -721,6 +800,7 @@ public final class SettingsMenu {
         View top = backTop, below = backBelow;
         backTop = backBelow = null;
         if (top == null) return;
+        stay(top);
         float width = pages.getWidth();
         top.animate().scaleX(1f).scaleY(1f).translationX(0f).setDuration(220).setInterpolator(ease())
                 .withEndAction(() -> {
@@ -728,7 +808,7 @@ public final class SettingsMenu {
                     top.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
                 }).start();
         below.animate().translationX(-width * 0.3f).alpha(0.6f).setDuration(220).setInterpolator(ease())
-                .withEndAction(() -> below.setVisibility(View.INVISIBLE)).start();
+                .withEndAction(() -> stash(below, lateUnder())).start();
     }
 
     // endregion
@@ -747,7 +827,7 @@ public final class SettingsMenu {
         // Holding the logo replays the first-launch welcome.
         logo.setOnLongClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            WhatsNew.showWelcome(activity);
+            WhatsNew.showWelcome(activity, dialog != null ? dialog.getWindow() : activity.getWindow());
             return true;
         });
         float logoUnit = dp(26) / Logo.HEIGHT;
@@ -781,8 +861,10 @@ public final class SettingsMenu {
         // First: the community, before the patches.
         list.addView(sectionHeader("Community"));
         LinearLayout community = cardView();
-        community.addView(navigationRow(Icons.Glyph.COMMUNITY, PURPLE, "Community", "Great things coming soon...", null,
-                () -> push(this::buildCommunityPage, true)));
+        community.addView(navigationRow(Icons.Glyph.COMMUNITY, PURPLE, "Community",
+                app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
+                        ? "Glass themes by other people" : "Glass themes by other people. Needs its patch.", "Beta",
+                this::openCommunity));
         list.addView(community);
 
         List<PatchSettings> patches = Settings.includedPatches();
@@ -843,7 +925,58 @@ public final class SettingsMenu {
         return page(rootBackLabel, "Patches", list, null);
     }
 
-    /** Nothing here yet: the community's own page, saying it's on the way. */
+    /** Community themes' pages, made the first time Community is opened. */
+    private app.southstar21.extension.instagram.community.Pages communityPages;
+
+    private void openCommunity() {
+        if (!app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()) {
+            push(this::buildCommunityPage, true);
+            return;
+        }
+        if (communityPages == null) {
+            communityPages = app.southstar21.extension.instagram.community.Community.pages(activity,
+                    new app.southstar21.extension.instagram.community.Host() {
+                        @Override
+                        public void push(PageBuilder page) {
+                            SettingsMenu.this.push((LatePage) page::build, true);
+                        }
+
+                        @Override
+                        public void back() {
+                            pop();
+                        }
+
+                        @Override
+                        public void refresh() {
+                            refreshTop();
+                        }
+
+                        @Override
+                        public View frame(String backLabel, String title, LinearLayout content) {
+                            return page(backLabel, title, content, null);
+                        }
+
+                        @Override
+                        public LinearLayout list() {
+                            return pageList();
+                        }
+                    });
+        }
+        communityPages.open();
+    }
+
+    /** Builds the page on top again in place, scrolled where it was. */
+    private void refreshTop() {
+        if (animating || stack.isEmpty() || pages.getChildCount() == 0) return;
+        View old = pages.getChildAt(pages.getChildCount() - 1);
+        View fresh = stack.peek().build();
+        int index = pages.indexOfChild(old);
+        pages.removeView(old);
+        pages.addView(fresh, index);
+        restoreScroll(old, fresh);
+    }
+
+    /** Without the Community themes patch: what it is, and how to get it. */
     private View buildCommunityPage() {
         LinearLayout list = pageList();
         LinearLayout header = new LinearLayout(activity);
@@ -858,11 +991,14 @@ public final class SettingsMenu {
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, dp(12), 0, 0);
         header.addView(name);
-        TextView soon = text("Great things coming soon...", 15, textSecondary, false);
+        TextView soon = text("Glass bar themes made by other people: try them on your bar, add the ones you "
+                + "like and share your own builds.", 15, textSecondary, false);
         soon.setGravity(Gravity.CENTER);
         soon.setPadding(0, dp(6), 0, 0);
         header.addView(soon);
         list.addView(header);
+        list.addView(sectionFooter("To use it, patch Instagram again with the Community themes patch turned on. "
+                + "It's off by default, so nothing goes to the server unless you choose it."));
         return page("Patches", "Community", list, null);
     }
 
@@ -1785,15 +1921,16 @@ public final class SettingsMenu {
         labelsLp.leftMargin = dp(12);
         row.addView(labels, labelsLp);
 
-        boolean pill = "On".equals(status) || "Off".equals(status);
+        boolean beta = "Beta".equals(status);
+        boolean pill = "On".equals(status) || "Off".equals(status) || beta;
         TextView value = text(status, pill ? 13 : 16, textSecondary, pill);
         if (pill) {
             boolean on = "On".equals(status);
-            int fg = on ? (dark ? 0xFF30D158 : 0xFF248A3D) : textSecondary;
+            int fg = beta ? (dark ? 0xFFFF9F0A : 0xFFC93400) : on ? (dark ? 0xFF30D158 : 0xFF248A3D) : textSecondary;
             value.setTextColor(fg);
             GradientDrawable shape = new GradientDrawable();
             shape.setCornerRadius(dp(10));
-            shape.setColor(on ? (fg & 0x00FFFFFF) | 0x29000000 : (dark ? 0xFF2C2C2E : 0xFFE5E5EA));
+            shape.setColor(on || beta ? (fg & 0x00FFFFFF) | 0x29000000 : (dark ? 0xFF2C2C2E : 0xFFE5E5EA));
             value.setBackground(shape);
             value.setPadding(dp(9), dp(3), dp(9), dp(3));
             LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2441,114 +2578,9 @@ public final class SettingsMenu {
         done.setOnClickListener(v -> close.run());
     }
 
-    /**
-     * Shows {@code content} as a bottom sheet over the menu: it springs up while the menu dims
-     * behind it, follows a finger dragging it down, and closes when dragged far enough, on a tap
-     * outside or on back.
-     *
-     * @return closes the sheet with its slide down
-     */
+    /** Shows {@code content} as the menu's bottom sheet; returns what closes it with its slide down. */
     private Runnable presentSheet(View content, float dimAmount) {
-        boolean[] closing = {false};
-        Runnable[] close = new Runnable[1];
-        Dialog sheet = new Dialog(activity, dark
-                ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
-            @Override
-            public void onBackPressed() {
-                close[0].run();
-            }
-        };
-        FrameLayout frame = new FrameLayout(activity);
-        View dim = new View(activity);
-        dim.setBackgroundColor(Color.BLACK);
-        dim.setAlpha(0f);
-        frame.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        // The sheet reaches past the bottom edge, so its spring overshoot never shows a gap under it.
-        int overhang = dp(48);
-        FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        contentLp.bottomMargin = -overhang;
-        frame.addView(content, contentLp);
-        int padBottom = content.getPaddingBottom() + overhang;
-        frame.setOnApplyWindowInsetsListener((v, insets) -> {
-            content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(),
-                    padBottom + insets.getSystemWindowInsetBottom());
-            return insets;
-        });
-
-        close[0] = () -> {
-            if (closing[0]) return;
-            closing[0] = true;
-            dim.animate().alpha(0f).setDuration(240).start();
-            content.animate().translationY(content.getHeight() + dp(20)).setDuration(260)
-                    .setInterpolator(Motion.EASE).withEndAction(sheet::dismiss).start();
-        };
-        dim.setOnClickListener(v -> close[0].run());
-
-        // Dragging the sheet down: it follows the finger, the dim fades with it.
-        float[] startY = new float[1];
-        android.view.VelocityTracker[] tracker = new android.view.VelocityTracker[1];
-        content.setOnTouchListener((v, event) -> {
-            switch (event.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_DOWN:
-                    content.animate().cancel();
-                    startY[0] = event.getRawY() - content.getTranslationY();
-                    tracker[0] = android.view.VelocityTracker.obtain();
-                    tracker[0].addMovement(event);
-                    return true;
-                case android.view.MotionEvent.ACTION_MOVE: {
-                    if (tracker[0] != null) tracker[0].addMovement(event);
-                    float dy = event.getRawY() - startY[0];
-                    float y = dy > 0 ? dy : -Math.min(dp(16), -dy / 5f);
-                    content.setTranslationY(y);
-                    dim.setAlpha(dimAmount * Math.max(0f, 1f - Math.max(0f, y) / Math.max(1, content.getHeight())));
-                    return true;
-                }
-                case android.view.MotionEvent.ACTION_UP:
-                case android.view.MotionEvent.ACTION_CANCEL: {
-                    float velocity = 0f;
-                    if (tracker[0] != null) {
-                        tracker[0].addMovement(event);
-                        tracker[0].computeCurrentVelocity(1000);
-                        velocity = tracker[0].getYVelocity();
-                        tracker[0].recycle();
-                        tracker[0] = null;
-                    }
-                    float y = content.getTranslationY();
-                    if (y > content.getHeight() * 0.3f || (y > dp(24) && velocity > 1200 * density / 3f)) {
-                        close[0].run();
-                    } else {
-                        content.animate().translationY(0f).setDuration(380).setInterpolator(Motion.SPRING).start();
-                        dim.animate().alpha(dimAmount).setDuration(200).start();
-                    }
-                    return true;
-                }
-                default:
-                    return true;
-            }
-        });
-
-        sheet.setContentView(frame);
-        Window window = sheet.getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setWindowAnimations(0);
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setStatusBarColor(Color.TRANSPARENT);
-            window.setNavigationBarColor(Color.TRANSPARENT);
-        }
-        content.setVisibility(View.INVISIBLE);
-        sheet.show();
-        content.post(() -> {
-            content.setTranslationY(content.getHeight() + dp(20));
-            content.setVisibility(View.VISIBLE);
-            content.animate().translationY(0f).setDuration(480).setInterpolator(Motion.SPRING).start();
-            dim.animate().alpha(dimAmount).setDuration(300).start();
-        });
-        return close[0];
+        return BottomSheet.present(activity, content, dimAmount, dark, false, null);
     }
 
     // endregion
