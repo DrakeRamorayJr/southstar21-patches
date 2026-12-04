@@ -570,7 +570,8 @@ final class GlassGarage {
         dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar) {
             @Override
             public void onBackPressed() {
-                if (welcome != null) dismissWelcome();
+                if (buildsPage != null) closeBuilds();
+                else if (welcome != null) dismissWelcome();
                 else requestClose();
             }
 
@@ -1285,16 +1286,1081 @@ final class GlassGarage {
 
     // endregion
 
+    // region Saved builds
+
+    /** The builds page over the garage, or null. */
+    private FrameLayout buildsPage;
+    /** Closes the sheet open over the page (share, name, load, a build's menu), or null. */
+    private Runnable sheetClose;
+    /** Whether a sheet's window is up (open or closing), and the sheet waiting for it to go. */
+    private boolean sheetUp;
+    private Runnable nextSheet;
+    /** The page while it slides away, and whether the stage's line waits for it to be gone. */
+    private View leavingPage;
+    private boolean wipeAfterPage;
+    private LinearLayout buildsList;
+    /**
+     * Keeps the page clear of the navigation bar and the keyboard: the garage pads its column
+     * with the window's insets, and the page follows that padding.
+     */
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener followInsets = () -> {
+        int bottom = column.getPaddingBottom();
+        if (buildsPage != null) {
+            View col = buildsPage.getChildAt(0);
+            if (col.getPaddingBottom() != bottom) col.setPadding(col.getPaddingLeft(), col.getPaddingTop(), col.getPaddingRight(), bottom);
+        }
+    };
+    /** The saved builds, read once and kept in step with every change. */
+    private List<SavedBuilds.Build> savedBuilds;
+    /** The last build loaded from a code, so the header can name it while it's unchanged. */
+    private String loadedCode, loadedName;
+
+    private List<SavedBuilds.Build> savedBuilds() {
+        if (savedBuilds == null) savedBuilds = SavedBuilds.all();
+        return savedBuilds;
+    }
+
+    private void savedBuildsChanged() {
+        savedBuilds = null;
+        fillBuilds();
+        refresh();
+    }
+
+    /** The saved build {@code values} are, or null. */
+    private SavedBuilds.Build savedBuildOf(Map<String, Integer> values) {
+        String code = BuildCode.encode(values);
+        for (SavedBuilds.Build b : savedBuilds()) if (b.code.equals(code)) return b;
+        return null;
+    }
+
+    /** The draft's name for the header: a saved build's, a starter build's, or a loaded one's. */
+    private String draftName() {
+        SavedBuilds.Build build = savedBuildOf(draft);
+        if (build != null) return build.name;
+        String preset = NavbarStyle.presetMatching(draft);
+        if (preset != null) return preset + " build";
+        if (loadedCode != null && loadedCode.equals(BuildCode.encode(draft))) return loadedName;
+        return changes() == 0 ? "My build" : "My build, edited";
+    }
+
+    /** Whether the draft is saved, and how far it is from the bar. */
+    private String draftStatus() {
+        int n = changes();
+        String bar = n == 0 ? "on your bar" : n == 1 ? "1 change from your bar" : n + " changes from your bar";
+        return (savedBuildOf(draft) != null ? "Saved, " : "Not saved yet, ") + bar;
+    }
+
+    /** The page's link, next to the starter builds. */
+    private View buildsLink() {
+        LinearLayout link = new LinearLayout(activity);
+        link.setGravity(Gravity.CENTER_VERTICAL);
+        link.setPadding(dp(12), dp(6), 0, dp(6));
+        link.addView(text("Save and share", 13, ACCENT, true));
+        ImageView chevron = new ImageView(activity);
+        chevron.setImageDrawable(Icons.chevron(ACCENT, density, false));
+        link.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        link.setContentDescription("Save and share builds");
+        link.setOnClickListener(v -> openBuilds());
+        pressable(link);
+        return link;
+    }
+
+    private void openBuilds() {
+        if (buildsPage != null || closing) return;
+        releaseFocus();
+        stopSweep();
+        hideChip();
+        savedBuilds = null;
+        FrameLayout page = new FrameLayout(activity);
+        page.setBackgroundColor(BG);
+        page.setClickable(true);
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(column.getPaddingLeft(), column.getPaddingTop(), column.getPaddingRight(), column.getPaddingBottom());
+        page.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(buildsHeader());
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
+        buildsList = new LinearLayout(activity);
+        buildsList.setOrientation(LinearLayout.VERTICAL);
+        buildsList.setPadding(dp(16), dp(4), dp(16), dp(24));
+        scroll.addView(buildsList);
+        col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        buildsPage = page;
+        root.getViewTreeObserver().addOnGlobalLayoutListener(followInsets);
+        fillBuilds();
+        page.setTranslationX(root.getWidth());
+        root.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Slides in once it's laid out, so the first frame isn't spent building it; then the
+        // garage under it stops drawing.
+        afterLayout(page, () -> page.animate().translationX(0f).setDuration(340).setInterpolator(EASE).withLayer()
+                .withEndAction(() -> {
+                    if (buildsPage == page) column.setVisibility(View.INVISIBLE);
+                }).start());
+    }
+
+    private void closeBuilds() {
+        FrameLayout page = buildsPage;
+        if (page == null) return;
+        closeSheet();
+        buildsPage = null;
+        buildsList = null;
+        root.getViewTreeObserver().removeOnGlobalLayoutListener(followInsets);
+        hideKeyboard(page);
+        column.setVisibility(View.VISIBLE);
+        leavingPage = page;
+        page.animate().translationX(root.getWidth()).setDuration(280).setInterpolator(EASE).withLayer()
+                .withEndAction(() -> {
+                    root.removeView(page);
+                    if (leavingPage == page) leavingPage = null;
+                    if (wipeAfterPage && buildsPage == null && leavingPage == null) {
+                        wipeAfterPage = false;
+                        syncWipe();
+                    }
+                }).start();
+    }
+
+    /** Runs {@code then} once {@code view} has been laid out, before it draws. */
+    private static void afterLayout(View view, Runnable then) {
+        view.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                view.getViewTreeObserver().removeOnPreDrawListener(this);
+                then.run();
+                return true;
+            }
+        });
+    }
+
+    private View buildsHeader() {
+        FrameLayout bar = new FrameLayout(activity);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        LinearLayout back = new LinearLayout(activity);
+        back.setGravity(Gravity.CENTER_VERTICAL);
+        back.setPadding(dp(8), 0, dp(12), 0);
+        ImageView chevron = new ImageView(activity);
+        chevron.setImageDrawable(Icons.chevron(ACCENT, density, true));
+        back.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        back.addView(text("Garage", 17, ACCENT, false));
+        back.setContentDescription("Back to the garage");
+        back.setOnClickListener(v -> closeBuilds());
+        pressable(back);
+        bar.addView(back, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48),
+                Gravity.START | Gravity.CENTER_VERTICAL));
+        TextView title = text("Builds", 17, TEXT, true);
+        bar.addView(title, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        return bar;
+    }
+
+    /** (Re)builds the page: the garage's build big with its actions, then your builds as a grid. */
+    private void fillBuilds() {
+        LinearLayout list = buildsList;
+        if (list == null) return;
+        list.removeAllViews();
+        String barCode = BuildCode.encode(saved);
+        String draftCode = BuildCode.encode(draft);
+        SavedBuilds.Build current = savedBuildOf(draft);
+
+        // The build in the garage, as big as the bar.
+        FrameLayout hero = new FrameLayout(activity);
+        hero.addView(realStage(new HashMap<>(draft), 360, dp(20), true),
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView chipLabel = text("IN THE GARAGE", 11, TEXT, true);
+        chipLabel.setLetterSpacing(0.04f);
+        chipLabel.setPadding(dp(9), dp(4), dp(9), dp(4));
+        chipLabel.setBackground(round(0x73000000, dp(9)));
+        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        chipLp.setMargins(dp(12), dp(12), 0, 0);
+        hero.addView(chipLabel, chipLp);
+        list.addView(hero, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)));
+
+        // Its name, with a pencil to name it, and where it stands.
+        LinearLayout nameRow = new LinearLayout(activity);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.setPadding(0, dp(14), 0, 0);
+        TextView name = text(draftName(), 22, TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        nameRow.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
+        LinearLayout.LayoutParams pencilLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        pencilLp.leftMargin = dp(8);
+        nameRow.addView(new Glyph("pencil", TEXT2), pencilLp);
+        nameRow.setContentDescription(current != null ? "Rename " + current.name : "Name and save this build");
+        nameRow.setOnClickListener(v -> {
+            if (current != null) renameBuild(current);
+            else saveDraft();
+        });
+        list.addView(nameRow);
+        TextView status = text(draftStatus(), 13, TEXT2, false);
+        status.setPadding(0, dp(3), 0, 0);
+        list.addView(status);
+
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setPadding(0, dp(14), 0, 0);
+        View save;
+        if (current == null) {
+            save = actionButton("Save", "save", true);
+            save.setOnClickListener(v -> saveDraft());
+        } else {
+            save = actionButton("Saved", "check", false);
+            ((TextView) ((LinearLayout) save).getChildAt(1)).setTextColor(GREEN);
+            ((Glyph) ((LinearLayout) save).getChildAt(0)).setColor(GREEN);
+            save.setOnClickListener(v -> renameBuild(current));
+        }
+        actions.addView(save, new LinearLayout.LayoutParams(0, dp(48), 1.2f));
+        View share = actionButton("Share", "share", false);
+        share.setOnClickListener(v -> openShare(draftName(), draftCode, new HashMap<>(draft)));
+        LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        shareLp.leftMargin = dp(8);
+        actions.addView(share, shareLp);
+        LinearLayout copy = actionButton("Copy", "copy", false);
+        copy.setOnClickListener(v -> copyCode(draftCode, (TextView) copy.getChildAt(1)));
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        copyLp.leftMargin = dp(8);
+        actions.addView(copy, copyLp);
+        list.addView(actions);
+
+        // Your builds, two by two, and a tile to load one from a code.
+        List<SavedBuilds.Build> builds = savedBuilds();
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(4), dp(24), dp(4), dp(10));
+        head.addView(cond("Your builds", 12, TEXT2), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        list.addView(head);
+
+        List<View> tiles = new ArrayList<>();
+        for (SavedBuilds.Build build : builds) {
+            Map<String, Integer> values;
+            try {
+                values = loadable(BuildCode.decode(build.code));
+            } catch (BuildCode.BadCode e) {
+                continue;
+            }
+            tiles.add(buildTile(build, values, build.code.equals(barCode), build.code.equals(draftCode)));
+        }
+        // Counts the builds shown: one this version can't read is left out.
+        if (!tiles.isEmpty()) head.addView(text(String.valueOf(tiles.size()), 13, TEXT3, false));
+        tiles.add(loadTile());
+        for (int i = 0; i < tiles.size(); i += 2) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setBaselineAligned(false);
+            for (int k = 0; k < 2; k++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (k == 1) lp.leftMargin = dp(10);
+                row.addView(i + k < tiles.size() ? tiles.get(i + k) : new View(activity), lp);
+            }
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = dp(10);
+            list.addView(row, rowLp);
+        }
+        if (builds.isEmpty()) {
+            TextView note = text("Save a build and it shows up here, ready to load again or share.", 13, TEXT2, false);
+            note.setLineSpacing(0, 1.15f);
+            note.setPadding(dp(4), dp(12), dp(4), 0);
+            list.addView(note);
+        }
+    }
+
+    /** A wide rounded button with a glyph and a label: the hero's Save, Share and Copy. */
+    private LinearLayout actionButton(String label, String glyph, boolean primary) {
+        LinearLayout b = new LinearLayout(activity);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(round(primary ? ACCENT : TRACK, dp(24)));
+        int color = primary ? Color.WHITE : TEXT;
+        b.addView(new Glyph(glyph, color), new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView t = text(label, 15, color, true);
+        t.setPadding(dp(8), 0, 0, 0);
+        b.addView(t);
+        b.setContentDescription(label);
+        pressable(b);
+        return b;
+    }
+
+    private void copyCode(String code, TextView label) {
+        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) return;
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Build code", code));
+        CharSequence was = label.getText();
+        int color = label.getCurrentTextColor();
+        label.setText("Copied");
+        label.setTextColor(GREEN);
+        label.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        handler.postDelayed(() -> {
+            label.setText(was);
+            label.setTextColor(color);
+        }, 1600);
+    }
+
+    /** A saved build: its bar on a small stage, its name and where it stands. Tap to load it. */
+    private View buildTile(SavedBuilds.Build build, Map<String, Integer> values, boolean onBar, boolean inGarage) {
+        LinearLayout tile = new LinearLayout(activity);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setBackground(round(SURFACE, dp(16)));
+        tile.setClipToOutline(true);
+        if (onBar) {
+            GradientDrawable ring = new GradientDrawable();
+            ring.setCornerRadius(dp(16));
+            ring.setStroke(dp(2), GREEN);
+            tile.setForeground(ring);
+        }
+        tile.addView(realStage(values, 360, 0, false),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+
+        LinearLayout info = new LinearLayout(activity);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(dp(11), dp(8), dp(2), dp(10));
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(build.name, 14, TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(name);
+        String state = onBar ? "On your bar" : inGarage ? "In the garage" : savedLabel(build.savedAt);
+        LinearLayout stateRow = new LinearLayout(activity);
+        stateRow.setGravity(Gravity.CENTER_VERTICAL);
+        stateRow.setPadding(0, dp(3), 0, 0);
+        if (onBar || inGarage) {
+            View dot = new View(activity);
+            dot.setBackground(round(onBar ? GREEN : ACCENT, dp(4)));
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
+            dotLp.rightMargin = dp(5);
+            stateRow.addView(dot, dotLp);
+        }
+        TextView stateText = text(state, 12, onBar ? GREEN : inGarage ? ACCENT : TEXT2, onBar || inGarage);
+        stateText.setSingleLine(true);
+        stateRow.addView(stateText);
+        words.addView(stateRow);
+        info.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Glyph more = new Glyph("dots", TEXT2);
+        more.setPadding(dp(9), dp(9), dp(9), dp(9));
+        more.setContentDescription("More for " + build.name);
+        more.setOnClickListener(v -> buildMenu(build));
+        info.addView(more, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        tile.addView(info);
+
+        tile.setContentDescription(build.name + ", " + state + ". Opens it in the garage.");
+        tile.setOnClickListener(v -> loadBuild(build.name, build.code, values));
+        tile.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            buildMenu(build);
+            return true;
+        });
+        pressable(tile);
+        return tile;
+    }
+
+    private static String savedLabel(long at) {
+        if (at <= 0) return "Saved";
+        java.util.Locale locale = java.util.Locale.getDefault();
+        String pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM");
+        return "Saved " + new java.text.SimpleDateFormat(pattern, locale).format(new java.util.Date(at));
+    }
+
+    /** The last tile: a dashed outline that opens the sheet to paste a code. */
+    private View loadTile() {
+        LinearLayout tile = new LinearLayout(activity);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setMinimumHeight(dp(146));
+        GradientDrawable dashed = new GradientDrawable();
+        dashed.setCornerRadius(dp(16));
+        dashed.setStroke(Math.max(2, dp(1.5f)), 0xFF3A3A3C, dp(6), dp(5));
+        tile.setBackground(dashed);
+        tile.addView(new Glyph("paste", ACCENT), new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView t = text("Load from a code", 14, ACCENT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(8), 0, 0);
+        tile.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.setContentDescription("Load a build from a code");
+        tile.setOnClickListener(v -> loadSheet());
+        pressable(tile);
+        return tile;
+    }
+
+    /** {@code values} over the draft: the look settings a code leaves out keep what the draft has. */
+    private Map<String, Integer> loadable(Map<String, Integer> values) {
+        Map<String, Integer> merged = new HashMap<>(draft);
+        merged.putAll(values);
+        return merged;
+    }
+
+    /** Opens a build in the garage as the draft, with a few seconds to undo it. Nothing is stored. */
+    private void loadBuild(String name, String code, Map<String, Integer> values) {
+        Map<String, Integer> before = new HashMap<>(draft);
+        String wasCode = loadedCode, wasName = loadedName;
+        loadedCode = code;
+        loadedName = name;
+        closeBuilds();
+        setAll(values);
+        showToast("“" + name + "” is in the garage", () -> {
+            loadedCode = wasCode;
+            loadedName = wasName;
+            setAll(before);
+        });
+    }
+
+    /** A glyph drawn in a 24 unit box: the page's icons, and the stage's tab icons. */
+    private static void drawGlyph(Canvas canvas, Paint paint, String kind, float left, float top, float size, int color) {
+        canvas.save();
+        canvas.translate(left, top);
+        canvas.scale(size / 24f, size / 24f);
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        Path p = new Path();
+        switch (kind) {
+            case "save":
+                p.moveTo(6, 4);
+                p.lineTo(18, 4);
+                p.lineTo(18, 20);
+                p.lineTo(12, 16);
+                p.lineTo(6, 20);
+                p.close();
+                break;
+            case "check":
+                p.moveTo(5, 12.5f);
+                p.lineTo(10, 17);
+                p.lineTo(19, 7);
+                break;
+            case "share":
+                p.moveTo(12, 3);
+                p.lineTo(12, 15);
+                p.moveTo(7.5f, 7.5f);
+                p.lineTo(12, 3);
+                p.lineTo(16.5f, 7.5f);
+                p.moveTo(7, 11);
+                p.lineTo(5, 11);
+                p.lineTo(5, 20);
+                p.lineTo(19, 20);
+                p.lineTo(19, 11);
+                p.lineTo(17, 11);
+                break;
+            case "copy":
+                p.addRoundRect(new RectF(8, 8, 20, 20), 3, 3, Path.Direction.CW);
+                p.moveTo(16, 8);
+                p.lineTo(16, 4);
+                p.lineTo(4, 4);
+                p.lineTo(4, 16);
+                p.lineTo(8, 16);
+                break;
+            case "pencil":
+                p.moveTo(5, 19);
+                p.lineTo(6, 15);
+                p.lineTo(16, 5);
+                p.lineTo(19, 8);
+                p.lineTo(9, 18);
+                p.close();
+                break;
+            case "paste":
+                p.addRoundRect(new RectF(5, 5, 19, 21), 3, 3, Path.Direction.CW);
+                canvas.drawPath(p, paint);
+                p.reset();
+                paint.setStyle(Paint.Style.FILL);
+                p.addRoundRect(new RectF(9, 3, 15, 7), 1.5f, 1.5f, Path.Direction.CW);
+                break;
+            case "dots":
+                paint.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 3; i++) p.addCircle(6 + 6 * i, 12, 1.8f, Path.Direction.CW);
+                break;
+            case "home":
+                p.moveTo(4, 11);
+                p.lineTo(12, 5);
+                p.lineTo(20, 11);
+                p.lineTo(20, 19);
+                p.lineTo(4, 19);
+                p.close();
+                break;
+            case "reels":
+                p.addRoundRect(new RectF(4, 4, 20, 20), 5, 5, Path.Direction.CW);
+                canvas.drawPath(p, paint);
+                p.reset();
+                paint.setStyle(Paint.Style.FILL);
+                p.moveTo(10, 9);
+                p.lineTo(15, 12);
+                p.lineTo(10, 15);
+                p.close();
+                break;
+            case "send":
+                p.moveTo(4, 12);
+                p.lineTo(20, 5);
+                p.lineTo(14, 21);
+                p.lineTo(11, 15);
+                p.close();
+                break;
+            case "search":
+                p.addCircle(11, 11, 6, Path.Direction.CW);
+                p.moveTo(16, 16);
+                p.lineTo(20, 20);
+                break;
+            case "profile":
+                paint.setStyle(Paint.Style.FILL);
+                paint.setAlpha(Math.round(Color.alpha(color) * 0.85f));
+                p.addCircle(12, 12, 8, Path.Direction.CW);
+                break;
+            default:
+                break;
+        }
+        canvas.drawPath(p, paint);
+        canvas.restore();
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    /** One glyph as a view, filling its padded size. */
+    private final class Glyph extends View {
+        private final String kind;
+        private int color;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Glyph(String kind, int color) {
+            super(activity);
+            this.kind = kind;
+            this.color = color;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void setColor(int color) {
+            this.color = color;
+            invalidate();
+        }
+
+        @Override
+        public void setOnClickListener(OnClickListener l) {
+            super.setOnClickListener(l);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float size = Math.min(getWidth() - getPaddingLeft() - getPaddingRight(),
+                    getHeight() - getPaddingTop() - getPaddingBottom());
+            drawGlyph(canvas, paint, kind, getPaddingLeft(), getPaddingTop(), size, color);
+        }
+    }
+
+    /**
+     * The real stage, as in the garage: the bar drawn in {@code values} over the feed, laid out
+     * {@code virtualDp} wide and scaled to fit, so a small one shows the same as a big one. A
+     * still draws until its glass has settled and stops; a live one keeps the feed moving and
+     * takes touches (a tap moves the selection). Rounded by {@code corner}.
+     */
+    private View realStage(Map<String, Integer> values, float virtualDp, float corner, boolean live) {
+        NavbarStyle style = NavbarStyle.withOverrides(values);
+        NavbarPreview preview = NavbarPreview.garage(activity, () -> style);
+        preview.garageTheme(true);
+        preview.garageBackdrop(0);
+        if (!live) preview.still();
+        preview.setPivotX(0);
+        preview.setPivotY(0);
+        int virtualW = dp(virtualDp);
+        FrameLayout box = new FrameLayout(activity) {
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent e) {
+                // A still is a picture: touches go to what holds it, e.g. a tile to load.
+                return !live;
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent e) {
+                return false;
+            }
+
+            @Override
+            protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+                super.onSizeChanged(w, h, oldW, oldH);
+                if (w == 0) return;
+                float s = w / (float) virtualW;
+                preview.setScaleX(s);
+                preview.setScaleY(s);
+                int virtualH = (int) Math.ceil(h / s);
+                ViewGroup.LayoutParams lp = preview.getLayoutParams();
+                if (lp.height != virtualH) {
+                    lp.height = virtualH;
+                    post(() -> preview.setLayoutParams(lp));
+                }
+            }
+        };
+        if (corner > 0) {
+            box.setBackground(round(BG, corner));
+            box.setClipToOutline(true);
+        }
+        box.setClipChildren(true);
+        box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        box.addView(preview, new FrameLayout.LayoutParams(virtualW, Math.round(virtualW * 0.55f)));
+        return box;
+    }
+
+    /** A text field in the garage's look: dark and rounded, ringed in blue while typing. */
+    private android.widget.EditText field(String hint, float sp) {
+        android.widget.EditText field = new android.widget.EditText(activity);
+        field.setHint(hint);
+        field.setTextColor(TEXT);
+        field.setHintTextColor(TEXT3);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        field.setSingleLine(true);
+        GradientDrawable bg = round(CARD, dp(12));
+        bg.setStroke(dp(2), CARD);
+        field.setBackground(bg);
+        field.setOnFocusChangeListener((v, has) -> bg.setStroke(dp(2), has ? ACCENT : CARD));
+        field.setPadding(dp(14), dp(13), dp(14), dp(13));
+        field.setHighlightColor(0x660095F6);
+        if (Build.VERSION.SDK_INT >= 29) {
+            GradientDrawable cursor = new GradientDrawable();
+            cursor.setColor(ACCENT);
+            cursor.setSize(dp(2), dp(20));
+            field.setTextCursorDrawable(cursor);
+        }
+        return field;
+    }
+
+    /** The last text pasted in, whole, for the build's name in it. */
+    private String pendingPaste;
+
+    /** A loaded build's name: yours or a starter's, the one in the shared message, or "Shared build". */
+    private String nameFor(String typed, String code, Map<String, Integer> values) {
+        SavedBuilds.Build mine = savedBuildOf(values);
+        if (mine != null) return mine.name;
+        String preset = NavbarStyle.presetMatching(values);
+        if (preset != null) return preset;
+        String pastedCode = BuildCode.find(pendingPaste);
+        String message = pastedCode != null && pastedCode.equalsIgnoreCase(BuildCode.find(typed)) ? pendingPaste : typed;
+        String name = BuildCode.nameIn(message);
+        return name != null ? name : "Shared build";
+    }
+
+    // Sheets: share, a name, a code to load, a build's menu. One at a time, in the garage's look.
+
+    /**
+     * Opens a sheet, the menu's own (it springs up, drags down to close), with its handle and a
+     * title unless null, and returns it to fill. {@code typing}: it has a field to type in.
+     */
+    private LinearLayout openSheet(String title, boolean typing) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(SURFACE);
+        float r = dp(26);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        card.setBackground(bg);
+        card.setPadding(dp(16), dp(8), dp(16), dp(16));
+        View handle = new View(activity);
+        handle.setBackground(round(0xFF3A3A3C, dp(3)));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(36), dp(5));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.bottomMargin = dp(14);
+        card.addView(handle, handleLp);
+        if (title != null) {
+            TextView head = text(title, 20, TEXT, true);
+            head.setGravity(Gravity.CENTER);
+            head.setSingleLine(true);
+            head.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        Runnable show = () -> {
+            Runnable[] mine = new Runnable[1];
+            mine[0] = app.southstar21.extension.instagram.settings.BottomSheet.present(activity, card, 0.45f, true,
+                    typing, () -> {
+                        if (sheetClose == mine[0]) sheetClose = null;
+                        sheetUp = false;
+                        // A sheet opened from this one (Rename from a build's menu) comes up now
+                        // it's gone, not over it while it slides away.
+                        Runnable next = nextSheet;
+                        nextSheet = null;
+                        if (next != null && buildsPage != null) next.run();
+                    });
+            sheetClose = mine[0];
+            sheetUp = true;
+        };
+        if (sheetUp) {
+            nextSheet = show;
+            closeSheet();
+        } else {
+            show.run();
+        }
+        return card;
+    }
+
+    private void closeSheet() {
+        Runnable close = sheetClose;
+        sheetClose = null;
+        if (close != null) close.run();
+    }
+
+    private TextView sheetText(String s) {
+        TextView say = text(s, 14, TEXT2, false);
+        say.setGravity(Gravity.CENTER);
+        say.setLineSpacing(0, 1.15f);
+        say.setPadding(dp(8), dp(8), dp(8), 0);
+        return say;
+    }
+
+    /** Two buttons side by side at the bottom of a sheet. */
+    private LinearLayout sheetButtons(View left, View right) {
+        LinearLayout row = new LinearLayout(activity);
+        row.addView(left, new LinearLayout.LayoutParams(0, dp(50), 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        lp.leftMargin = dp(10);
+        row.addView(right, lp);
+        return row;
+    }
+
+    private LinearLayout.LayoutParams below(int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(top);
+        return lp;
+    }
+
+    /** A build's menu: share, rename or delete it. */
+    private void buildMenu(SavedBuilds.Build build) {
+        LinearLayout card = openSheet(build.name, false);
+        LinearLayout group = new LinearLayout(activity);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(round(CARD, dp(14)));
+        String[] items = {"Share", "Rename", "Delete"};
+        String[] glyphs = {"share", "pencil", null};
+        for (int i = 0; i < items.length; i++) {
+            if (i > 0) {
+                View line = new View(activity);
+                line.setBackgroundColor(TRACK);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+                lp.leftMargin = dp(16);
+                group.addView(line, lp);
+            }
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), 0, dp(16), 0);
+            row.addView(text(items[i], 17, i == 2 ? RED : TEXT, false), new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (glyphs[i] != null) row.addView(new Glyph(glyphs[i], TEXT2), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            int which = i;
+            row.setOnClickListener(v -> {
+                if (which == 0) {
+                    try {
+                        openShare(build.name, build.code, loadable(BuildCode.decode(build.code)));
+                    } catch (BuildCode.BadCode ignored) {
+                        closeSheet();
+                    }
+                } else if (which == 1) {
+                    renameBuild(build);
+                } else {
+                    closeSheet();
+                    deleteBuild(build);
+                }
+            });
+            group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        }
+        card.addView(group, below(18));
+    }
+
+    private void deleteBuild(SavedBuilds.Build build) {
+        int index = 0;
+        List<SavedBuilds.Build> builds = savedBuilds();
+        for (int i = 0; i < builds.size(); i++) if (builds.get(i).code.equals(build.code)) index = i;
+        int at = index;
+        SavedBuilds.remove(build.code);
+        savedBuildsChanged();
+        showToast("Deleted “" + build.name + "”", () -> {
+            SavedBuilds.restore(at, build);
+            savedBuildsChanged();
+        });
+    }
+
+    private void saveDraft() {
+        nameSheet("Save build", "Keeps it here to load again or share", suggestedName(), "Save",
+                new HashMap<>(draft), name -> {
+                    SavedBuilds.add(name, BuildCode.encode(draft));
+                    loadedCode = null;
+                    savedBuildsChanged();
+                });
+    }
+
+    private void renameBuild(SavedBuilds.Build build) {
+        Map<String, Integer> values;
+        try {
+            values = loadable(BuildCode.decode(build.code));
+        } catch (BuildCode.BadCode e) {
+            return;
+        }
+        nameSheet("Rename build", null, build.name, "Rename", values, name -> {
+            SavedBuilds.rename(build.code, name);
+            savedBuildsChanged();
+        });
+    }
+
+    /** The draft's name, made unique among the saved builds. */
+    private String suggestedName() {
+        String base = draftName();
+        if (base.equals("My build, edited")) base = "My build";
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (SavedBuilds.Build b : savedBuilds()) taken.add(b.name);
+        String name = base;
+        for (int n = 2; taken.contains(name); n++) name = base + " " + n;
+        return name;
+    }
+
+    private interface NameCallback {
+        void named(String name);
+    }
+
+    /**
+     * Asks for a name in a sheet over the keyboard: the build small, a title and what saving
+     * does, the name all selected, with a button to clear it.
+     */
+    private void nameSheet(String title, String say, String start, String ok, Map<String, Integer> values,
+                           NameCallback then) {
+        LinearLayout card = openSheet(null, true);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(realStage(values, 360, dp(10), false),
+                new LinearLayout.LayoutParams(dp(72), dp(46)));
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(12), 0, 0, 0);
+        words.addView(text(title, 18, TEXT, true));
+        if (say != null) {
+            TextView sub = text(say, 13, TEXT2, false);
+            sub.setPadding(0, dp(2), 0, 0);
+            words.addView(sub);
+        }
+        head.addView(words);
+        card.addView(head);
+
+        FrameLayout box = new FrameLayout(activity);
+        android.widget.EditText field = field("Name", 17);
+        field.setPadding(dp(14), dp(13), dp(44), dp(13));
+        field.setText(start);
+        field.setSelectAllOnFocus(true);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        box.addView(field, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        View clear = new View(activity) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float c = getWidth() / 2f, r = dp(11);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFF48484A);
+                canvas.drawCircle(c, c, r, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.8f));
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setColor(SURFACE);
+                float k = dp(4);
+                canvas.drawLine(c - k, c - k, c + k, c + k, paint);
+                canvas.drawLine(c + k, c - k, c - k, c + k, paint);
+            }
+        };
+        clear.setContentDescription("Clear the name");
+        clear.setOnClickListener(v -> field.setText(""));
+        FrameLayout.LayoutParams clearLp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END | Gravity.CENTER_VERTICAL);
+        clearLp.rightMargin = dp(4);
+        box.addView(clear, clearLp);
+        clear.setVisibility(start.isEmpty() ? View.GONE : View.VISIBLE);
+        card.addView(box, below(16));
+
+        TextView cancel = sheetButton("Cancel", false);
+        cancel.setOnClickListener(v -> closeSheet());
+        TextView done = sheetButton(ok, true);
+        card.addView(sheetButtons(cancel, done), below(14));
+
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+            }
+        });
+        Runnable finish = () -> {
+            String name = SavedBuilds.clean(field.getText().toString());
+            closeSheet();
+            then.named(name);
+            done.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        };
+        done.setOnClickListener(v -> finish.run());
+        field.setOnEditorActionListener((v, actionId, event) -> {
+            finish.run();
+            return true;
+        });
+        // The keyboard comes up with the sheet.
+        field.post(() -> {
+            field.requestFocus();
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    /** A full width button for a sheet. */
+    private TextView sheetButton(String s, boolean primary) {
+        TextView b = text(s, 16, primary ? Color.WHITE : TEXT, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(round(primary ? ACCENT : TRACK, dp(25)));
+        pressable(b);
+        return b;
+    }
+
+    /** A button for a sheet with a glyph before its label. */
+    private LinearLayout sheetAction(String label, String glyph, boolean primary) {
+        LinearLayout b = actionButton(label, glyph, primary);
+        b.setBackground(round(primary ? ACCENT : TRACK, dp(25)));
+        return b;
+    }
+
+    /** The sheet to paste a code: Paste reads the clipboard and loads it right away. */
+    private void loadSheet() {
+        LinearLayout card = openSheet("Load a build", true);
+        card.addView(sheetText("Paste a code someone shared. It opens in the garage first, "
+                + "and nothing changes until you tap Apply."));
+        android.widget.EditText field = field("SS21-G1-…", 16);
+        field.setTypeface(Typeface.MONOSPACE);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        field.setContentDescription("Build code");
+        card.addView(field, below(16));
+        TextView error = text("", 13, RED, false);
+        error.setPadding(dp(4), dp(8), dp(4), 0);
+        error.setVisibility(View.GONE);
+        card.addView(error);
+        LinearLayout paste = sheetAction("Paste", "paste", false);
+        TextView load = sheetButton("Load", true);
+        card.addView(sheetButtons(paste, load), below(14));
+
+        Runnable tryLoad = () -> {
+            String text = field.getText().toString();
+            try {
+                Map<String, Integer> values = loadable(BuildCode.decode(text));
+                String code = BuildCode.encode(values);
+                String name = nameFor(text, code, values);
+                closeSheet();
+                loadBuild(name, code, values);
+            } catch (BuildCode.BadCode e) {
+                error.setText(e.getMessage());
+                error.setVisibility(View.VISIBLE);
+                field.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            }
+        };
+        load.setOnClickListener(v -> tryLoad.run());
+        field.setOnEditorActionListener((v, actionId, event) -> {
+            tryLoad.run();
+            return true;
+        });
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                if (error.getVisibility() != View.GONE) error.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+            }
+        });
+        paste.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                    activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            android.content.ClipData clip = clipboard != null ? clipboard.getPrimaryClip() : null;
+            CharSequence pasted = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(activity) : null;
+            if (pasted == null || pasted.length() == 0) {
+                error.setText("Nothing to paste: copy a build code first.");
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            // A whole shared message: keep its name, show only the code.
+            String code = BuildCode.find(pasted.toString());
+            pendingPaste = pasted.toString();
+            field.setText(code != null ? code : pasted.toString());
+            field.setSelection(field.getText().length());
+            if (code != null) tryLoad.run();
+        });
+    }
+
+    /** The share sheet: the build, its code to copy, and Send to share it with its name. */
+    private void openShare(String name, String code, Map<String, Integer> values) {
+        LinearLayout card = openSheet("Share “" + name + "”", false);
+        View preview = realStage(values, 360, dp(18), false);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140));
+        previewLp.topMargin = dp(14);
+        card.addView(preview, previewLp);
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setBackground(round(CARD, dp(16)));
+        box.setPadding(dp(10), dp(16), dp(10), dp(14));
+        TextView label = cond("Build code", 11, TEXT3);
+        box.addView(label);
+        TextView codeText = text(code, 18, TEXT, true);
+        codeText.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        codeText.setGravity(Gravity.CENTER);
+        codeText.setPadding(0, dp(8), 0, 0);
+        box.addView(codeText);
+        TextView say = text("Holds every tuning value. Paste it into any garage.", 12, TEXT2, false);
+        say.setGravity(Gravity.CENTER);
+        say.setPadding(0, dp(8), 0, 0);
+        box.addView(say);
+        card.addView(box, below(14));
+
+        LinearLayout copy = sheetAction("Copy", "copy", false);
+        copy.setOnClickListener(v -> copyCode(code, (TextView) copy.getChildAt(1)));
+        LinearLayout send = sheetAction("Send", "share", true);
+        send.setOnClickListener(v -> {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, BuildCode.message(name, code));
+            try {
+                activity.startActivity(android.content.Intent.createChooser(intent, "Share “" + name + "”"));
+            } catch (RuntimeException ignored) {
+                // Nothing to share with: the code is still there to copy.
+            }
+        });
+        card.addView(sheetButtons(copy, send), below(14));
+    }
+
+    // endregion
+
     // region Builds
 
     private View presets() {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(10), dp(16), 0);
-        box.addView(cond("Builds", 12, TEXT2));
+        box.setPadding(dp(16), dp(4), dp(16), 0);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(cond("Builds", 12, TEXT2), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(buildsLink());
+        box.addView(head);
         presetStrip = new PresetStrip();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78));
-        lp.topMargin = dp(5);
+        lp.topMargin = dp(1);
         box.addView(presetStrip, lp);
         return box;
     }
@@ -2945,6 +4011,11 @@ final class GlassGarage {
      */
     private void syncWipe(boolean cover) {
         if (stageView == null || comparing) return;
+        // The pictures are copies of the window: not while the builds page is over the stage.
+        if (buildsPage != null || leavingPage != null) {
+            wipeAfterPage = true;
+            return;
+        }
         if (!wipeWanted()) {
             endCompare();
             return;
@@ -2976,6 +4047,14 @@ final class GlassGarage {
     }
 
     private void copyStage(int token) {
+        if (token == compareToken && (buildsPage != null || leavingPage != null)) {
+            // The page came over the stage meanwhile: retaken once it's gone.
+            beforeKey = 0;
+            wipeAfterPage = true;
+            endCapture();
+            hideCover();
+            return;
+        }
         Window window = dialog.getWindow();
         if (token != compareToken || !compareOn || window == null || Build.VERSION.SDK_INT < 26) {
             if (token == compareToken) endCapture();
@@ -3406,8 +4485,7 @@ final class GlassGarage {
         if (stats != null) stats.update();
         if (presetStrip != null) presetStrip.invalidate();
         int count = changes();
-        String preset = NavbarStyle.presetMatching(draft);
-        buildName.setText(preset != null ? preset + " build" : count == 0 ? "My build" : "My build, edited");
+        buildName.setText(draftName());
         applyButton.setText(count == 0 ? "On your bar" : count == 1 ? "Apply 1 change" : "Apply " + count + " changes");
         applyButton.setBackground(round(count == 0 ? 0xFF1F3A26 : ACCENT, dp(24)));
         applyButton.setTextColor(count == 0 ? GREEN : Color.WHITE);

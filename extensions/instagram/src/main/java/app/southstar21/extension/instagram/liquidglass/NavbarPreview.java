@@ -420,6 +420,29 @@ final class NavbarPreview extends FrameLayout {
         feedSpeed = speed;
     }
 
+    /** Frames a still preview draws before it stops (for the glass to settle); -1 for a live one. */
+    private static final int STILL_FRAMES = 6;
+    private int stillFrames = -1;
+
+    /**
+     * Makes this a still: the feed stands, and once the glass has settled it stops drawing, so
+     * a page can show many of them, e.g. the garage's saved builds.
+     */
+    void still() {
+        feedSpeed = 0f;
+        stillFrames = STILL_FRAMES;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        // Resized: a still draws again until the glass has settled at the new size.
+        if (stillFrames >= 0) {
+            stillFrames = STILL_FRAMES;
+            feed.invalidate();
+        }
+    }
+
     private static final long GLIDE_MS = 2600;
     private boolean garageGlide;
     private long glideStart, glideCycle;
@@ -552,6 +575,7 @@ final class NavbarPreview extends FrameLayout {
             applyTheme();
         }
         if (demo != null || garageGlide) postTicker();
+        if (stillFrames >= 0) stillFrames = STILL_FRAMES;
     }
 
     private boolean tickerPosted;
@@ -1334,8 +1358,9 @@ final class NavbarPreview extends FrameLayout {
                 paint.setColor(dark ? 0xFF0B0F14 : Color.WHITE);
                 canvas.drawRect(0, bar.getTop(), getWidth(), getHeight(), paint);
             }
-            // Keeps the frames coming, which also keeps the glass and the demo running.
-            postInvalidateOnAnimation();
+            // Keeps the frames coming, which also keeps the glass and the demo running; a still
+            // stops once settled.
+            if (stillFrames < 0 || stillFrames-- > 0) postInvalidateOnAnimation();
         }
 
         /** Photos (0), text (1), colors (2) or the grid (4), scrolled to where the feed is. */
