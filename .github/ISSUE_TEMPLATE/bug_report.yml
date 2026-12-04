@@ -36,6 +36,9 @@ body:
         - Hide navigation buttons
         - Hide Ask Music button
         - Disable dynamic player color
+        - Player tweaks
+        - Notification tweaks
+        - Hide Home background
         - Settings menu
         - Not sure
     validations:

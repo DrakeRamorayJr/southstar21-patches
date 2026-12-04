@@ -409,7 +409,10 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
             if (miniPlayer == null || !isInside(miniPlayer)) miniPlayer = page.findViewById(miniPlayerId);
             View mini = miniPlayer;
             Dock.playerShown = mini != null && isPlayerShown();
-            float shown = mini == null || mini.getWidth() == 0 ? 0f : visibleAlpha(mini);
+            // Without the album art (Player tweaks) the docked mini player has no width: the
+            // glass bar above still shows.
+            boolean noArt = Dock.widthDp() == 0;
+            float shown = mini == null || mini.getWidth() == 0 && !noArt ? 0f : visibleAlpha(mini);
             // With the queue sheet pulled up, or a panel such as the lyrics or the comments over
             // the open player, YouTube Music shows its mini player again as the bar at the top
             // (the small cover top right): still the open player, not one closing.
@@ -417,7 +420,8 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
             // every open and close.)
             boolean pulled = sheetPulled() || shown > 0f && pageOpen();
             if (shown > 0f && pulled) shown = 0f;
-            background.setGlassAlpha(shown);
+            // No capsule without the art to put in it.
+            background.setGlassAlpha(noArt && docked ? 0f : shown);
             roundArt(shown);
             trackSheet();
             // Not with the queue sheet up: YouTube Music makes the mini player the bar above it
@@ -427,6 +431,15 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
                 docked = dock;
                 dockPending = true;
                 if (!dock) undock(mini);
+            }
+            // Undocked (the bar above the pulled up queue), YouTube Music's own mini player
+            // makes room for the art: none without it (Player tweaks).
+            if (!docked && mini != null && (noArt || spacerClosed)) {
+                View spacer = lookup(mini, spacerId);
+                if (spacer != null) {
+                    setSlot(spacer, noArt ? 0 : dp(YT_ART_SIZE_DP), dp(YT_ART_MARGIN_DP), noArt ? 0 : dp(YT_ART_MARGIN_DP));
+                    spacerClosed = noArt;
+                }
             }
             // The art follows the player's slide, not the mini player's fade: the mini player is
             // gone a third of the way up, and the art would jump back to where YouTube Music
@@ -504,7 +517,7 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
                     page.getHeight() - (t + mini.getHeight()));
 
             // Where the capsule is on screen, for the edge blur to leave it clear.
-            Dock.capsuleShown = docked;
+            Dock.capsuleShown = docked && !noArt;
             if (docked) {
                 page.getLocationOnScreen(location);
                 Dock.capsule.set(location[0] + l, location[1] + glassTop,
@@ -563,7 +576,7 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
      */
     private void dock(View mini) {
         int right = Dock.rightInset;
-        int left = page.getWidth() - right - dp(Dock.WIDTH_DP);
+        int left = page.getWidth() - right - dp(Dock.widthDp());
         setMargins(mini, left, right);
         View pager = lookup(page, pagerId);
         boolean pagerShown = pager instanceof ViewGroup && pager.getVisibility() == View.VISIBLE;
@@ -719,6 +732,9 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
     }
 
     /** Back to YouTube Music's full width mini player. */
+    /** The undocked mini player's art slot is closed (see onPreDraw). */
+    private boolean spacerClosed;
+
     private void undock(View mini) {
         releaseArt();
         setMargins(mini, 0, 0);
@@ -1529,6 +1545,8 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
         private void drawRing(Canvas canvas, float alpha) {
             View a = art;
             if (a == null || a.getWidth() == 0 || a.getVisibility() != View.VISIBLE) return;
+            // No art (Player tweaks hides it), no ring around it.
+            if (Dock.widthDp() == 0) return;
             float progress = progress();
             if (progress < 0f) return;
             float left = 0, top = 0;

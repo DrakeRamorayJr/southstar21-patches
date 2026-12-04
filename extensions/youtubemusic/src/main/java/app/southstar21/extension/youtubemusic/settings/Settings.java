@@ -15,6 +15,15 @@ public final class Settings {
     private static final String KEY_PLAYER_COLOR_CHOICE = "player_color_choice";
     private static final String KEY_HIDE_ASK_MUSIC = "hide_ask_music";
     private static final String KEY_WELCOME_SHOWN = "welcome_shown";
+    private static final String KEY_QUEUE_COLOR = "player_color_queue";
+    private static final String KEY_NOTIFICATION_REPEAT = "notification_repeat";
+    private static final String KEY_NOTIFICATION_HIDE_ART = "notification_hide_art";
+    private static final String KEY_ICON_ONLY_BUTTONS = "player_icon_only_buttons";
+    private static final String KEY_HIDE_COVER = "player_hide_cover";
+    private static final String KEY_TIME_SIZE = "player_time_size";
+    private static final String KEY_KEEP_PLAYER_ON_MIX = "player_keep_open_on_mix";
+    private static final String KEY_HIDE_HOME_BACKGROUND = "hide_home_background";
+    private static final String KEY_MENU_BUTTON = "menu_button_shown";
 
     private static SharedPreferences preferences;
     private static Context appContext;
@@ -22,6 +31,15 @@ public final class Settings {
     private static volatile boolean playerColorEnabled;
     private static volatile int playerColorChoice;
     private static volatile boolean hideAskMusic = true;
+    private static volatile boolean queueColor;
+    private static volatile boolean notificationRepeat = true;
+    private static volatile boolean notificationHideArt;
+    private static volatile boolean iconOnlyButtons;
+    private static volatile boolean hideCover;
+    private static volatile int timeSize;
+    private static volatile boolean keepPlayerOnMix = true;
+    private static volatile boolean hideHomeBackground = true;
+    private static volatile boolean menuButton = true;
 
     private Settings() {
     }
@@ -35,6 +53,15 @@ public final class Settings {
         playerColorEnabled = preferences.getBoolean(KEY_PLAYER_COLOR_ENABLED, false);
         playerColorChoice = preferences.getInt(KEY_PLAYER_COLOR_CHOICE, 0);
         hideAskMusic = preferences.getBoolean(KEY_HIDE_ASK_MUSIC, true);
+        queueColor = preferences.getBoolean(KEY_QUEUE_COLOR, false);
+        notificationRepeat = preferences.getBoolean(KEY_NOTIFICATION_REPEAT, true);
+        notificationHideArt = preferences.getBoolean(KEY_NOTIFICATION_HIDE_ART, false);
+        iconOnlyButtons = preferences.getBoolean(KEY_ICON_ONLY_BUTTONS, false);
+        hideCover = preferences.getBoolean(KEY_HIDE_COVER, false);
+        timeSize = preferences.getInt(KEY_TIME_SIZE, 0);
+        keepPlayerOnMix = preferences.getBoolean(KEY_KEEP_PLAYER_ON_MIX, true);
+        hideHomeBackground = preferences.getBoolean(KEY_HIDE_HOME_BACKGROUND, true);
+        menuButton = preferences.getBoolean(KEY_MENU_BUTTON, true);
     }
 
     /**
@@ -103,6 +130,115 @@ public final class Settings {
     public static void setHideAskMusic(boolean on) {
         hideAskMusic = on;
         if (preferences != null) preferences.edit().putBoolean(KEY_HIDE_ASK_MUSIC, on).apply();
+    }
+
+    /**
+     * The Up next sheet keeps the neutral color too (Disable dynamic player color). Off by
+     * default: it's a separate choice from the player's own background.
+     */
+    public static boolean queueColor() {
+        ensureLoaded();
+        return queueColor;
+    }
+
+    public static void setQueueColor(boolean on) {
+        queueColor = on;
+        put(KEY_QUEUE_COLOR, on);
+    }
+
+    /** Notification tweaks: the repeat button takes the like button's place. On by default. */
+    public static boolean notificationRepeat() {
+        ensureLoaded();
+        return notificationRepeat;
+    }
+
+    public static void setNotificationRepeat(boolean on) {
+        notificationRepeat = on;
+        put(KEY_NOTIFICATION_REPEAT, on);
+    }
+
+    /** Notification tweaks: no album art in the notification and on the lock screen. */
+    public static boolean notificationHideArt() {
+        ensureLoaded();
+        return notificationHideArt;
+    }
+
+    public static void setNotificationHideArt(boolean on) {
+        notificationHideArt = on;
+        put(KEY_NOTIFICATION_HIDE_ART, on);
+    }
+
+    /** Player tweaks: the buttons under the song (like, lyrics, save...) show only their icons. */
+    public static boolean iconOnlyButtons() {
+        ensureLoaded();
+        return iconOnlyButtons;
+    }
+
+    public static void setIconOnlyButtons(boolean on) {
+        iconOnlyButtons = on;
+        put(KEY_ICON_ONLY_BUTTONS, on);
+    }
+
+    /** Player tweaks: no album art in the player and the mini player. */
+    public static boolean hideCover() {
+        ensureLoaded();
+        return hideCover;
+    }
+
+    public static void setHideCover(boolean on) {
+        hideCover = on;
+        put(KEY_HIDE_COVER, on);
+    }
+
+    /** Player tweaks: the size of the times under the seek bar, an index into PlayerTweaksPatch.TIME_SIZES. */
+    public static int timeSize() {
+        ensureLoaded();
+        return timeSize;
+    }
+
+    public static void setTimeSize(int size) {
+        timeSize = size;
+        if (preferences != null) preferences.edit().putInt(KEY_TIME_SIZE, size).apply();
+    }
+
+    /** Player tweaks: starting a mix from the player leaves it open. On by default. */
+    public static boolean keepPlayerOnMix() {
+        ensureLoaded();
+        return keepPlayerOnMix;
+    }
+
+    public static void setKeepPlayerOnMix(boolean on) {
+        keepPlayerOnMix = on;
+        put(KEY_KEEP_PLAYER_ON_MIX, on);
+    }
+
+    /** Hide Home background: Home's colored top is plain. On by default, once the patch is included. */
+    public static boolean hideHomeBackground() {
+        ensureLoaded();
+        return hideHomeBackground;
+    }
+
+    public static void setHideHomeBackground(boolean on) {
+        hideHomeBackground = on;
+        put(KEY_HIDE_HOME_BACKGROUND, on);
+    }
+
+    /**
+     * The menu's button in the top bar shows. Off, the menu opens only by long-pressing the
+     * YouTube Music logo (which always works).
+     */
+    public static boolean menuButton() {
+        ensureLoaded();
+        return menuButton;
+    }
+
+    public static void setMenuButton(boolean on) {
+        menuButton = on;
+        put(KEY_MENU_BUTTON, on);
+    }
+
+    private static void put(String key, boolean value) {
+        if (preferences != null) preferences.edit().putBoolean(key, value).apply();
     }
 
     /**

@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
@@ -35,6 +36,10 @@ public final class PlayerColorPatch {
     private static boolean seen;
     private static Method colorMethod;
     private static int defaultColor;
+    /** The Up next sheet, and the color YouTube Music last gave it. */
+    private static WeakReference<View> queueSheet = new WeakReference<>(null);
+    private static int lastQueueColor;
+    private static boolean queueSeen;
 
     private PlayerColorPatch() {
     }
@@ -65,6 +70,24 @@ public final class PlayerColorPatch {
             return neutral();
         } catch (Throwable t) {
             Log.e(YouTubeMusicHooks.TAG, "Player color", t);
+            return original;
+        }
+    }
+
+    /**
+     * Called by the patch with the color YouTube Music gives the Up next sheet (the queue, pulled
+     * up over the player), which it takes from the song like the player's background: the
+     * neutral color while that's switched on too.
+     */
+    public static int queueColor(View sheet, int original) {
+        try {
+            if (sheet != null && sheet != queueSheet.get()) queueSheet = new WeakReference<>(sheet);
+            lastQueueColor = original;
+            queueSeen = true;
+            if (!isIncluded() || !Settings.queueColor()) return original;
+            return neutral();
+        } catch (Throwable t) {
+            Log.e(YouTubeMusicHooks.TAG, "Queue color", t);
             return original;
         }
     }
@@ -115,6 +138,19 @@ public final class PlayerColorPatch {
                 method.invoke(controller, lastTop, lastBottom, 250L);
             } catch (Throwable t) {
                 Log.e(YouTubeMusicHooks.TAG, "Player color reapply", t);
+            }
+        });
+    }
+
+    /** The Up next setting changed: colors the sheet again right away. */
+    public static void reapplyQueue() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                View sheet = queueSheet.get();
+                if (sheet == null || !queueSeen) return;
+                sheet.setBackgroundColor(isIncluded() && Settings.queueColor() ? neutral() : lastQueueColor);
+            } catch (Throwable t) {
+                Log.e(YouTubeMusicHooks.TAG, "Queue color reapply", t);
             }
         });
     }
