@@ -15,6 +15,7 @@ import app.southstar21.extension.instagram.compat.Compatibility;
 import app.southstar21.extension.instagram.consciousgate.ConsciousGatePatch;
 import app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch;
 import app.southstar21.extension.instagram.settings.ProfileSettingsButton;
+import app.southstar21.extension.instagram.settings.RestartSplash;
 import app.southstar21.extension.instagram.settings.Settings;
 
 /**
@@ -63,6 +64,8 @@ public final class InstagramHooks {
             app.unregisterActivityLifecycleCallbacks(this);
             try {
                 Settings.init(activity);
+                // Restarted from the splash: it carries on over the first frames, then fades.
+                RestartSplash.continueAfterRestart(activity);
                 if (LiquidGlassNavBarPatch.SETTINGS.isActive()) {
                     LiquidGlassNavBarPatch.installBeforeFirstDraw(activity);
                 }

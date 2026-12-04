@@ -765,7 +765,7 @@ public final class SettingsMenu {
         list.addView(sectionHeader("App"));
         LinearLayout app = cardView();
         app.addView(actionRow(Icons.Glyph.RESTART, GREEN, "Restart Instagram", textPrimary,
-                () -> restartApp(activity)));
+                () -> RestartSplash.restart(activity)));
         if (!patches.isEmpty()) {
             app.addView(dividerView(true));
             app.addView(actionRow(Icons.Glyph.RESET, RED, "Reset all settings", RED, () -> confirm(
@@ -2440,7 +2440,7 @@ public final class SettingsMenu {
             // Answers the tap at once: the button says what's happening before the app closes.
             restart.setText("Restarting");
             restart.setEnabled(false);
-            restart.postDelayed(() -> restartApp(activity), 180);
+            restart.postDelayed(() -> RestartSplash.restart(activity), 120);
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
