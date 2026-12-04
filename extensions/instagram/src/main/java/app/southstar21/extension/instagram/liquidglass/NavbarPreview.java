@@ -652,7 +652,15 @@ final class NavbarPreview extends FrameLayout {
     public boolean dispatchTouchEvent(MotionEvent event) {
         lastUserTouch = System.nanoTime();
         // Like on Instagram: taps go to the tabs, a drag along the bar glides the selection.
-        return router != null ? router.dispatchTouchEvent(event) : super.dispatchTouchEvent(event);
+        boolean handled = router != null ? router.dispatchTouchEvent(event) : super.dispatchTouchEvent(event);
+        // A press on the lens is the lens's until the finger lifts: a page scrolling under it (a
+        // theme's page) would otherwise take the drag as soon as the finger drifts up or down,
+        // and the lens would snap back.
+        if (router != null && event.getActionMasked() == MotionEvent.ACTION_DOWN && controller.lens().claimedDown
+                && getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        return handled;
     }
 
     private boolean themeDark() {
