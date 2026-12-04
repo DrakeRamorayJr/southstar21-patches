@@ -719,8 +719,14 @@ public final class SettingsMenu {
         TextView subtitle = text("southstar21 Patches for Instagram", 15, textSecondary, false);
         subtitle.setTag("bar_anchor");
         subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(dp(4), Math.max(0, dp(10) - Math.round(Logo.PAD_BOTTOM * logoUnit)), dp(4), dp(8));
+        subtitle.setPadding(dp(4), Math.max(0, dp(10) - Math.round(Logo.PAD_BOTTOM * logoUnit)), dp(4), dp(3));
         list.addView(subtitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView madeBy = text("Made with \u2764\uFE0F by southstar21 | "
+                + app.southstar21.extension.instagram.BuildConfig.PATCHES_VERSION, 13, textTertiary, false);
+        madeBy.setGravity(Gravity.CENTER);
+        madeBy.setPadding(dp(4), 0, dp(4), dp(10));
+        list.addView(madeBy, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         int searchable = searchIndex().size();
         if (searchable > 0) {
