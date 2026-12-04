@@ -253,6 +253,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             if (tab != lastTab) {
                 boolean switched = lastTab != null && tab != null;
                 lastTab = tab;
+                // Also on the first page: Instagram can start on the DM inbox.
+                if (instants != null && tab != null) instants.lookSoon();
                 if (switched && !preview) {
                     // A new page is coming in. Give it the frosted header on its first frame
                     // instead of up to a scan interval later (which popped it in and dropped a
