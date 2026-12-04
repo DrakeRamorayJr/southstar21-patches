@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -94,10 +95,15 @@ public final class Pages {
     private final Map<String, Builds.Stage> stills = new HashMap<>();
 
     private View still(String spot, String code, float cornerDp) {
-        String key = spot + "|" + code;
+        return still(spot, code, cornerDp, 360);
+    }
+
+    /** {@code virtualDp}: how wide the stage is laid out before it's scaled to fit. */
+    private View still(String spot, String code, float cornerDp, float virtualDp) {
+        String key = spot + "|" + code + "|" + virtualDp;
         Builds.Stage stage = stills.get(key);
         if (stage == null) {
-            stage = Builds.stage(ui.activity, code, 360, ui.dp(cornerDp), false);
+            stage = Builds.stage(ui.activity, code, virtualDp, ui.dp(cornerDp), false);
             if (stage == null) return null;
             if (stills.size() >= 80) stills.clear();
             stills.put(key, stage);
@@ -109,39 +115,33 @@ public final class Pages {
 
     // region Gallery (board 24)
 
+    /** The gallery's soft grey: fields, cards and buttons on its white page. */
+    private int soft() {
+        return ui.dark ? 0xFF2C2C2E : 0xFFF2F2F6;
+    }
+
     private View gallery() {
         LinearLayout list = host.list();
 
-        // The title, and the ways to the leaderboards and to You.
+        // A greeting, and the way to You.
         LinearLayout head = new LinearLayout(ui.activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(ui.dp(4), 0, 0, ui.dp(10));
-        TextView title = ui.text("Community", 32, ui.text1, true);
-        title.setTag("bar_anchor");
-        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // Share yours, straight from here: your bar or a saved build (signs in first if needed).
-        ImageView shareYours = ui.iconView(Ui.SHARE, Ui.ACCENT, 26);
-        shareYours.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        shareYours.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
-        shareYours.setContentDescription("Share a build");
-        shareYours.setOnClickListener(v -> sheets.pickBuild());
-        head.addView(shareYours);
-        ImageView trophy = ui.iconView(Ui.TROPHY, Ui.ACCENT, 26);
-        trophy.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        LinearLayout.LayoutParams trophyLp = new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38));
-        trophyLp.leftMargin = ui.dp(6);
-        trophy.setLayoutParams(trophyLp);
-        trophy.setContentDescription("Leaderboards");
-        trophy.setOnClickListener(v -> host.push(this::leaders));
-        head.addView(trophy);
+        head.setPadding(ui.dp(4), ui.dp(2), 0, 0);
+        LinearLayout words = new LinearLayout(ui.activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(ui.text("Give your bar", 21, ui.text2, false));
+        TextView today = ui.text("a new look today", 23, ui.text1, true);
+        today.setTag("bar_anchor");
+        words.addView(today);
+        head.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Api.Account me = Api.account();
         View you;
         if (me != null) {
-            you = ui.avatar(me.avatar, 30);
-            ((LinearLayout.LayoutParams) you.getLayoutParams()).leftMargin = ui.dp(10);
+            you = ui.avatar(me.avatar, 42);
         } else {
-            you = ui.iconView(Ui.PERSON, Ui.ACCENT, 30);
-            ((LinearLayout.LayoutParams) you.getLayoutParams()).leftMargin = ui.dp(8);
+            you = ui.iconView(Ui.PERSON, ui.text1, 42);
+            you.setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9));
+            you.setBackground(ui.round(soft(), ui.dp(21)));
         }
         you.setContentDescription("You");
         you.setOnClickListener(v -> {
@@ -151,13 +151,30 @@ public final class Pages {
         head.addView(you);
         list.addView(head);
 
-        list.addView(searchField(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(40)));
+        // Search, and share yours: your bar or a saved build (signs in first if needed).
+        LinearLayout find = new LinearLayout(ui.activity);
+        find.addView(searchField(), new LinearLayout.LayoutParams(0, ui.dp(52), 1f));
+        ImageView share = ui.iconView(Ui.SHARE, ui.text1, 52);
+        share.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(15));
+        GradientDrawable ring = ui.round(Color.TRANSPARENT, ui.dp(16));
+        ring.setStroke(Math.max(1, ui.dp(1.2f)), ui.dark ? 0xFF48484A : 0xFFDCDCE2);
+        share.setBackground(ring);
+        share.setForeground(ui.highlight());
+        share.setClipToOutline(true);
+        share.setContentDescription("Share a build");
+        share.setOnClickListener(v -> sheets.pickBuild());
+        LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(ui.dp(52), ui.dp(52));
+        shareLp.leftMargin = ui.dp(12);
+        find.addView(share, shareLp);
+        list.addView(find, topMargin(20));
 
         LinearLayout body = new LinearLayout(ui.activity);
         body.setOrientation(LinearLayout.VERTICAL);
         list.addView(body);
         fillGallery(body);
-        return host.frame("Patches", "Community", list);
+        View page = host.frame("Patches", "Community", list);
+        page.setBackgroundColor(ui.card);
+        return page;
     }
 
     private View searchField() {
@@ -165,9 +182,14 @@ public final class Pages {
         field.setTextSize(16);
         field.setText(search);
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        field.setCompoundDrawablesRelativeWithIntrinsicBounds(sized(ui.icon(Ui.SEARCH, ui.text2), 18), null, null, null);
-        field.setCompoundDrawablePadding(ui.dp(8));
-        field.setPadding(ui.dp(10), 0, ui.dp(12), 0);
+        field.setCompoundDrawablesRelativeWithIntrinsicBounds(sized(ui.icon(Ui.SEARCH, ui.text2), 20), null, null, null);
+        field.setCompoundDrawablePadding(ui.dp(10));
+        field.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        GradientDrawable idle = ui.round(soft(), ui.dp(16));
+        GradientDrawable focused = ui.round(soft(), ui.dp(16));
+        focused.setStroke(ui.dp(2), Ui.ACCENT);
+        field.setBackground(idle);
+        field.setOnFocusChangeListener((v, has) -> field.setBackground(has ? focused : idle));
         field.setOnEditorActionListener((v, action, event) -> {
             boolean go = action == EditorInfo.IME_ACTION_SEARCH
                     || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER);
@@ -219,15 +241,7 @@ public final class Pages {
     private void fillGallery(LinearLayout body) {
         body.removeAllViews();
         if (!search.isEmpty()) {
-            LinearLayout headRow = new LinearLayout(ui.activity);
-            headRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView h = (TextView) ui.header("Results for “" + search + "”");
-            headRow.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView clear = ui.text("Clear", 15, Ui.ACCENT, true);
-            clear.setPadding(ui.dp(12), ui.dp(24), ui.dp(16), ui.dp(7));
-            clear.setOnClickListener(v -> runSearch(""));
-            headRow.addView(clear);
-            body.addView(headRow);
+            body.addView(section("Results for “" + search + "”", "Clear", () -> runSearch("")));
             if (results == null) {
                 body.addView(ui.loading("Searching"));
             } else if (results.isEmpty()) {
@@ -240,39 +254,63 @@ public final class Pages {
             return;
         }
 
-        // Theme of the Month.
-        LinearLayout featuredBox = new LinearLayout(ui.activity);
-        featuredBox.setOrientation(LinearLayout.VERTICAL);
-        body.addView(featuredBox);
-        if (featuredLoaded) {
-            if (featured != null) featuredBox.addView(featuredCard(featured), topMargin(16));
-        } else {
-            Api.featured((t, error) -> {
-                featuredLoaded = error == null;
-                featured = t;
-                featuredBox.removeAllViews();
-                if (t != null) featuredBox.addView(featuredCard(t), topMargin(16));
-            });
-        }
-
-        // Trending, New, Top.
-        LinearLayout chips = new LinearLayout(ui.activity);
+        // Trending, New, Top, underlined, on a hairline.
+        LinearLayout tabs = new LinearLayout(ui.activity);
+        tabs.setPadding(ui.dp(4), 0, 0, 0);
         for (String name : new String[]{TRENDING, NEW, TOP}) {
-            TextView chip = ui.chip(name, name.equals(tab));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(34));
-            lp.rightMargin = ui.dp(8);
-            chip.setOnClickListener(v -> {
+            boolean chosen = name.equals(tab);
+            TextView label = ui.text(name, 17, chosen ? Ui.ACCENT : ui.text3, chosen);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(12));
+            if (chosen) {
+                android.graphics.drawable.LayerDrawable line = new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{ui.round(Ui.ACCENT, ui.dp(2))});
+                line.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+                line.setLayerHeight(0, ui.dp(3));
+                label.setBackground(line);
+            }
+            label.setContentDescription(name + (chosen ? ", selected" : ""));
+            label.setOnClickListener(v -> {
                 if (name.equals(tab)) return;
                 tab = name;
                 fillGallery(body);
             });
-            chips.addView(chip, lp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = ui.dp(26);
+            tabs.addView(label, lp);
         }
-        body.addView(chips, topMargin(16));
+        body.addView(tabs, topMargin(10));
+        body.addView(ui.hairline(0));
 
+        // Theme of the Month, on Trending.
+        if (TRENDING.equals(tab)) {
+            LinearLayout featuredBox = new LinearLayout(ui.activity);
+            featuredBox.setOrientation(LinearLayout.VERTICAL);
+            body.addView(featuredBox);
+            Api.Callback<Api.Theme> show = (t, error) -> {
+                featuredBox.removeAllViews();
+                if (t == null) return;
+                featuredBox.addView(section("Theme of the month", null, null));
+                featuredBox.addView(featuredCard(t));
+            };
+            if (featuredLoaded) {
+                show.done(featured, null);
+            } else {
+                Api.featured((t, error) -> {
+                    featuredLoaded = error == null;
+                    featured = t;
+                    show.done(t, error);
+                });
+            }
+        }
+
+        body.addView(TRENDING.equals(tab) ? section("Trending this week", "See all", () -> host.push(this::leaders))
+                : NEW.equals(tab) ? section("Just shared", null, null)
+                : section("Most added", "See all", () -> host.push(this::leaders)));
         LinearLayout themes = new LinearLayout(ui.activity);
         themes.setOrientation(LinearLayout.VERTICAL);
-        body.addView(themes, topMargin(12));
+        body.addView(themes);
         List<Api.Theme> loaded = lists.get(tab);
         if (loaded != null) {
             showThemes(themes, tab);
@@ -280,6 +318,22 @@ public final class Pages {
             themes.addView(ui.loading("Loading themes"));
             load(tab, 1, themes);
         }
+    }
+
+    /** A section's title, and a link on the right (See all). */
+    private View section(String title, String action, Runnable onAction) {
+        LinearLayout row = new LinearLayout(ui.activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(ui.dp(4), ui.dp(22), 0, ui.dp(12));
+        row.addView(ui.line(title, 19, ui.text1, true), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (action != null) {
+            TextView link = ui.text(action, 15, Ui.ACCENT, true);
+            link.setPadding(ui.dp(12), ui.dp(4), ui.dp(4), ui.dp(4));
+            link.setOnClickListener(v -> onAction.run());
+            row.addView(link);
+        }
+        return row;
     }
 
     private void load(String which, int page, LinearLayout themes) {
@@ -325,7 +379,7 @@ public final class Pages {
         List<Api.Theme> items = lists.get(which);
         if (items == null) return;
         if (items.isEmpty()) {
-            themes.addView(ui.problem("No themes here yet. Share yours with the share button up top.", null));
+            themes.addView(ui.problem("No themes here yet. Share yours with the share button next to search.", null));
             return;
         }
         themes.addView(grid(items, "tile"));
@@ -343,25 +397,15 @@ public final class Pages {
 
     private View featuredCard(Api.Theme t) {
         LinearLayout card = ui.card();
-        FrameLayout top = new FrameLayout(ui.activity);
-        View stage = still("featured", t.code, 0);
-        if (stage != null) top.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        TextView label = ui.text("THEME OF THE MONTH", 11, Color.WHITE, true);
-        label.setLetterSpacing(0.03f);
-        label.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
-        label.setBackground(ui.round(Ui.PURPLE, ui.dp(8)));
-        // Top right: the stage's header has its picture and lines on the left.
-        FrameLayout.LayoutParams labelLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        labelLp.setMargins(0, ui.dp(10), ui.dp(12), 0);
-        top.addView(label, labelLp);
-        card.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(150)));
+        card.setBackground(ui.round(soft(), ui.dp(22)));
+        FrameLayout top = picture(still("featured", t.code, 0), 360, 0);
+        top.addView(addButton(t), corner(Gravity.TOP | Gravity.END));
+        card.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(180)));
 
         LinearLayout row = new LinearLayout(ui.activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-        row.addView(ui.avatar(t.avatar, 36));
+        row.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12));
+        row.addView(ui.avatar(t.avatar, 38));
         LinearLayout labels = new LinearLayout(ui.activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(ui.dp(10), 0, ui.dp(8), 0);
@@ -370,8 +414,9 @@ public final class Pages {
         row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView tryIt = ui.button("Try", Ui.PRIMARY, () -> tryTheme(t));
         tryIt.setTextSize(15);
-        row.addView(tryIt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(36)));
+        row.addView(tryIt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(38)));
         card.addView(row);
+        card.setForeground(ui.highlight());
         card.setOnClickListener(v -> openTheme(t));
         return card;
     }
@@ -383,59 +428,128 @@ public final class Pages {
         return s.toString();
     }
 
-    /** Themes two by two. */
-    private View grid(List<Api.Theme> items, String spot) {
-        LinearLayout rows = new LinearLayout(ui.activity);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < items.size(); i += 2) {
-            LinearLayout row = new LinearLayout(ui.activity);
-            row.setBaselineAligned(false);
-            for (int k = 0; k < 2; k++) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (k == 0) lp.rightMargin = ui.dp(5);
-                else lp.leftMargin = ui.dp(5);
-                if (i + k < items.size()) row.addView(tile(items.get(i + k), spot), lp);
-                else row.addView(new View(ui.activity), lp);
+    /**
+     * A stage as a picture: its feed and bar, without the post's header at the top (58dp of a
+     * stage laid out {@code virtualDp} wide), {@code ratio} times as tall as wide, or as tall as
+     * it's given if 0.
+     */
+    private FrameLayout picture(View stage, float virtualDp, float ratio) {
+        FrameLayout box = new FrameLayout(ui.activity) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int w = MeasureSpec.getSize(widthSpec);
+                int h = ratio > 0 ? Math.round(w * ratio) : MeasureSpec.getSize(heightSpec);
+                if (stage != null && stage.getParent() == this) {
+                    int cut = Math.round(w * 58f / virtualDp);
+                    LayoutParams lp = (LayoutParams) stage.getLayoutParams();
+                    lp.topMargin = -cut;
+                    lp.height = h + cut;
+                }
+                super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
             }
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rowLp.topMargin = ui.dp(10);
-            rows.addView(row, rowLp);
-        }
-        return rows;
+        };
+        if (stage != null) box.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return box;
     }
 
-    private View tile(Api.Theme t, String spot) {
-        LinearLayout card = ui.card();
-        card.setBackground(ui.round(ui.card, ui.dp(16)));
-        View stage = still(spot, t.code, 0);
-        if (stage != null) card.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ui.dp(104)));
-        LinearLayout text = new LinearLayout(ui.activity);
-        text.setOrientation(LinearLayout.VERTICAL);
-        text.setPadding(ui.dp(10), ui.dp(9), ui.dp(10), ui.dp(11));
-        text.addView(ui.line(t.name, 15, ui.text1, true));
+    private FrameLayout.LayoutParams corner(int gravity) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), gravity);
+        lp.setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+        return lp;
+    }
+
+    /** A round button over a theme's picture: adds it to your builds, a tick once it's there. */
+    private View addButton(Api.Theme t) {
+        ImageView b = new ImageView(ui.activity);
+        boolean saved = Builds.isSaved(t.code);
+        b.setImageDrawable(ui.icon(saved ? Ui.CHECK : Ui.PLUS, Color.WHITE));
+        b.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+        b.setBackground(ui.round(0x59000000, ui.dp(17)));
+        b.setForeground(ui.highlight());
+        b.setClipToOutline(true);
+        b.setContentDescription(saved ? "In your builds" : "Add to your builds");
+        b.setOnClickListener(v -> {
+            if (Builds.isSaved(t.code)) {
+                sheets.toast("It's in your builds in the Glass garage.");
+                return;
+            }
+            Builds.save(t.name, t.code);
+            b.setImageDrawable(ui.icon(Ui.CHECK, Color.WHITE));
+            b.setContentDescription("In your builds");
+            sheets.toast("Added to your builds in the garage");
+            if (!Api.added(t.id)) {
+                Api.add(t.id, (adds, error) -> {
+                    if (adds != null && adds > 0) t.adds = adds;
+                });
+            }
+        });
+        return b;
+    }
+
+    /** Themes in two columns, tall and less tall in turn so the columns stagger. */
+    private View grid(List<Api.Theme> items, String spot) {
+        LinearLayout columns = new LinearLayout(ui.activity);
+        columns.setBaselineAligned(false);
+        LinearLayout[] col = new LinearLayout[2];
+        for (int k = 0; k < 2; k++) {
+            col[k] = new LinearLayout(ui.activity);
+            col[k].setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (k == 0) lp.rightMargin = ui.dp(6);
+            else lp.leftMargin = ui.dp(6);
+            columns.addView(col[k], lp);
+        }
+        for (int i = 0; i < items.size(); i++) {
+            int k = i % 2, j = i / 2;
+            boolean tall = (j % 2 == 1) == (k == 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (j > 0) lp.topMargin = ui.dp(16);
+            col[k].addView(tile(items.get(i), spot, tall ? 1.48f : 1.2f), lp);
+        }
+        return columns;
+    }
+
+    private View tile(Api.Theme t, String spot, float ratio) {
+        LinearLayout tile = new LinearLayout(ui.activity);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout picture = picture(still(spot, t.code, 0, 260), 260, ratio);
+        picture.setBackground(ui.round(soft(), ui.dp(20)));
+        picture.setClipToOutline(true);
+        // Who made it, at the top, darkened for the words.
+        View shade = new View(ui.activity);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x8C000000, 0x00000000}));
+        picture.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(64),
+                Gravity.TOP));
         LinearLayout by = new LinearLayout(ui.activity);
         by.setGravity(Gravity.CENTER_VERTICAL);
-        by.setPadding(0, ui.dp(4), 0, 0);
-        by.addView(ui.avatar(t.avatar, 16));
-        TextView handle = ui.line(t.handle, 12, ui.text2, false);
+        by.addView(ui.avatar(t.avatar, 24));
+        TextView handle = ui.line(t.handle, 12, Color.WHITE, true);
         handle.setPadding(ui.dp(6), 0, 0, 0);
+        handle.setShadowLayer(ui.dp(3), 0, 0, 0x66000000);
         by.addView(handle);
-        text.addView(by);
+        FrameLayout.LayoutParams byLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        byLp.setMargins(ui.dp(10), ui.dp(13), ui.dp(48), 0);
+        picture.addView(by, byLp);
+        picture.addView(addButton(t), corner(Gravity.TOP | Gravity.END));
+        picture.setForeground(ui.highlight());
+        picture.setOnClickListener(v -> openTheme(t));
+        tile.addView(picture);
+
+        TextView name = ui.line(t.name, 15, ui.text1, true);
+        name.setPadding(ui.dp(4), ui.dp(9), ui.dp(4), 0);
+        tile.addView(name);
         TextView numbers = ui.line((t.ratingCount > 0 ? "★ " + Ui.rating(t.rating()) + "   " : "")
-                + "+ " + Ui.count(t.adds), 12, ui.text2, false);
-        numbers.setPadding(0, ui.dp(5), 0, 0);
-        text.addView(numbers);
-        card.addView(text);
-        card.setForeground(ui.highlight());
-        card.setOnClickListener(v -> openTheme(t));
-        return card;
+                + "+ " + Ui.count(t.adds) + (t.adds == 1 ? " add" : " adds"), 13, ui.text2, false);
+        numbers.setPadding(ui.dp(4), ui.dp(2), ui.dp(4), 0);
+        tile.addView(numbers);
+        tile.setOnClickListener(v -> openTheme(t));
+        return tile;
     }
-
-    // endregion
-
-    // region A theme (board 25)
 
     private void openTheme(Api.Theme t) {
         host.push(() -> themePage(t));

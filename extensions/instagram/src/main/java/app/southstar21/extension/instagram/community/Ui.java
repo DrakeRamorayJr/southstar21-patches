@@ -297,7 +297,7 @@ final class Ui {
 
     static final String TROPHY = "trophy", PERSON = "person", SHARE = "share", STAR = "star", STAR_OUTLINE = "star_o",
             SEARCH = "search", COPY = "copy", FLAG = "flag", PLUS = "plus", GOOGLE = "google", GITHUB = "github",
-            LINK = "link", SEND = "send", CHEVRON = "chevron";
+            LINK = "link", SEND = "send", CHEVRON = "chevron", CHECK = "check";
 
     Drawable icon(String kind, int color) {
         return new IconDrawable(kind, color);
@@ -430,6 +430,11 @@ final class Ui {
                     p.lineTo(14, 21);
                     p.lineTo(11, 15);
                     p.close();
+                    break;
+                case CHECK:
+                    p.moveTo(5, 12.5f);
+                    p.lineTo(10, 17.5f);
+                    p.lineTo(19, 7);
                     break;
                 case CHEVRON:
                     p.moveTo(9, 5);
