@@ -1,12 +1,16 @@
 package app.southstar21.extension.instagram.liquidglass;
 
 import android.app.Activity;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,24 +50,51 @@ public final class Builds {
     /** The real stage, as the garage shows it, with a build on it. */
     public static final class Stage {
         public final View view;
-        private final NavbarPreview preview;
+        private NavbarPreview preview;
+        private int kind;
+        private boolean dark = true;
 
-        Stage(View view, NavbarPreview preview) {
+        Stage(View view) {
             this.view = view;
-            this.preview = preview;
         }
 
         /** What the bar sits over: 0 photos, 1 text, 2 colors; in dark or light mode. */
         public void backdrop(int kind, boolean dark) {
+            this.kind = kind;
+            this.dark = dark;
+            if (preview == null) return;
             preview.garageTheme(dark);
             preview.garageBackdrop(kind);
         }
     }
 
+    /** Stills waiting to be built, one a frame so a page of them doesn't stall. */
+    private static final ArrayDeque<Runnable> queue = new ArrayDeque<>();
+    private static boolean draining;
+
+    private static void enqueue(Runnable build) {
+        queue.add(build);
+        if (draining) return;
+        draining = true;
+        Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+            @Override
+            public void doFrame(long frameTimeNanos) {
+                Runnable next = queue.poll();
+                if (next != null) next.run();
+                if (queue.isEmpty()) {
+                    draining = false;
+                } else {
+                    Choreographer.getInstance().postFrameCallback(this);
+                }
+            }
+        });
+    }
+
     /**
      * The real stage with {@code code} on it, laid out {@code virtualDp} wide and scaled to fit
-     * whatever size it's given. A still draws until the glass settles and stops, so a list can
-     * show many; a live one keeps the feed moving. Null if the code doesn't read.
+     * whatever size it's given. A live one keeps the feed moving. A still (for lists) is built
+     * once it scrolls into view, draws until its glass settles, then is kept as a picture, so a
+     * page can hold many. Null if the code doesn't read.
      */
     public static Stage stage(Activity activity, String code, float virtualDp, float cornerPx, boolean live) {
         Map<String, Integer> values;
@@ -73,14 +104,8 @@ public final class Builds {
             return null;
         }
         float density = activity.getResources().getDisplayMetrics().density;
-        NavbarStyle style = NavbarStyle.withOverrides(values);
-        NavbarPreview preview = NavbarPreview.garage(activity, () -> style);
-        preview.garageTheme(true);
-        preview.garageBackdrop(0);
-        if (!live) preview.still();
-        preview.setPivotX(0);
-        preview.setPivotY(0);
         int virtualW = Math.round(virtualDp * density);
+        NavbarPreview[] made = new NavbarPreview[1];
         FrameLayout box = new FrameLayout(activity) {
             @Override
             public boolean onInterceptTouchEvent(MotionEvent e) {
@@ -96,29 +121,82 @@ public final class Builds {
             @Override
             protected void onSizeChanged(int w, int h, int oldW, int oldH) {
                 super.onSizeChanged(w, h, oldW, oldH);
-                if (w == 0) return;
-                float s = w / (float) virtualW;
-                preview.setScaleX(s);
-                preview.setScaleY(s);
-                int virtualH = (int) Math.ceil(h / s);
-                ViewGroup.LayoutParams lp = preview.getLayoutParams();
-                if (lp.height != virtualH) {
-                    lp.height = virtualH;
-                    post(() -> preview.setLayoutParams(lp));
-                }
+                fit(this, made[0], virtualW);
             }
         };
-        if (cornerPx > 0) {
-            GradientDrawable round = new GradientDrawable();
-            round.setColor(0xFF000000);
-            round.setCornerRadius(cornerPx);
-            box.setBackground(round);
-            box.setClipToOutline(true);
-        }
+        // Until its stage is built: the stage's own dark backdrop.
+        GradientDrawable round = new GradientDrawable();
+        round.setColor(0xFF0B0F14);
+        round.setCornerRadius(cornerPx);
+        box.setBackground(round);
+        box.setClipToOutline(true);
         box.setClipChildren(true);
         box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        box.addView(preview, new FrameLayout.LayoutParams(virtualW, Math.round(virtualW * 0.55f)));
-        return new Stage(box, preview);
+        Stage stage = new Stage(box);
+
+        Runnable build = () -> {
+            if (made[0] != null) return;
+            NavbarStyle style = NavbarStyle.withOverrides(values);
+            NavbarPreview preview = NavbarPreview.standalone(activity, () -> style);
+            preview.garageTheme(stage.dark);
+            preview.garageBackdrop(stage.kind);
+            preview.setPivotX(0);
+            preview.setPivotY(0);
+            made[0] = preview;
+            stage.preview = preview;
+            if (!live) {
+                preview.still();
+                preview.setAlpha(0f);
+                preview.animate().alpha(1f).setDuration(180).start();
+            }
+            box.addView(preview, new FrameLayout.LayoutParams(virtualW, Math.round(virtualW * 0.55f)));
+            fit(box, preview, virtualW);
+        };
+        if (live) {
+            build.run();
+            return stage;
+        }
+        // Kept as a picture: scrolling the page moves it without drawing the glass again.
+        box.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        ViewTreeObserver.OnPreDrawListener[] watch = new ViewTreeObserver.OnPreDrawListener[1];
+        Rect seen = new Rect();
+        watch[0] = () -> {
+            if (made[0] == null && box.isAttachedToWindow() && box.getWidth() > 0 && box.getGlobalVisibleRect(seen)) {
+                box.getViewTreeObserver().removeOnPreDrawListener(watch[0]);
+                enqueue(() -> {
+                    if (box.isAttachedToWindow()) build.run();
+                    else box.getViewTreeObserver().addOnPreDrawListener(watch[0]);
+                });
+            }
+            return true;
+        };
+        box.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (made[0] == null) v.getViewTreeObserver().addOnPreDrawListener(watch[0]);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                v.getViewTreeObserver().removeOnPreDrawListener(watch[0]);
+            }
+        });
+        return stage;
+    }
+
+    /** Scales the stage to the box's width, and makes it as tall as the box at that scale. */
+    private static void fit(FrameLayout box, NavbarPreview preview, int virtualW) {
+        int w = box.getWidth(), h = box.getHeight();
+        if (preview == null || w == 0) return;
+        float s = w / (float) virtualW;
+        preview.setScaleX(s);
+        preview.setScaleY(s);
+        int virtualH = (int) Math.ceil(h / s);
+        ViewGroup.LayoutParams lp = preview.getLayoutParams();
+        if (lp != null && lp.height != virtualH) {
+            lp.height = virtualH;
+            box.post(() -> preview.setLayoutParams(lp));
+        }
     }
 
     /** Whether a build with this code is among the saved ones. */

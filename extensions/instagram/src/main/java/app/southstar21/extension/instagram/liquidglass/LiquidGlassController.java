@@ -206,8 +206,19 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         return new ViewGroup.LayoutParams(barLp.width, height);
     }
 
+    /** A still preview that has settled: nothing it shows changes, so its frames are skipped. */
+    private boolean frozen;
+
+    void freeze(boolean frozen) {
+        if (this.frozen == frozen) return;
+        this.frozen = frozen;
+        if (!frozen) glass.invalidateSelf();
+    }
+
     @Override
     public boolean onPreDraw() {
+        // Every preview on a page hears every frame the page draws; a settled still sits them out.
+        if (frozen) return true;
         relaidOut = false;
         try {
             enforce();

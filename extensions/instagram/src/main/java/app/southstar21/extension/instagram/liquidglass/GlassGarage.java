@@ -1910,6 +1910,8 @@ final class GlassGarage {
         box.setClipChildren(true);
         box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         box.addView(preview, new FrameLayout.LayoutParams(virtualW, Math.round(virtualW * 0.55f)));
+        // A still is kept as a picture once settled: scrolling moves it without drawing the glass.
+        if (!live) box.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         return box;
     }
 

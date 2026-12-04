@@ -363,6 +363,11 @@ final class NavbarPreview extends FrameLayout {
         return preview;
     }
 
+    /** A stage on its own, e.g. a build in a list: like the garage's, without its handed-over tab. */
+    static NavbarPreview standalone(Activity activity, NavbarStyle.Source source) {
+        return new NavbarPreview(activity, null, source);
+    }
+
     /**
      * The tab and the feed's place handed from one stage to the next: from the garage card to
      * the garage as it opens, and back to the card as it closes, so the one growing out of or
@@ -393,6 +398,7 @@ final class NavbarPreview extends FrameLayout {
     void garageTheme(boolean dark) {
         garageTheme = dark;
         applyTheme();
+        restill();
     }
 
     boolean isDark() {
@@ -408,6 +414,7 @@ final class NavbarPreview extends FrameLayout {
             fadeStart = System.nanoTime();
         }
         garageBackdrop = kind;
+        restill();
         feed.invalidate();
     }
 
@@ -433,12 +440,19 @@ final class NavbarPreview extends FrameLayout {
         stillFrames = STILL_FRAMES;
     }
 
+    /** A still with something new to show draws again until it has settled. */
+    private void restill() {
+        if (stillFrames < 0) return;
+        stillFrames = STILL_FRAMES;
+        controller.freeze(false);
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH);
         // Resized: a still draws again until the glass has settled at the new size.
         if (stillFrames >= 0) {
-            stillFrames = STILL_FRAMES;
+            restill();
             feed.invalidate();
         }
     }
@@ -575,7 +589,7 @@ final class NavbarPreview extends FrameLayout {
             applyTheme();
         }
         if (demo != null || garageGlide) postTicker();
-        if (stillFrames >= 0) stillFrames = STILL_FRAMES;
+        restill();
     }
 
     private boolean tickerPosted;
@@ -1360,7 +1374,15 @@ final class NavbarPreview extends FrameLayout {
             }
             // Keeps the frames coming, which also keeps the glass and the demo running; a still
             // stops once settled.
-            if (stillFrames < 0 || stillFrames-- > 0) postInvalidateOnAnimation();
+            if (stillFrames < 0) {
+                postInvalidateOnAnimation();
+            } else if (stillFrames > 0) {
+                stillFrames--;
+                postInvalidateOnAnimation();
+            } else {
+                // Settled: the glass stops following the page's frames too.
+                controller.freeze(true);
+            }
         }
 
         /** Photos (0), text (1), colors (2) or the grid (4), scrolled to where the feed is. */
