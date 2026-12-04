@@ -1,3 +1,28 @@
+## [1.7.0-dev.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.2...v1.7.0-dev.3) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* Blur behind the Instagram welcome on phones without window blur ([38a84e4](https://github.com/southstar21dev/southstar21-patches/commit/38a84e409cfef9e2dcfade69db8e9889fde56d3b))
+* Keep bottom sheets from moving twice when the keyboard opens ([21b3b70](https://github.com/southstar21dev/southstar21-patches/commit/21b3b700b8b36af24a303ed609fb703579203450))
+* Let the lens be dragged on a theme's page ([91de10c](https://github.com/southstar21dev/southstar21-patches/commit/91de10ce54399369145c6796c3e171706c324447))
+* Shorten the Community themes patch description ([1f4c0c2](https://github.com/southstar21dev/southstar21-patches/commit/1f4c0c2ec68edace1d2bc5fa8a5aa269a0cd8afb))
+* Tidy up the Community pages and sheets ([a6591df](https://github.com/southstar21dev/southstar21-patches/commit/a6591df59007acfb49b3b99ddf08904e37561519))
+
+### ✨ New Features
+
+* Add the Community themes patch ([cdc5b17](https://github.com/southstar21dev/southstar21-patches/commit/cdc5b1723c42268be3546fc45fba780c20f1c881))
+* Make sharing a build quicker ([c1585ce](https://github.com/southstar21dev/southstar21-patches/commit/c1585ce825381692777cfdcd32a6bff6bf8e20f5))
+* Mark Community as a beta and link its privacy policy ([2d40508](https://github.com/southstar21dev/southstar21-patches/commit/2d4050869003f65f5c5649d858748043f9f2b806))
+* Put my builds next to the starter builds in the garage ([ee46fc3](https://github.com/southstar21dev/southstar21-patches/commit/ee46fc3cac0ea355cd7f57ec36a5dad2f6db1943))
+* Redesign the Community gallery ([62ebc14](https://github.com/southstar21dev/southstar21-patches/commit/62ebc142c920a9317205c5f2cc51e5059cdd093c))
+* Save, share and load glass builds in the garage ([2174af6](https://github.com/southstar21dev/southstar21-patches/commit/2174af6faafe6531c6c743da21e209dd0231ba27))
+* Show Community themes on posters and match the other pages ([7a4e1ce](https://github.com/southstar21dev/southstar21-patches/commit/7a4e1ce17df92e3189fa5bc57aa1637e5e7bec2d))
+
+### 🔧 Improvements
+
+* Smooth out going back to Community pages ([fc78163](https://github.com/southstar21dev/southstar21-patches/commit/fc7816311b22de6c28443ee59fb661899e918869))
+* Stop still bar previews from redrawing while a page scrolls ([4b87195](https://github.com/southstar21dev/southstar21-patches/commit/4b87195a0b6c6220d07d010fa15dc4c8727bba10))
+
 ## [1.7.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.1...v1.7.0-dev.2) (2026-12-04)
 
 ### ✨ New Features
