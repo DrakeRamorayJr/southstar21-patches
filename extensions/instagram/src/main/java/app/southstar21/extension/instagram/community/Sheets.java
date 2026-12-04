@@ -246,6 +246,11 @@ final class Sheets {
 
     /** Board 29: sign in to rate and share. {@code then} runs once signed in. */
     void signIn(String why, Runnable then) {
+        signIn(why, then, null);
+    }
+
+    /** Like {@link #signIn(String, Runnable)}, going straight to {@code start}'s sign-in if given. */
+    private void signIn(String why, Runnable then, String start) {
         LinearLayout card = sheetCard(null);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         ImageView heart = ui.avatar(4, 64);
@@ -278,11 +283,11 @@ final class Sheets {
             buttons.setVisibility(View.VISIBLE);
         };
         String[] providers = {"google", "github"};
-        for (String provider : providers) {
+        Runnable[] starts = new Runnable[providers.length];
+        for (int i = 0; i < providers.length; i++) {
+            String provider = providers[i];
             boolean google = "google".equals(provider);
-            View b = ui.iconButton(google ? "Continue with Google" : "Continue with GitHub",
-                    google ? ui.icon(Ui.GOOGLE, 0) : ui.icon(Ui.GITHUB, ui.dark ? Color.BLACK : Color.WHITE),
-                    google ? Ui.OUTLINE : Ui.BLACK, () -> {
+            starts[i] = () -> {
                         buttons.setVisibility(View.GONE);
                         waiting.setText("Finish signing in with " + (google ? "Google" : "GitHub")
                                 + " in your browser, then come back to Instagram.");
@@ -306,19 +311,25 @@ final class Sheets {
                                 after.run();
                             }
                         });
-                    });
-            buttons.addView(b, buttonBelow(providers[0].equals(provider) ? 0 : 10));
+                    };
+            View b = ui.iconButton(google ? "Continue with Google" : "Continue with GitHub",
+                    google ? ui.icon(Ui.GOOGLE, 0) : ui.icon(Ui.GITHUB, ui.dark ? Color.BLACK : Color.WHITE),
+                    google ? Ui.OUTLINE : Ui.BLACK, starts[i]);
+            buttons.addView(b, buttonBelow(i == 0 ? 0 : 10));
         }
         cancel.setOnClickListener(v -> stopWaiting.run());
         close[0] = present(card, false, () -> {
             if (signing != null) signing.cancel();
             signing = null;
         });
+        for (int i = 0; i < providers.length; i++) {
+            if (providers[i].equals(start)) starts[i].run();
+        }
     }
 
     /** Straight to a provider's sign-in (from board 23), with board 29's sheet showing the wait. */
     private void signInWith(String provider, Runnable then) {
-        signIn(null, then);
+        signIn(null, then, provider);
     }
 
     private static String handleOf(Api.Account a) {
@@ -334,8 +345,9 @@ final class Sheets {
         Api.Account me = Api.account();
         if (me == null) return;
         LinearLayout card = sheetCard(first ? "Your name and picture" : "Edit profile");
-        card.addView(centeredNote(first ? "Shown on the themes you share. You can change them any time."
-                : "Shown on the themes you share.", 14, 6));
+        TextView about = centeredNote(first ? "Shown on the themes you share. You can change them any time."
+                : "Shown on the themes you share.", 14, 6);
+        card.addView(about);
         int[] chosen = {me.avatar};
         ImageView big = ui.avatar(me.avatar, 72);
         LinearLayout.LayoutParams bigLp = new LinearLayout.LayoutParams(ui.dp(72), ui.dp(72));
@@ -348,17 +360,20 @@ final class Sheets {
         View[] cells = new View[Avatars.COUNT];
         for (int i = 0; i < Avatars.COUNT; i++) {
             FrameLayout cell = new FrameLayout(ui.activity);
+            // The ring goes on a square around the picture: the cell is as wide as its column.
+            FrameLayout square = new FrameLayout(ui.activity);
             ImageView a = new ImageView(ui.activity);
             a.setImageDrawable(Avatars.drawable(i));
-            cell.addView(a, new FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.CENTER));
+            square.addView(a, new FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.CENTER));
+            cell.addView(square, new FrameLayout.LayoutParams(ui.dp(46), ui.dp(46), Gravity.CENTER));
             int index = i;
             cell.setOnClickListener(v -> {
                 chosen[0] = index;
                 big.setImageDrawable(Avatars.drawable(index));
                 for (int k = 0; k < cells.length; k++) cells[k].setBackground(k == index ? ring() : null);
             });
-            cell.setBackground(i == me.avatar ? ring() : null);
-            cells[i] = cell;
+            square.setBackground(i == me.avatar ? ring() : null);
+            cells[i] = square;
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(i / 6, 1f), GridLayout.spec(i % 6, 1f));
             lp.width = 0;
             lp.height = ui.dp(46);
@@ -367,6 +382,23 @@ final class Sheets {
         card.addView(grid, below(12));
 
         EditText name = ui.field("Your name");
+        // With the keyboard up the sheet is too tall for the screen: the big picture and the note
+        // step aside while you type, the grid still shows which picture is picked.
+        boolean[] typingName = {false};
+        card.getViewTreeObserver().addOnPreDrawListener(() -> {
+            boolean now;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsets insets = card.getRootWindowInsets();
+                now = insets != null && insets.isVisible(android.view.WindowInsets.Type.ime());
+            } else {
+                now = name.hasFocus();
+            }
+            if (now == typingName[0]) return true;
+            typingName[0] = now;
+            big.setVisibility(now ? View.GONE : View.VISIBLE);
+            about.setVisibility(now ? View.GONE : View.VISIBLE);
+            return false;
+        });
         name.setText(me.handle);
         name.setSelection(name.getText().length());
         name.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);

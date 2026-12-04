@@ -62,6 +62,7 @@ public final class Pages {
         this.host = host;
         this.sheets = new Sheets(ui, () -> {
             mine = null;
+            host.refresh();
         });
     }
 
@@ -84,6 +85,26 @@ public final class Pages {
         if (!Api.askedAboutAccount() && Api.account() == null) {
             ui.activity.getWindow().getDecorView().postDelayed(sheets::accountQuestion, 450);
         }
+    }
+
+    /**
+     * The still stages shown in lists, kept across rebuilds: the menu builds a page again when
+     * you come back to it, and a new stage would blank and fade in again.
+     */
+    private final Map<String, Builds.Stage> stills = new HashMap<>();
+
+    private View still(String spot, String code, float cornerDp) {
+        String key = spot + "|" + code;
+        Builds.Stage stage = stills.get(key);
+        if (stage == null) {
+            stage = Builds.stage(ui.activity, code, 360, ui.dp(cornerDp), false);
+            if (stage == null) return null;
+            if (stills.size() >= 80) stills.clear();
+            stills.put(key, stage);
+        }
+        View view = stage.view;
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        return view;
     }
 
     // region Gallery (board 24)
@@ -114,7 +135,10 @@ public final class Pages {
             ((LinearLayout.LayoutParams) you.getLayoutParams()).leftMargin = ui.dp(8);
         }
         you.setContentDescription("You");
-        you.setOnClickListener(v -> host.push(this::you));
+        you.setOnClickListener(v -> {
+            mine = null; // Fresh each visit: a theme may have gone live or been declined since.
+            host.push(this::you);
+        });
         head.addView(you);
         list.addView(head);
 
@@ -202,7 +226,7 @@ public final class Pages {
                         ? Builds.problem(search) : "No themes found. Try another name, or paste a whole code.";
                 body.addView(ui.problem(why, null));
             } else {
-                body.addView(grid(results));
+                body.addView(grid(results, "search"));
             }
             return;
         }
@@ -295,7 +319,7 @@ public final class Pages {
             themes.addView(ui.problem("No themes here yet. Share one of your builds from You.", null));
             return;
         }
-        themes.addView(grid(items));
+        themes.addView(grid(items, "tile"));
         if (Boolean.TRUE.equals(listMore.get(which))) {
             TextView more = ui.button("Show more", Ui.SECONDARY, null);
             more.setOnClickListener(v -> {
@@ -311,16 +335,17 @@ public final class Pages {
     private View featuredCard(Api.Theme t) {
         LinearLayout card = ui.card();
         FrameLayout top = new FrameLayout(ui.activity);
-        Builds.Stage stage = Builds.stage(ui.activity, t.code, 360, 0, false);
-        if (stage != null) top.addView(stage.view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        View stage = still("featured", t.code, 0);
+        if (stage != null) top.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         TextView label = ui.text("THEME OF THE MONTH", 11, Color.WHITE, true);
         label.setLetterSpacing(0.03f);
         label.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
-        label.setBackground(ui.round(0x66000000, ui.dp(8)));
+        label.setBackground(ui.round(Ui.PURPLE, ui.dp(8)));
+        // Top right: the stage's header has its picture and lines on the left.
         FrameLayout.LayoutParams labelLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        labelLp.setMargins(ui.dp(12), ui.dp(12), 0, 0);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        labelLp.setMargins(0, ui.dp(10), ui.dp(12), 0);
         top.addView(label, labelLp);
         card.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(150)));
 
@@ -350,7 +375,7 @@ public final class Pages {
     }
 
     /** Themes two by two. */
-    private View grid(List<Api.Theme> items) {
+    private View grid(List<Api.Theme> items, String spot) {
         LinearLayout rows = new LinearLayout(ui.activity);
         rows.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < items.size(); i += 2) {
@@ -360,7 +385,7 @@ public final class Pages {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 if (k == 0) lp.rightMargin = ui.dp(5);
                 else lp.leftMargin = ui.dp(5);
-                if (i + k < items.size()) row.addView(tile(items.get(i + k)), lp);
+                if (i + k < items.size()) row.addView(tile(items.get(i + k), spot), lp);
                 else row.addView(new View(ui.activity), lp);
             }
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -371,11 +396,11 @@ public final class Pages {
         return rows;
     }
 
-    private View tile(Api.Theme t) {
+    private View tile(Api.Theme t, String spot) {
         LinearLayout card = ui.card();
         card.setBackground(ui.round(ui.card, ui.dp(16)));
-        Builds.Stage stage = Builds.stage(ui.activity, t.code, 360, 0, false);
-        if (stage != null) card.addView(stage.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        View stage = still(spot, t.code, 0);
+        if (stage != null) card.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ui.dp(104)));
         LinearLayout text = new LinearLayout(ui.activity);
         text.setOrientation(LinearLayout.VERTICAL);
@@ -462,7 +487,8 @@ public final class Pages {
 
         // Adds, rating, place this month.
         LinearLayout numbers = new LinearLayout(ui.activity);
-        numbers.addView(stat(Ui.count(t.adds), t.adds == 1 ? "ADD" : "ADDS"), statLp(0));
+        LinearLayout addsBox = stat(Ui.count(t.adds), t.adds == 1 ? "ADD" : "ADDS");
+        numbers.addView(addsBox, statLp(0));
         numbers.addView(stat(t.ratingCount > 0 ? Ui.rating(t.rating()) : "–",
                 t.ratingCount == 1 ? "1 RATING" : t.ratingCount + " RATINGS"), statLp(8));
         LinearLayout rankBox = stat("–", "THIS MONTH");
@@ -487,7 +513,10 @@ public final class Pages {
             sheets.toast("Added to your builds in the garage");
             if (!Api.added(t.id)) {
                 Api.add(t.id, (adds, error) -> {
-                    if (adds != null && adds > 0) t.adds = adds;
+                    if (adds == null || adds <= 0) return;
+                    t.adds = adds;
+                    ((TextView) addsBox.getChildAt(0)).setText(Ui.count(adds));
+                    ((TextView) addsBox.getChildAt(1)).setText(adds == 1 ? "ADD" : "ADDS");
                 });
             }
         });
@@ -517,11 +546,14 @@ public final class Pages {
         }
         card.addView(ui.hairline(16));
         LinearLayout codeRow = ui.row(52);
-        codeRow.addView(ui.text("Code", 16, ui.text1, false), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        codeRow.addView(ui.text("Code", 16, ui.text1, false));
+        // As long as fits after the label, shortened in the middle so both ends show.
         TextView code = ui.line(t.code, 13, ui.text2, false);
         code.setTypeface(Typeface.MONOSPACE);
-        codeRow.addView(code);
+        code.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        code.setGravity(Gravity.END);
+        code.setPadding(ui.dp(16), 0, 0, 0);
+        codeRow.addView(code, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         codeRow.setOnClickListener(v -> {
             copy(t.code);
             sheets.toast("Code copied");
@@ -606,8 +638,11 @@ public final class Pages {
         box.setGravity(Gravity.CENTER);
         box.setPadding(0, ui.dp(10), 0, ui.dp(10));
         box.setBackground(ui.round(ui.card, ui.dp(12)));
-        box.addView(ui.text(value, 19, ui.text1, true));
+        TextView v = ui.text(value, 19, ui.text1, true);
+        v.setGravity(Gravity.CENTER);
+        box.addView(v);
         TextView l = ui.text(label, 11, ui.text2, false);
+        l.setGravity(Gravity.CENTER);
         l.setPadding(0, ui.dp(2), 0, 0);
         box.addView(l);
         return box;
@@ -756,8 +791,8 @@ public final class Pages {
             if (i > 0) card.addView(ui.hairline(16 + 28 + 84));
             LinearLayout row = ui.row(64);
             row.addView(rankNumber(t.rank));
-            Builds.Stage stage = Builds.stage(ui.activity, t.code, 360, ui.dp(9), false);
-            if (stage != null) row.addView(stage.view, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(42)));
+            View stage = still("row", t.code, 9);
+            if (stage != null) row.addView(stage, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(42)));
             LinearLayout labels = new LinearLayout(ui.activity);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(ui.dp(12), 0, ui.dp(8), 0);
@@ -794,10 +829,12 @@ public final class Pages {
         head.setGravity(Gravity.CENTER_HORIZONTAL);
         head.addView(ui.avatar(avatar, 84));
         TextView name = ui.text(handle, 28, ui.text1, true);
+        name.setGravity(Gravity.CENTER);
         name.setTag("bar_anchor");
         name.setPadding(0, ui.dp(12), 0, 0);
         head.addView(name);
         TextView since = ui.text("", 14, ui.text2, false);
+        since.setGravity(Gravity.CENTER);
         since.setPadding(0, ui.dp(4), 0, 0);
         head.addView(since);
         LinearLayout badges = new LinearLayout(ui.activity);
@@ -837,7 +874,7 @@ public final class Pages {
                 if (c != null && early(c.created)) badges.addView(badge("Early", Ui.GREEN));
                 grid.removeAllViews();
                 if (themes.isEmpty()) grid.addView(ui.problem("No themes in Community yet.", null));
-                else grid.addView(grid(themes));
+                else grid.addView(grid(themes, "creator:" + id));
             }
             if (creators != null) {
                 for (Api.Creator r : creators) {
@@ -914,6 +951,7 @@ public final class Pages {
             card.setPadding(ui.dp(18), ui.dp(22), ui.dp(18), ui.dp(18));
             card.addView(ui.avatar(4, 56));
             TextView t = ui.text("Sign in to rate and share", 20, ui.text1, true);
+            t.setGravity(Gravity.CENTER);
             t.setPadding(0, ui.dp(12), 0, 0);
             card.addView(t);
             TextView s = ui.text("With Google or GitHub. You pick your name and picture here, and your Instagram "
@@ -1028,8 +1066,8 @@ public final class Pages {
         for (Api.Theme t : mine) {
             card.addView(ui.hairline(16 + 72 + 12));
             LinearLayout row = ui.row(64);
-            Builds.Stage stage = Builds.stage(ui.activity, t.code, 360, ui.dp(9), false);
-            if (stage != null) row.addView(stage.view, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(42)));
+            View stage = still("row", t.code, 9);
+            if (stage != null) row.addView(stage, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(42)));
             LinearLayout labels = new LinearLayout(ui.activity);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(ui.dp(12), 0, ui.dp(8), 0);
