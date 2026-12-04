@@ -40,6 +40,12 @@ import java.util.WeakHashMap;
  * <p>
  * Needs the TextureView player (Blur videos): a SurfaceView is a layer of its own that can't be
  * recorded.
+ * <p>
+ * Under the solid bar it runs plain: Instagram keeps its SurfaceView player there, so nothing
+ * that copies the video can work. The reel still runs down behind the bar with its caption,
+ * buttons and seek bar lifted above it and the zoom filling the page, and the strip is a plain
+ * shade, but there is no frost, no video behind the status bar (Full screen) and no backdrop or
+ * card above sheets: those are left as Instagram has them.
  */
 @SuppressLint("NewApi")
 final class ReelsBlur {
@@ -159,9 +165,10 @@ final class ReelsBlur {
      * Once a frame.
      *
      * @param on        Reels is the page showing, with the bar over it
+     * @param plain     the solid bar's version: nothing that copies the video (see the class doc)
      * @param stripTop  where the strip starts, in window coordinates (just above the pill)
      */
-    void onPreDraw(boolean on, int stripTop) {
+    void onPreDraw(boolean on, boolean plain, int stripTop) {
         if (on && !wasOn) searchUntil = SystemClock.uptimeMillis() + EAGER_SEARCH_MS;
         wasOn = on;
         ViewGroup pager = on ? pager() : null;
@@ -170,7 +177,7 @@ final class ReelsBlur {
             return;
         }
         active = true;
-        boolean fullScreen = LiquidGlassNavBarPatch.REELS_FULL_SCREEN.get();
+        boolean fullScreen = !plain && LiquidGlassNavBarPatch.REELS_FULL_SCREEN.get();
         pager.getLocationInWindow(location);
         // No bar on screen (slid off): no strip, and nothing to lift above it.
         int height = stripTop < 0 ? 0 : location[1] + pager.getHeight() - stripTop;
@@ -191,6 +198,10 @@ final class ReelsBlur {
         // The pages are the RecyclerView's children (ViewPager2's only child).
         ViewGroup list = (ViewGroup) pager.getChildAt(0);
         int sheetTop = sheetTop();
+        // Instagram's own shrink above the comments is still handed over to; only the card
+        // (for sheets it leaves the reel full size under) is left out, a SurfaceView can't be cut
+        // to its rounded shape.
+        int cardTop = plain ? -1 : cardSheetTop(sheetTop);
         View shrunk = null;
         View shrunkPage = null;
         float shrunkBy = 0f;
@@ -210,7 +221,7 @@ final class ReelsBlur {
                     strips.put(video, strip);
                     video.getOverlay().add(strip);
                 }
-                float handoff = fill(video, page, pagerTop, fullScreen, cardSheetTop(sheetTop));
+                float handoff = fill(video, page, pagerTop, fullScreen, cardTop);
                 pageShrunkBy = handoff;
                 if (handoff > 0f) {
                     // The sheet covers the bottom of the page, and the strip would only frost
@@ -222,15 +233,17 @@ final class ReelsBlur {
                         shrunkBy = handoff;
                     }
                 } else {
-                    strip.update(page, video, height);
+                    strip.update(page, video, height, plain);
                 }
             }
             lift(page, page.getHeight() - height);
             fadeReelUi(page, pageShrunkBy);
         }
         keepMounted(holdNow);
-        updateSheetBackdrop(pager, shrunk, shrunk != null ? backdropOwner(shrunk, shrunkPage) : null, shrunkBy);
-        fadeForSheet(shrunkBy, sheetTop >= 0);
+        View owner = shrunk != null && !plain ? backdropOwner(shrunk, shrunkPage) : null;
+        updateSheetBackdrop(pager, owner != null ? shrunk : null, owner, shrunkBy);
+        // With no backdrop, the sheet's dimmer and the status bar's stay as Instagram has them.
+        fadeForSheet(shrunkBy, !plain && sheetTop >= 0);
         smallBy = shrunkBy;
         // While Instagram shows the reel small above a sheet, the screen above the sheet is the
         // backdrop's, behind the clock too.
@@ -974,6 +987,10 @@ final class ReelsBlur {
         private final RenderNode[] levels = new RenderNode[RADII_DP.length];
         private final Paint[] masks = new Paint[RADII_DP.length];
         private final Paint tint = new Paint();
+        /** The solid bar's strip: no video, only a shade (see {@link #drawShade}). */
+        private final Paint shade = new Paint();
+        private boolean plain;
+        private int shadeFor = -1;
         private WeakReference<View> video;
         private int maskFor = -1;
         private final int pad = Math.round(PAD_DP * density);
@@ -988,8 +1005,12 @@ final class ReelsBlur {
             }
         }
 
-        void update(View page, View video, int height) {
+        void update(View page, View video, int height, boolean plain) {
             this.video = new WeakReference<>(video);
+            if (this.plain != plain) {
+                this.plain = plain;
+                invalidateSelf();
+            }
             // The page's bottom `height`, in the video layout's coordinates.
             video.getLocationInWindow(location);
             page.getLocationInWindow(other);
@@ -999,8 +1020,9 @@ final class ReelsBlur {
             if (b.left != 0 || b.top != top || b.right != video.getWidth() || b.bottom != bottom) {
                 setBounds(0, top, video.getWidth(), bottom);
             }
-            // The video changes every frame without the page knowing: record it again.
-            if (video != null && page.getGlobalVisibleRect(visible)) invalidateSelf();
+            // The video changes every frame without the page knowing: record it again. A shade
+            // doesn't change with it.
+            if (!plain && page.getGlobalVisibleRect(visible)) invalidateSelf();
         }
 
         void hide() {
@@ -1014,7 +1036,12 @@ final class ReelsBlur {
             Rect b = getBounds();
             int w = b.width();
             int h = b.height();
-            if (video == null || w <= 0 || h <= 0 || !canvas.isHardwareAccelerated()) return;
+            if (video == null || w <= 0 || h <= 0) return;
+            if (plain) {
+                drawShade(canvas, b);
+                return;
+            }
+            if (!canvas.isHardwareAccelerated()) return;
             updateMasks(h);
 
             // The video layout, in the strip's coordinates, from `pad` above the strip down.
@@ -1049,6 +1076,26 @@ final class ReelsBlur {
                 canvas.restoreToCount(layer);
             }
             canvas.drawRect(0, 0, w, h, tint);
+            canvas.restoreToCount(save);
+        }
+
+        /**
+         * Darkens the reel behind the bar, more towards the bottom edge, so the solid pill sits
+         * on a calm bit of the video and the lifted caption keeps the dark ground it had above
+         * Instagram's black band.
+         */
+        private void drawShade(Canvas canvas, Rect b) {
+            int h = b.height();
+            if (h != shadeFor) {
+                shadeFor = h;
+                float feather = Math.min(h * 0.6f, FEATHER_DP * density) / h;
+                shade.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0, 0x30000000, 0x60000000},
+                        new float[]{0f, feather, 1f}, Shader.TileMode.CLAMP));
+            }
+            int save = canvas.save();
+            canvas.translate(b.left, b.top);
+            canvas.drawRect(0, 0, b.width(), h, shade);
             canvas.restoreToCount(save);
         }
 
