@@ -13,10 +13,10 @@ private const val EXTENSION_CLASS =
 val communityThemesPatch = bytecodePatch(
     name = "Community themes",
     description = "Beta. Adds Community: Liquid Glass bar themes shared by other people. " +
-            "It talks to the southstar21 Patches server, but only after you open Community and agree. " +
-            "Your Instagram account is never used. Privacy policy: " +
-            "github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md",
-    default = false
+        "It talks to the southstar21 Patches server, but only after you open Community and agree. " +
+        "Your Instagram account is never used. Privacy policy: " +
+        "github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md",
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 
