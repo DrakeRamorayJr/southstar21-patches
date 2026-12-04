@@ -747,7 +747,7 @@ public final class SettingsMenu {
         // Holding the logo replays the first-launch welcome.
         logo.setOnLongClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            WhatsNew.showWelcome(activity);
+            WhatsNew.showWelcome(activity, dialog != null ? dialog.getWindow() : activity.getWindow());
             return true;
         });
         float logoUnit = dp(26) / Logo.HEIGHT;
