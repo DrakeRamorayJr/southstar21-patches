@@ -30,8 +30,8 @@ public final class BottomSheet {
     /**
      * Shows {@code content} (its background drawn by the caller, with its handle) as a sheet.
      *
-     * @param typing    the content has a field to type in: the sheet rides up above the keyboard,
-     *                  which comes up with it if a field has focus
+     * @param typing    the content opens to type in: the keyboard comes up with the sheet if a
+     *                  field has focus (from Android 11 the sheet rides up above it either way)
      * @param onDismiss runs once the sheet is gone, however it closed; null for nothing
      * @return closes the sheet with its slide down
      */
@@ -171,9 +171,13 @@ public final class BottomSheet {
             window.setNavigationBarColor(Color.TRANSPARENT);
             // The sheet places itself by the insets, the keyboard's included.
             if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
-            if (typing) {
-                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            // From Android 11 the sheet rides up with the keyboard by itself, for any field in it:
+            // the window mustn't also pan to the field, or the sheet moves twice.
+            int state = typing ? WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE : 0;
+            if (follow) {
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING | state);
+            } else if (typing) {
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | state);
             }
         }
         content.setVisibility(View.INVISIBLE);
