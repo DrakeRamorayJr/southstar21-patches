@@ -1,3 +1,22 @@
+## [1.7.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0...v1.7.0-dev.1) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* Keep a settings icon on its row when the list scrolls mid-flight ([2e8ce88](https://github.com/southstar21dev/southstar21-patches/commit/2e8ce88b104e8a30236231731c8b3f2f2314eb62))
+
+### ✨ New Features
+
+* Add a Community section at the top of the settings menu ([6ced2ae](https://github.com/southstar21dev/southstar21-patches/commit/6ced2aeb94f361a688b9d4cb6ab55f7be30d33f8))
+* Animate the Instagram settings menu and add search ([43c1ba0](https://github.com/southstar21dev/southstar21-patches/commit/43c1ba02f4fe997f157b9c76575eff2c52650c09))
+* Show a splash while Instagram restarts to apply changes ([0b6a10e](https://github.com/southstar21dev/southstar21-patches/commit/0b6a10e6ef52b7cf7e6258b5fc436d1922d388ef))
+* Show the patches version at the top of the settings menu ([5b5298f](https://github.com/southstar21dev/southstar21-patches/commit/5b5298f31544d556e7f59045bf847d443a333a82))
+* Tune the Liquid Glass bar in a full screen Glass garage ([100ed9d](https://github.com/southstar21dev/southstar21-patches/commit/100ed9d792e8cbe3f505473275bfb33f3fc52f88))
+* Welcome new users and show what's new after updates ([1abfd90](https://github.com/southstar21dev/southstar21-patches/commit/1abfd9098641504a8a5344e62f997d87df11c318))
+
+### 🔧 Improvements
+
+* Open the Instagram settings menu over a still of the app ([b5ce8c5](https://github.com/southstar21dev/southstar21-patches/commit/b5ce8c500002c9982229649cac5a365e2de437b6))
+
 ## [1.6.0](https://github.com/southstar21dev/southstar21-patches/compare/v1.5.0...v1.6.0) (2026-12-03)
 
 ### 🐛 Bug Fixes
