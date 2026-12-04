@@ -1351,6 +1351,7 @@ final class GlassGarage {
     private void savedBuildsChanged() {
         savedBuilds = null;
         fillBuilds();
+        fillSavedRow();
         refresh();
     }
 
@@ -2394,6 +2395,20 @@ final class GlassGarage {
 
     // region Builds
 
+    // The Builds section: two big buttons, Starter builds and My builds, each opening a shelf of
+    // chips under them. One shelf is open at a time; which one stays while the app runs.
+    private static final int SHELF_NONE = -1, SHELF_STARTER = 0, SHELF_MINE = 1;
+    private static int openShelf = SHELF_NONE;
+    private final LinearLayout[] shelfButtons = new LinearLayout[2];
+    private final TextView[] shelfTitles = new TextView[2];
+    private final ImageView[] shelfChevrons = new ImageView[2];
+    private TextView mineCount;
+    private FrameLayout shelf;
+    private ValueAnimator shelfAnim;
+    /** My builds' shelf: chips two by two, or a note with none saved. */
+    private LinearLayout savedRow;
+    private final List<TextView> savedChips = new ArrayList<>();
+
     private View presets() {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2404,11 +2419,255 @@ final class GlassGarage {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(buildsLink());
         box.addView(head);
+
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.addView(shelfButton(SHELF_STARTER), new LinearLayout.LayoutParams(0, dp(60), 1f));
+        LinearLayout.LayoutParams mineLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
+        mineLp.leftMargin = dp(8);
+        buttons.addView(shelfButton(SHELF_MINE), mineLp);
+        LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsLp.topMargin = dp(2);
+        box.addView(buttons, buttonsLp);
+
+        shelf = new FrameLayout(activity);
         presetStrip = new PresetStrip();
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78));
-        lp.topMargin = dp(1);
-        box.addView(presetStrip, lp);
+        FrameLayout.LayoutParams stripLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78));
+        stripLp.topMargin = dp(8);
+        shelf.addView(presetStrip, stripLp);
+        savedRow = new LinearLayout(activity);
+        savedRow.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams savedLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        savedLp.topMargin = dp(8);
+        shelf.addView(savedRow, savedLp);
+        box.addView(shelf, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+        fillSavedRow();
+        showShelf(openShelf, false);
         return box;
+    }
+
+    /** A big button over a shelf: a picture of what's in it, its name and count, and a chevron. */
+    private LinearLayout shelfButton(int which) {
+        boolean starter = which == SHELF_STARTER;
+        LinearLayout b = new LinearLayout(activity);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(12), 0, dp(10), 0);
+        if (starter) {
+            b.addView(new Swatch(), new LinearLayout.LayoutParams(dp(34), dp(34)));
+        } else {
+            FrameLayout tile = new FrameLayout(activity);
+            tile.setBackground(round(TRACK, dp(17)));
+            tile.addView(new Glyph("save", ACCENT_LIGHT), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+            b.addView(tile, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        }
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(10), 0, dp(4), 0);
+        TextView title = text(starter ? "Starter builds" : "My builds", 15, TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(title);
+        TextView count = text(starter ? NavbarStyle.PRESETS.size() + " to start from" : "", 12, TEXT2, false);
+        count.setSingleLine(true);
+        words.addView(count);
+        b.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView chevron = new ImageView(activity);
+        chevron.setImageDrawable(Icons.chevron(TEXT2, density, false));
+        chevron.setRotation(90);
+        b.addView(chevron, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        b.setOnClickListener(v -> {
+            tick(b);
+            showShelf(openShelf == which ? SHELF_NONE : which, true);
+        });
+        pressable(b);
+        shelfButtons[which] = b;
+        shelfTitles[which] = title;
+        shelfChevrons[which] = chevron;
+        if (!starter) mineCount = count;
+        return b;
+    }
+
+    private static void tick(View v) {
+        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    /** The starter builds' colors, four dots in a ring: the picture on their button. */
+    private final class Swatch extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Swatch() {
+            super(activity);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float r = getWidth() / 2f;
+            paint.setColor(TRACK);
+            canvas.drawCircle(r, r, r, paint);
+            String[] names = {"Clear", "Bold", "Minimal", "Neon"};
+            float d = 5.5f * density, off = 5.5f * density;
+            float[][] at = {{-off, -off}, {off, -off}, {-off, off}, {off, off}};
+            for (int i = 0; i < names.length; i++) {
+                Integer c = PRESET_COLORS.get(names[i]);
+                paint.setColor(c != null ? c : TEXT2);
+                canvas.drawCircle(r + at[i][0], r + at[i][1], d / 1.6f + 1.2f * density, paint);
+            }
+        }
+    }
+
+    /** Opens a shelf (or none), sliding it open or shut and popping its chips in. */
+    private void showShelf(int which, boolean animate) {
+        openShelf = which;
+        for (int i = 0; i < 2; i++) {
+            boolean on = i == which;
+            GradientDrawable bg = round(on ? 0x260095F6 : CARD, dp(18));
+            if (on) bg.setStroke(Math.round(1.5f * density), ACCENT);
+            shelfButtons[i].setBackground(bg);
+            shelfTitles[i].setTextColor(on ? ACCENT_LIGHT : TEXT);
+            shelfButtons[i].setContentDescription(shelfTitles[i].getText() + (on ? ", open" : ", closed"));
+            float turn = on ? 270 : 90;
+            if (animate) shelfChevrons[i].animate().rotation(turn).setDuration(280).setInterpolator(EASE).start();
+            else shelfChevrons[i].setRotation(turn);
+        }
+        if (shelfAnim != null) shelfAnim.cancel();
+        ViewGroup.LayoutParams lp = shelf.getLayoutParams();
+        if (which != SHELF_NONE) {
+            presetStrip.setVisibility(which == SHELF_STARTER ? View.VISIBLE : View.GONE);
+            savedRow.setVisibility(which == SHELF_MINE ? View.VISIBLE : View.GONE);
+            presetStrip.setAlpha(1f);
+            savedRow.setAlpha(1f);
+        }
+        if (!animate || shelf.getWidth() == 0) {
+            lp.height = which == SHELF_NONE ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+            shelf.setLayoutParams(lp);
+            return;
+        }
+        int target = 0;
+        if (which != SHELF_NONE) {
+            shelf.measure(View.MeasureSpec.makeMeasureSpec(shelf.getWidth(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            target = shelf.getMeasuredHeight() + dp(2);
+            if (which == SHELF_STARTER) presetStrip.reveal();
+            else revealSaved();
+        } else {
+            presetStrip.animate().alpha(0f).setDuration(140).start();
+            savedRow.animate().alpha(0f).setDuration(140).start();
+        }
+        int from = shelf.getHeight();
+        ValueAnimator anim = ValueAnimator.ofInt(from, target);
+        anim.setDuration(which == SHELF_NONE ? 240 : 360);
+        anim.setInterpolator(EASE);
+        anim.addUpdateListener(a -> {
+            lp.height = (int) a.getAnimatedValue();
+            shelf.setLayoutParams(lp);
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (cancelled) return;
+                // Open: as tall as it needs, so a build saved or deleted while open fits.
+                if (openShelf != SHELF_NONE) {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    shelf.setLayoutParams(lp);
+                }
+            }
+        });
+        shelfAnim = anim;
+        anim.start();
+    }
+
+    /** My builds' chips pop in one after another. */
+    private void revealSaved() {
+        for (int i = 0; i < savedRow.getChildCount(); i++) {
+            View row = savedRow.getChildAt(i);
+            if (!(row instanceof LinearLayout)) {
+                row.setAlpha(0f);
+                row.animate().alpha(1f).setStartDelay(80).setDuration(240).start();
+            }
+        }
+        for (int i = 0; i < savedChips.size(); i++) {
+            TextView chip = savedChips.get(i);
+            chip.setAlpha(0f);
+            chip.setScaleX(0.8f);
+            chip.setScaleY(0.8f);
+            chip.setTranslationY(-dp(8));
+            chip.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setStartDelay(40L * Math.min(i, 8)).setDuration(340).setInterpolator(SPRING).start();
+        }
+    }
+
+    private void fillSavedRow() {
+        if (savedRow == null) return;
+        savedRow.removeAllViews();
+        savedChips.clear();
+        LinearLayout row = null;
+        for (SavedBuilds.Build build : savedBuilds()) {
+            Map<String, Integer> values;
+            try {
+                values = loadable(BuildCode.decode(build.code));
+            } catch (BuildCode.BadCode e) {
+                continue;
+            }
+            TextView chip = text(build.name, 14, TEXT, false);
+            chip.setSingleLine(true);
+            chip.setEllipsize(TextUtils.TruncateAt.END);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(12), 0, dp(12), 0);
+            chip.setTag(build.code);
+            chip.setContentDescription("Load " + build.name);
+            chip.setOnClickListener(v -> loadBuild(build.name, build.code, values));
+            boolean first = savedChips.size() % 2 == 0;
+            if (first) {
+                row = new LinearLayout(activity);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+                if (!savedChips.isEmpty()) rowLp.topMargin = dp(6);
+                savedRow.addView(row, rowLp);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (!first) lp.leftMargin = dp(6);
+            row.addView(chip, lp);
+            savedChips.add(chip);
+        }
+        // An odd one out keeps its half width.
+        if (row != null && row.getChildCount() == 1) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1f);
+            lp.leftMargin = dp(6);
+            row.addView(new View(activity), lp);
+        }
+        int n = savedChips.size();
+        if (n == 0) {
+            TextView none = text("Nothing here yet. Save a build in Save and share, or add one from Community.",
+                    13, TEXT2, false);
+            none.setGravity(Gravity.CENTER);
+            none.setPadding(dp(12), dp(10), dp(12), dp(10));
+            none.setBackground(round(CARD, dp(16)));
+            savedRow.addView(none, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (mineCount != null) mineCount.setText(n == 0 ? "None yet" : n == 1 ? "1 saved" : n + " saved");
+        markSavedRow();
+    }
+
+    /** Rings the build that's in the garage now, like the starter chips. */
+    private void markSavedRow() {
+        if (savedChips.isEmpty()) return;
+        String code = BuildCode.encode(draft);
+        for (TextView chip : savedChips) {
+            boolean on = code.equals(chip.getTag());
+            GradientDrawable bg = round(on ? 0x330095F6 : CARD, dp(18));
+            if (on) bg.setStroke(Math.round(1.5f * density), ACCENT);
+            chip.setBackground(bg);
+            chip.setTextColor(on ? ACCENT_LIGHT : TEXT);
+            chip.setTypeface(on ? BOLD : Typeface.DEFAULT);
+        }
     }
 
     /** A build's name: the starter build it matches, or "My build". */
@@ -2435,6 +2694,13 @@ final class GlassGarage {
         private int hover = -1;
         private Map<String, Integer> atDown;
         private String wasName;
+        /** When the shelf opened, for the chips' pop in; 0 once they're all in. */
+        private long revealAt;
+
+        void reveal() {
+            revealAt = android.os.SystemClock.uptimeMillis();
+            invalidate();
+        }
 
         PresetStrip() {
             super(activity);
@@ -2494,10 +2760,20 @@ final class GlassGarage {
         protected void onDraw(Canvas canvas) {
             String current = NavbarStyle.presetMatching(draft);
             paint.setTextSize(14 * density);
+            long now = android.os.SystemClock.uptimeMillis();
             for (int i = 0; i < names.size(); i++) {
                 String name = names.get(i);
                 chipRect(i, rect);
                 float h = rect.height();
+                int save = -1;
+                if (revealAt != 0) {
+                    float p = Math.max(0f, Math.min(1f, (now - revealAt - 40L * i) / 340f));
+                    float e = SPRING.getInterpolation(p);
+                    save = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * Math.min(1f, p * 1.8f)));
+                    float s = 0.8f + 0.2f * e;
+                    canvas.translate(0, (1f - e) * -8 * density);
+                    canvas.scale(s, s, rect.centerX(), rect.centerY());
+                }
                 boolean on = name.equals(current);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(i == hover ? 0xFF3A3A3C : on ? 0x330095F6 : CARD);
@@ -2525,6 +2801,11 @@ final class GlassGarage {
                 paint.setColor(on ? ACCENT_LIGHT : TEXT);
                 Paint.FontMetrics fm = paint.getFontMetrics();
                 canvas.drawText(name, start + dot + space, cy - (fm.ascent + fm.descent) / 2, paint);
+                if (save != -1) canvas.restoreToCount(save);
+            }
+            if (revealAt != 0) {
+                if (now - revealAt > 340 + 40L * names.size()) revealAt = 0;
+                else postInvalidateOnAnimation();
             }
         }
 
@@ -4534,6 +4815,7 @@ final class GlassGarage {
         for (Runnable r : refreshers) r.run();
         if (stats != null) stats.update();
         if (presetStrip != null) presetStrip.invalidate();
+        markSavedRow();
         int count = changes();
         buildName.setText(draftName());
         applyButton.setText(count == 0 ? "On your bar" : count == 1 ? "Apply 1 change" : "Apply " + count + " changes");
