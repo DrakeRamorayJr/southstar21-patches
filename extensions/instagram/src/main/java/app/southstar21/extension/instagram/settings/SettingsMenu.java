@@ -56,6 +56,7 @@ public final class SettingsMenu {
     private static final int GREEN = 0xFF34C759;
     private static final int RED = 0xFFFF3B30;
     private static final int ORANGE = 0xFFFF9500;
+    private static final int PURPLE = 0xFFAF52DE;
     private static final long PUSH_MS = 320;
 
     private final Activity activity;
@@ -777,6 +778,13 @@ public final class SettingsMenu {
             list.addView(search, searchLp);
         }
 
+        // First: the community, before the patches.
+        list.addView(sectionHeader("Community"));
+        LinearLayout community = cardView();
+        community.addView(navigationRow(Icons.Glyph.COMMUNITY, PURPLE, "Community", "Great things coming soon...", null,
+                () -> push(this::buildCommunityPage, true)));
+        list.addView(community);
+
         List<PatchSettings> patches = Settings.includedPatches();
         if (patches.isEmpty()) {
             list.addView(sectionHeader(null));
@@ -833,6 +841,29 @@ public final class SettingsMenu {
         list.addView(updates);
 
         return page(rootBackLabel, "Patches", list, null);
+    }
+
+    /** Nothing here yet: the community's own page, saying it's on the way. */
+    private View buildCommunityPage() {
+        LinearLayout list = pageList();
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        header.setPadding(dp(16), dp(8), dp(16), dp(8));
+        ImageView icon = new ImageView(activity);
+        icon.setImageDrawable(Icons.tile(Icons.Glyph.COMMUNITY, PURPLE, density));
+        header.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView name = text("Community", 24, textPrimary, true);
+        name.setTag("bar_anchor");
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(12), 0, 0);
+        header.addView(name);
+        TextView soon = text("Great things coming soon...", 15, textSecondary, false);
+        soon.setGravity(Gravity.CENTER);
+        soon.setPadding(0, dp(6), 0, 0);
+        header.addView(soon);
+        list.addView(header);
+        return page("Patches", "Community", list, null);
     }
 
     /** Every version's changes for Instagram, newest first, one card each. */
