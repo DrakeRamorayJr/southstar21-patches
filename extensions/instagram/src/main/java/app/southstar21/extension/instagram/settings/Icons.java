@@ -43,6 +43,8 @@ public final class Icons {
         CHECK,
         /** A triangle with an exclamation mark, for problems to look at. */
         WARNING,
+        /** A page with lines of text, for the changelog. */
+        NEWS,
     }
 
     /** A white glyph on a rounded square filled with a soft gradient of {@code color}. */
@@ -230,6 +232,14 @@ public final class Icons {
                     canvas.drawPath(path, stroke);
                     canvas.drawLine(s * 0.5f, s * 0.42f, s * 0.5f, s * 0.56f, stroke);
                     canvas.drawCircle(s * 0.5f, s * 0.645f, s * 0.04f, solid);
+                    break;
+                }
+                case NEWS: {
+                    rect.set(s * 0.27f, s * 0.2f, s * 0.73f, s * 0.8f);
+                    canvas.drawRoundRect(rect, s * 0.07f, s * 0.07f, stroke);
+                    canvas.drawLine(s * 0.37f, s * 0.36f, s * 0.63f, s * 0.36f, stroke);
+                    canvas.drawLine(s * 0.37f, s * 0.5f, s * 0.63f, s * 0.5f, stroke);
+                    canvas.drawLine(s * 0.37f, s * 0.64f, s * 0.53f, s * 0.64f, stroke);
                     break;
                 }
                 case PATCH:

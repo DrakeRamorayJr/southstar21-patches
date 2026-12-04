@@ -133,6 +133,16 @@ public final class SettingsMenu {
         menu.open(false);
     }
 
+    /** Opens the menu on the changelog, with the patch list behind it. */
+    public static void showChangelog(Activity activity) {
+        Settings.init(activity);
+        SettingsMenu menu = new SettingsMenu(activity);
+        menu.startOnChangelog = true;
+        menu.open(false);
+    }
+
+    private boolean startOnChangelog;
+
     /** Opens the menu on the Compatibility page, with the patch list behind it. */
     public static void showCompatibility(Activity activity) {
         Settings.init(activity);
@@ -230,6 +240,7 @@ public final class SettingsMenu {
         });
         push(this::buildPatchList, false);
         if (compatibility) push(this::buildCompatibilityPage, false);
+        if (startOnChangelog) push(this::buildChangelogPage, false);
         root.setAlpha(0f);
         dialog.show();
         updateBackCallback();
@@ -711,6 +722,12 @@ public final class SettingsMenu {
         logo.setImageDrawable(new Logo(dark));
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setContentDescription("southstar21.dev");
+        // Holding the logo replays the first-launch welcome.
+        logo.setOnLongClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            WhatsNew.showWelcome(activity);
+            return true;
+        });
         float logoUnit = dp(26) / Logo.HEIGHT;
         LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 Math.round((Logo.HEIGHT + Logo.PAD_TOP + Logo.PAD_BOTTOM) * logoUnit));
@@ -785,7 +802,80 @@ public final class SettingsMenu {
         }
         list.addView(app);
 
+        // Last: what's new after updates, and every change so far.
+        list.addView(sectionHeader("Updates"));
+        LinearLayout updates = cardView();
+        updates.addView(switchRow(WhatsNew.SHOW, WhatsNew.SHOW.title, WhatsNew.SHOW.summary, null));
+        updates.addView(dividerView(false));
+        updates.addView(navigationRow(Icons.Glyph.NEWS, ACCENT, "Changelog", null, Changelog.installed(),
+                () -> push(this::buildChangelogPage, true)));
+        list.addView(updates);
+
         return page(rootBackLabel, "Patches", list, null);
+    }
+
+    /** Every version's changes for Instagram, newest first, one card each. */
+    private View buildChangelogPage() {
+        LinearLayout list = pageList();
+        TextView title = text("Changelog", 30, textPrimary, true);
+        title.setTag("bar_anchor");
+        title.setPadding(dp(4), dp(4), dp(4), dp(4));
+        list.addView(title);
+
+        String installed = Changelog.installed();
+        for (Changelog.Version version : Changelog.all()) {
+            LinearLayout card = cardView();
+            card.setPadding(dp(16), dp(14), dp(16), dp(10));
+            LinearLayout head = new LinearLayout(activity);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(text(version.name, 18, textPrimary, true));
+            if (version.name.equals(installed)) {
+                TextView badge = text("INSTALLED", 11, dark ? 0xFF64B5FF : 0xFF0077C8, true);
+                GradientDrawable shape = new GradientDrawable();
+                shape.setColor(dark ? 0x330095F6 : 0xFFE6F3FE);
+                shape.setCornerRadius(dp(10));
+                badge.setBackground(shape);
+                badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+                LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                badgeLp.leftMargin = dp(8);
+                head.addView(badge, badgeLp);
+            }
+            View fill = new View(activity);
+            head.addView(fill, new LinearLayout.LayoutParams(0, 1, 1f));
+            head.addView(text(WhatsNew.shortDate(version.date), 13, textSecondary, false));
+            card.addView(head);
+            for (Changelog.Section section : version.sections) {
+                TextView label = text(Changelog.label(section.kind), 12, WhatsNew.kindColorFor(section.kind, dark), true);
+                label.setLetterSpacing(0.04f);
+                label.setPadding(0, dp(12), 0, dp(2));
+                card.addView(label);
+                for (String item : section.items) {
+                    LinearLayout row = new LinearLayout(activity);
+                    row.setPadding(0, dp(5), 0, dp(5));
+                    View dot = new View(activity);
+                    GradientDrawable dotShape = new GradientDrawable();
+                    dotShape.setShape(GradientDrawable.OVAL);
+                    dotShape.setColor(textTertiary);
+                    dot.setBackground(dotShape);
+                    LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+                    dotLp.topMargin = dp(8);
+                    dotLp.rightMargin = dp(10);
+                    row.addView(dot, dotLp);
+                    TextView words = text(item, 15, textPrimary, false);
+                    words.setLineSpacing(0f, 1.12f);
+                    row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    card.addView(row);
+                }
+            }
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.topMargin = dp(12);
+            list.addView(card, cardLp);
+        }
+        list.addView(sectionFooter("Instagram changes only: other apps' changes and the links to commits "
+                + "and issues are left out."));
+        return page("Patches", "Changelog", list, null);
     }
 
     /** The Compatibility row on the first page: a tick when nothing clashes, else how many settings do. */
