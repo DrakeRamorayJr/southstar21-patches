@@ -1,3 +1,9 @@
+## [1.7.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.1...v1.7.0-dev.2) (2026-12-04)
+
+### ✨ New Features
+
+* Run Reels behind the solid bar too ([c8cd404](https://github.com/southstar21dev/southstar21-patches/commit/c8cd404f38d5b4436afe06e03e74c215f7fa8e82))
+
 ## [1.7.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0...v1.7.0-dev.1) (2026-12-04)
 
 ### 🐛 Bug Fixes

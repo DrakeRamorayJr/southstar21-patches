@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-04T01:47:46",
-  "description": "## [1.7.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.6.0...v1.7.0-dev.1) (2026-12-04)\n\n### 🐛 Bug Fixes\n\n* Keep a settings icon on its row when the list scrolls mid-flight ([2e8ce88](https://github.com/southstar21dev/southstar21-patches/commit/2e8ce88b104e8a30236231731c8b3f2f2314eb62))\n\n### ✨ New Features\n\n* Add a Community section at the top of the settings menu ([6ced2ae](https://github.com/southstar21dev/southstar21-patches/commit/6ced2aeb94f361a688b9d4cb6ab55f7be30d33f8))\n* Animate the Instagram settings menu and add search ([43c1ba0](https://github.com/southstar21dev/southstar21-patches/commit/43c1ba02f4fe997f157b9c76575eff2c52650c09))\n* Show a splash while Instagram restarts to apply changes ([0b6a10e](https://github.com/southstar21dev/southstar21-patches/commit/0b6a10e6ef52b7cf7e6258b5fc436d1922d388ef))\n* Show the patches version at the top of the settings menu ([5b5298f](https://github.com/southstar21dev/southstar21-patches/commit/5b5298f31544d556e7f59045bf847d443a333a82))\n* Tune the Liquid Glass bar in a full screen Glass garage ([100ed9d](https://github.com/southstar21dev/southstar21-patches/commit/100ed9d792e8cbe3f505473275bfb33f3fc52f88))\n* Welcome new users and show what's new after updates ([1abfd90](https://github.com/southstar21dev/southstar21-patches/commit/1abfd9098641504a8a5344e62f997d87df11c318))\n\n### 🔧 Improvements\n\n* Open the Instagram settings menu over a still of the app ([b5ce8c5](https://github.com/southstar21dev/southstar21-patches/commit/b5ce8c500002c9982229649cac5a365e2de437b6))",
-  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.7.0-dev.1/patches-1.7.0-dev.1.mpp",
+  "created_at": "2026-12-04T12:51:42",
+  "description": "## [1.7.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.1...v1.7.0-dev.2) (2026-12-04)\n\n### ✨ New Features\n\n* Run Reels behind the solid bar too ([c8cd404](https://github.com/southstar21dev/southstar21-patches/commit/c8cd404f38d5b4436afe06e03e74c215f7fa8e82))",
+  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.7.0-dev.2/patches-1.7.0-dev.2.mpp",
   "signature_download_url": "",
-  "version": "1.7.0-dev.1"
+  "version": "1.7.0-dev.2"
 }
