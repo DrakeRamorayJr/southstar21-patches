@@ -1125,8 +1125,8 @@ public final class SettingsMenu {
     // Home: everything under the logo.
 
     /**
-     * The first page under its logo: the version, search, the patches with their colored icons,
-     * then Community, Compatibility, App and Updates.
+     * The first page under its logo: the version, search, Community, the patches with their
+     * colored icons, then Compatibility, App and Updates.
      */
     private void buildHome(LinearLayout list, float logoUnit) {
         Fluid.Palette p = pal();
@@ -1151,6 +1151,15 @@ public final class SettingsMenu {
             searchLp.topMargin = dp(14);
             list.addView(search, searchLp);
         }
+
+        // Community first, above the patches.
+        list.addView(homeHeading("Community"));
+        LinearLayout community = homeCard();
+        community.addView(homeRow(PatchIcons.tile(Icons.Glyph.COMMUNITY, PURPLE, density, 34), true, "Community",
+                app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
+                        ? "Glass themes from other people" : "Glass themes from other people. Needs its patch.",
+                "Beta", p.text, true, this::openCommunity));
+        list.addView(community);
 
         List<PatchSettings> patches = Settings.includedPatches();
         if (patches.isEmpty()) {
@@ -1179,14 +1188,6 @@ public final class SettingsMenu {
             list.addView(homeFootnote(on + " of " + patches.size() + (patches.size() == 1 ? " patch" : " patches")
                     + " on. Patches not selected in Morphe Manager aren't listed."));
         }
-
-        list.addView(homeHeading("Community"));
-        LinearLayout community = homeCard();
-        community.addView(homeRow(PatchIcons.tile(Icons.Glyph.COMMUNITY, PURPLE, density, 34), true, "Community",
-                app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
-                        ? "Glass themes from other people" : "Glass themes from other people. Needs its patch.",
-                "Beta", p.text, true, this::openCommunity));
-        list.addView(community);
 
         list.addView(homeHeading("Compatibility"));
         LinearLayout compat = homeCard();
