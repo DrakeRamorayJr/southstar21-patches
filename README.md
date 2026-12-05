@@ -72,7 +72,7 @@
 
 ## Install
 
-1. Install [Morphe Manager](https://morphe.software), then tap **Add to Morphe** above, or add `https://github.com/southstar21dev/southstar21-patches` as a patch source by hand.
+1. Install [Morphe Manager](https://morphe.software) 2.10.2 or newer, then tap **Add to Morphe** above, or add `https://github.com/southstar21dev/southstar21-patches` as a patch source by hand.
 2. Download the app's **APKM** bundle from APKMirror, in the version listed under [Patches](#patches).
 3. Patch it in Morphe Manager, choose your patches and install. Uninstall the Play Store version first: the patched app is signed with a different key.
 
