@@ -1,3 +1,14 @@
+## [1.7.0-dev.6](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.5...v1.7.0-dev.6) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** Center the player's icons only once their labels are gone ([b0d7123](https://github.com/southstar21dev/southstar21-patches/commit/b0d7123464c4ca0ef067c119f607aa2e96fe0adc))
+* **YouTube Music:** Make icon-only buttons as narrow as their icons ([849daaf](https://github.com/southstar21dev/southstar21-patches/commit/849daaf1f5d6dcda383fdab68ac257c36d845240))
+
+### ✨ New Features
+
+* **YouTube Music:** Add player, notification and Home tweaks ([0a278a0](https://github.com/southstar21dev/southstar21-patches/commit/0a278a077de72bc0b0e5492684d246acc11188b1))
+
 ## [1.7.0-dev.5](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.4...v1.7.0-dev.5) (2026-12-04)
 
 ### 🐛 Bug Fixes

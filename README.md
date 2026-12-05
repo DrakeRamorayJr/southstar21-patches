@@ -89,7 +89,7 @@
 ## Patches
 
 <!-- PATCHES_START -->
-**[v1.7.0-dev.5](https://github.com/southstar21dev/southstar21-patches/releases/tag/v1.7.0-dev.5)**, 13 patches. Click a patch for its settings and how it works.
+**[v1.7.0-dev.6](https://github.com/southstar21dev/southstar21-patches/releases/tag/v1.7.0-dev.6)**, 16 patches. Click a patch for its settings and how it works.
 
 <details open>
 <summary><b>Instagram</b>&nbsp;&nbsp;9 patches, 457.0.0.55.73</summary>
@@ -116,11 +116,11 @@
 | Patch | What it does | Selected |
 |-------|--------------|:--------:|
 | [Disable dynamic player color](#disable-dynamic-player-color) | Keeps the full player's background one neutral color instead of changing with each song's album art, and the Up next sheet too if you like. Switch it on and pick the color (YouTube Music's default, black or dark grey) in the southstar21 Patches menu in the top bar. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | No |
-| [Hide Home background](#hide-home-background) | Removes the colored picture behind the top of Home, so it's plain black like the rest of the app. It can be switched off again in the southstar21 Patches menu in the top bar. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | No |
 | [Hide Ask Music button](#hide-ask-music-button) | Removes the Ask Music AI assistant button (the sparkle) from the top bar, the full player, the mini player, the video's fullscreen controls and the search bar, with its banner. It can be switched off again in the southstar21 Patches menu in the top bar. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | No |
+| [Hide Home background](#hide-home-background) | Removes the colored picture behind the top of Home, so it's plain black like the rest of the app. It can be switched off again in the southstar21 Patches menu in the top bar. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | No |
+| [Liquid Glass navigation bar](#liquid-glass-navigation-bar-youtube-music) | Turns the bottom tab bar into floating iOS 26 style Liquid Glass with live background blur and edge refraction, with the mini player docked beside it as round album art with a progress ring, a glass playback bar above, and the content scrolling on behind them. Lightweight glass (the default, switchable to the full effect in the southstar21 Patches menu in the top bar) blurs on Android 14+ and gets a solid pill before that; the full effect adds refraction on Android 13+ and blur on Android 12+. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | Yes |
 | [Notification tweaks](#notification-tweaks) | Puts the repeat button in the playback notification where the like button was, and can leave the album art out of the notification and the lock screen. Pick them in the southstar21 Patches menu in the top bar. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | No |
 | [Player tweaks](#player-tweaks) | Adds player options to the southstar21 Patches menu in the top bar: the buttons under the song with only their icons, no album art in the player and the mini player, bigger times under the seek bar, and the player staying open when you start a mix from it. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | No |
-| [Liquid Glass navigation bar](#liquid-glass-navigation-bar-youtube-music) | Turns the bottom tab bar into floating iOS 26 style Liquid Glass with live background blur and edge refraction, with the mini player docked beside it as round album art with a progress ring, a glass playback bar above, and the content scrolling on behind them. Lightweight glass (the default, switchable to the full effect in the southstar21 Patches menu in the top bar) blurs on Android 14+ and gets a solid pill before that; the full effect adds refraction on Android 13+ and blur on Android 12+. Requires Morphe Patches with GmsCore support, applied together in Expert mode. | Yes |
 
 </details>
 
