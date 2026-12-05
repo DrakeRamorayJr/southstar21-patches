@@ -138,9 +138,27 @@ public final class GlassLook {
         return 1f + 0.5f * (step - FROST_DEFAULT) / (10f - FROST_DEFAULT);
     }
 
-    /** Tint alphas are multiplied by this (and clamped): 1 at the default, 0 at 0, 2 at 10. */
+    /**
+     * Tint alphas are multiplied by this (and clamped): 1 at the default, 2 at 10. Below the
+     * default it eases down to {@link #milkFloor}, not to nothing: Instagram's dark text sits right
+     * on the sheets and under the header, and would be lost on a clear sheet over a photo.
+     */
     public static float milk(int part) {
-        return milkStep(part) / (float) MILK_DEFAULT;
+        int step = milkStep(part);
+        if (step >= MILK_DEFAULT) return step / (float) MILK_DEFAULT;
+        float floor = milkFloor(part);
+        return floor + (1f - floor) * step / (float) MILK_DEFAULT;
+    }
+
+    /**
+     * The least milk a part keeps, so what's written on it stays readable: more on the sheets
+     * (rows of text) than under the header (a title and the clock), more the less frost there is
+     * (a thin blur leaves the photo's shapes behind the words), none on Reels (white words on video).
+     */
+    static float milkFloor(int part) {
+        if (part == REELS) return 0f;
+        float thin = Math.max(0f, 1f - frost(part));
+        return part == HEADER ? 0.3f + 0.25f * thin : 0.45f + 0.35f * thin;
     }
 
     /** Rim and sheen alphas are multiplied by this (and clamped): 1 at the default, 0 at 0. */
