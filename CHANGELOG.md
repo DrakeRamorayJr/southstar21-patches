@@ -1,3 +1,10 @@
+## [1.7.0-dev.9](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.8...v1.7.0-dev.9) (2026-12-05)
+
+### ✨ New Features
+
+* **Community themes:** Agree to the privacy policy in the app ([74aa12e](https://github.com/southstar21dev/southstar21-patches/commit/74aa12e9572e8af633716b45094be159ec98ba66))
+* Include Community themes and Conscious gate by default ([d73fb87](https://github.com/southstar21dev/southstar21-patches/commit/d73fb87b4c3d02c92987d4b3812276bf76f99467))
+
 ## [1.7.0-dev.8](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.7...v1.7.0-dev.8) (2026-12-05)
 
 ### 🐛 Bug Fixes

@@ -89,7 +89,7 @@
 ## Patches
 
 <!-- PATCHES_START -->
-**[v1.7.0-dev.8](https://github.com/southstar21dev/southstar21-patches/releases/tag/v1.7.0-dev.8)**, 16 patches. Click a patch for its settings and how it works.
+**[v1.7.0-dev.9](https://github.com/southstar21dev/southstar21-patches/releases/tag/v1.7.0-dev.9)**, 16 patches. Click a patch for its settings and how it works.
 
 <details open>
 <summary><b>Instagram</b>&nbsp;&nbsp;9 patches, 457.0.0.55.73</summary>
@@ -98,8 +98,8 @@
 | Patch | What it does | Selected |
 |-------|--------------|:--------:|
 | [Bypass signature check](#bypass-signature-check) | Stops Instagram rejecting apps by their signature, which a patched app no longer matches. | Yes |
-| [Community themes](#community-themes) | Beta. Adds Community: Liquid Glass bar themes shared by other people. It talks to the southstar21 Patches server, but only after you open Community and agree. Your Instagram account is never used. Privacy policy: github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md || Yes |
-| [Conscious gate](#conscious-gate) | Gives the home feed, Reels, Explore and stories a daily time budget. In the last 15 seconds they frost over and can only be scrolled, then a gate closes them until the next day. Searching for people, messages and profiles keep working. Off until you switch it on in the settings. || Yes |
+| [Community themes](#community-themes) | Beta. Adds Community: Liquid Glass bar themes shared by other people. It talks to the southstar21 Patches server, but only after you open Community and agree. Your Instagram account is never used. Privacy policy: github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md | Yes |
+| [Conscious gate](#conscious-gate) | Gives the home feed, Reels, Explore and stories a daily time budget. In the last 15 seconds they frost over and can only be scrolled, then a gate closes them until the next day. Searching for people, messages and profiles keep working. Off until you switch it on in the settings. | Yes |
 | [Disable Reels](#disable-reels) | Removes reels from the home feed and Explore, and stops scrolling from one reel to the next. Each part is off until you switch it on in the settings. | Yes |
 | [Hide ads](#hide-ads) | Removes sponsored posts, stories and reels, and ad units in the home feed. Each part can be switched off in the settings. | Yes |
 | [Hide navigation buttons](#hide-navigation-buttons) | Adds settings to hide Search, Reels, Create, Messages and other tabs from the bottom bar. Every tab stays until you hide it in the settings. | Yes |
