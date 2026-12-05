@@ -32,8 +32,8 @@ import app.southstar21.extension.instagram.settings.Settings;
 
 /**
  * The community server, at patches.southstar21.dev (stock PocketBase). Every call runs off the
- * main thread and answers on it. Nothing is sent until the gallery is opened for the first time
- * and agreed to ({@link #consented()}).
+ * main thread and answers on it. Nothing is sent until the privacy policy, as it is now, has been
+ * agreed to ({@link #consented()}): every call checks, whatever asks for it.
  */
 public final class Api {
     public static final String BASE = "https://patches.southstar21.dev";
@@ -42,7 +42,10 @@ public final class Api {
     private static final String KEY_TOKEN = "community_token";
     private static final String KEY_ACCOUNT = "community_account";
     private static final String KEY_INSTALL = "community_install";
+    /** Before policy versions: true once the first-open notice was agreed to (version 1). */
     private static final String KEY_CONSENT = "community_consent";
+    private static final String KEY_AGREED = "community_agreed_version";
+    private static final String KEY_AGREED_AT = "community_agreed_at";
     private static final String KEY_ASKED = "community_account_asked";
     private static final String KEY_ADDED = "community_added";
 
@@ -161,15 +164,51 @@ public final class Api {
         return Settings.preferencesOrNull();
     }
 
-    /** Whether the first-open notice was agreed to: until then nothing is sent. */
-    public static boolean consented() {
+    /** Which version of the privacy policy was agreed to: 0 for none. */
+    static int agreedVersion() {
         SharedPreferences p = prefs();
-        return p != null && p.getBoolean(KEY_CONSENT, false);
+        if (p == null) return 0;
+        if (p.contains(KEY_AGREED)) return p.getInt(KEY_AGREED, 0);
+        return p.getBoolean(KEY_CONSENT, false) ? 1 : 0;
+    }
+
+    /** When the policy was agreed to (milliseconds), or 0 if not known (agreed before this was kept). */
+    static long agreedAt() {
+        SharedPreferences p = prefs();
+        return p != null ? p.getLong(KEY_AGREED_AT, 0L) : 0L;
+    }
+
+    /** Whether the privacy policy as it is now was agreed to: until then nothing is sent. */
+    public static boolean consented() {
+        return agreedVersion() >= Privacy.VERSION;
+    }
+
+    /** Agreed to an older policy: asked again (what changed) before anything more is sent. */
+    static boolean agreedToOlder() {
+        int v = agreedVersion();
+        return v > 0 && v < Privacy.VERSION;
     }
 
     public static void consent() {
         SharedPreferences p = prefs();
-        if (p != null) p.edit().putBoolean(KEY_CONSENT, true).apply();
+        if (p != null) {
+            p.edit().putInt(KEY_AGREED, Privacy.VERSION).putLong(KEY_AGREED_AT, System.currentTimeMillis())
+                    .remove(KEY_CONSENT).apply();
+        }
+    }
+
+    /**
+     * Stop using Community: signs out here and takes back the agreement, so nothing more is sent
+     * until it's agreed to again. The install's random id goes too, so a new one is made then. The
+     * account, if any, stays on the server until it's deleted; themes added stay on the phone.
+     */
+    static void withdraw() {
+        signOut();
+        SharedPreferences p = prefs();
+        if (p != null) {
+            p.edit().remove(KEY_AGREED).remove(KEY_AGREED_AT).remove(KEY_CONSENT).remove(KEY_INSTALL)
+                    .remove(KEY_ASKED).apply();
+        }
     }
 
     /** Whether the "create an account?" question was answered once. */
@@ -278,6 +317,9 @@ public final class Api {
 
     /** Calls the server: a JSONObject, JSONArray or null (no content). */
     private static Object call(String method, String path, JSONObject body, boolean auth) throws Failure {
+        // The promise on the first-open notice and in the policy, kept here: nothing goes out
+        // before the policy as it is now is agreed to, whichever page or sheet asks.
+        if (!consented()) throw new Failure(0, "Open Community and agree to the privacy policy first.");
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(BASE + path).openConnection();

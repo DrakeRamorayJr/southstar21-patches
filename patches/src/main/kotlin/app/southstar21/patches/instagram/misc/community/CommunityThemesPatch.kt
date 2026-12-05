@@ -16,7 +16,7 @@ val communityThemesPatch = bytecodePatch(
         "It talks to the southstar21 Patches server, but only after you open Community and agree. " +
         "Your Instagram account is never used. Privacy policy: " +
         "github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 

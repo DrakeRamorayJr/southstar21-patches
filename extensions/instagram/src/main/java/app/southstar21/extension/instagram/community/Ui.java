@@ -219,6 +219,40 @@ final class Ui {
         return row;
     }
 
+    /**
+     * A row that explains: its icon at the top, its name, and every word of {@code body} under it
+     * (rows of the privacy policy, of what a sheet deletes). Pressable only if {@code onClick}.
+     */
+    LinearLayout infoRow(String icon, int iconColor, String name, int nameColor, CharSequence body,
+                         Runnable onClick) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.TOP);
+        row.setMinimumHeight(dp(56));
+        row.setPadding(dp(18), dp(13), dp(18), dp(13));
+        ImageView i = iconView(icon, iconColor, 22);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        iconLp.topMargin = dp(1);
+        row.addView(i, iconLp);
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(14), 0, 0, 0);
+        words.addView(text(name, 16, nameColor, true));
+        if (body != null) {
+            TextView b = text("", 13, text2, false);
+            b.setText(body);
+            b.setLineSpacing(0, 1.2f);
+            b.setPadding(0, dp(3), 0, 0);
+            words.addView(b);
+        }
+        row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (onClick != null) {
+            row.setBackground(highlight());
+            row.setClickable(true);
+            row.setOnClickListener(v -> onClick.run());
+        }
+        return row;
+    }
+
     /** Where a row's divider starts: after its icon, or at its words. */
     static int indent(boolean icon) {
         return icon ? 56 : 20;
@@ -590,9 +624,16 @@ final class Ui {
         return new IconDrawable(kind, color);
     }
 
+    /** Community's own icons; any other kind is one of the menu's line icons (shield, code, lock). */
+    private static final java.util.Set<String> OWN = new java.util.HashSet<>(java.util.Arrays.asList(TROPHY, PERSON,
+            SHARE, STAR, STAR_OUTLINE, SEARCH, COPY, FLAG, PLUS, GOOGLE, GITHUB, LINK, SEND, CHEVRON, CHECK, INFO,
+            SHIELD, OUT, TRASH, CLOSE, PEOPLE, PLUS_SMALL));
+
     ImageView iconView(String kind, int color, int sizeDp) {
         ImageView i = new ImageView(activity);
-        i.setImageDrawable(icon(kind, color));
+        Drawable line = OWN.contains(kind) ? null
+                : app.southstar21.extension.instagram.settings.PatchIcons.line(kind, color, density, sizeDp);
+        i.setImageDrawable(line != null ? line : icon(kind, color));
         i.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
         return i;
     }
