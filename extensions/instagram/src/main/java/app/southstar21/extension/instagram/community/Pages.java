@@ -117,7 +117,7 @@ public final class Pages {
         t.setPadding(0, ui.dp(14), 0, 0);
         card.addView(t);
         TextView s = ui.text("To use it, patch Instagram again with the Community themes patch turned on. "
-                + "It's off by default, so nothing goes to the server unless you choose it.", 14, ui.text2, false);
+                + "Nothing goes to the server until you open Community and agree.", 14, ui.text2, false);
         s.setGravity(Gravity.CENTER);
         s.setPadding(0, ui.dp(6), 0, 0);
         card.addView(s);
