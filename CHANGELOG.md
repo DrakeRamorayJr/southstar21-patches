@@ -1,3 +1,13 @@
+## [1.7.0-dev.8](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.7...v1.7.0-dev.8) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* Keep the solid bar's Reels seek bar right on top of the bar ([741c002](https://github.com/southstar21dev/southstar21-patches/commit/741c0023d9c5af68006583e30962d7221c73faa3)), closes [#44](https://github.com/southstar21dev/southstar21-patches/issues/44)
+
+### ✨ New Features
+
+* Put Community at the top of the settings menu ([d280b03](https://github.com/southstar21dev/southstar21-patches/commit/d280b030256bf03dfa0d47b0cf30031f8f74fdf7))
+
 ## [1.7.0-dev.7](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.6...v1.7.0-dev.7) (2026-12-05)
 
 ### 🐛 Bug Fixes
