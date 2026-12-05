@@ -157,7 +157,14 @@ final class ShareGlassDrawable extends Drawable {
      */
     private int visibleHeight(Rect b) {
         host.getLocationInWindow(loc);
-        return Math.max(0, host.getRootView().getHeight() - (loc[1] + b.top));
+        return Math.max(0, Math.round((host.getRootView().getHeight() - loc[1]) / scaleOf(host)) - b.top);
+    }
+
+    /** How much smaller than its own size {@code v} shows on screen: 1 unless an ancestor is scaled. */
+    private static float scaleOf(View v) {
+        float scale = 1f;
+        for (Object p = v; p instanceof View; p = ((View) p).getParent()) scale *= ((View) p).getScaleX();
+        return scale > 0f ? scale : 1f;
     }
 
     @Override
@@ -203,10 +210,12 @@ final class ShareGlassDrawable extends Drawable {
         float blur = BLUR_DP * frost * density;
         // What the blur reaches past the sheet's edges, limited to the window.
         View root = host.getRootView();
-        float left = Math.max(-blur, -loc[0]);
-        float top = Math.max(-blur, -loc[1]);
-        float right = Math.min(w + blur, root.getWidth() - loc[0]);
-        float bottom = Math.min(h + blur, root.getHeight() - loc[1]);
+        // The window's edges in the host's own units: the Glass studio shows it scaled down.
+        float scale = scaleOf(host);
+        float left = Math.max(-blur, -loc[0] / scale);
+        float top = Math.max(-blur, -loc[1] / scale);
+        float right = Math.min(w + blur, (root.getWidth() - loc[0]) / scale);
+        float bottom = Math.min(h + blur, (root.getHeight() - loc[1]) / scale);
         if (right <= left || bottom <= top) {
             left = 0;
             top = 0;
@@ -326,6 +335,9 @@ final class ShareGlassDrawable extends Drawable {
                 drawWithoutSurfaces(rc, child);
                 rc.restoreToCount(save);
             }
+            // A preview is a world of its own: what's around it (the studio's cards, the other
+            // previews) isn't behind the sheet, and is laid out at another scale.
+            if (p instanceof NavbarPreview) break;
             // Up a level: the host's position in the grandparent's coordinates.
             px += p.getLeft() + p.getTranslationX() - p.getScrollX();
             py += p.getTop() + p.getTranslationY() - p.getScrollY();

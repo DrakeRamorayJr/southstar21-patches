@@ -182,7 +182,7 @@ public final class LiquidGlassNavBarPatch {
                             NavbarStyle.SELECTION_INSET))
             // The liquid glass is tuned in the garage, opened from its card in the header.
             .studio("Glass garage",
-                    (activity, focus, onClose) -> GlassGarage.open(activity, null, onClose, focus),
+                    (activity, focus, onClose, from) -> GlassGarage.open(activity, null, onClose, focus),
                     new SettingsGroup("Style", "The southstar21 style moves differently: the bar shrinks back "
                             + "and leans under your finger and the selection becomes a drop of glass.",
                             SOUTHSTAR21_STYLE),

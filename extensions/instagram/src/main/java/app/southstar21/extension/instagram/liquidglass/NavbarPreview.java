@@ -430,6 +430,18 @@ final class NavbarPreview extends FrameLayout {
 
         /** Reels: the bar turns to clearer glass. */
         boolean clear();
+
+        /** Header: the title turns white over the posts. */
+        boolean whiteTitle();
+
+        /** Reels: up behind the status bar. */
+        boolean fullScreen();
+
+        /** Share menu: glass buttons (Add to story and the rest). */
+        boolean shareButtons();
+
+        /** Comments: a glass text field. */
+        boolean commentsField();
     }
 
     /** The Glass studio's preview of one part, still until {@link #studioChanged()}. */
@@ -447,6 +459,8 @@ final class NavbarPreview extends FrameLayout {
                 : part == GlassLook.SHARE ? LiquidGlassNavBarPatch.GLASS_SHARE_MENU
                 : LiquidGlassNavBarPatch.GLASS_COMMENTS;
         NavbarPreview preview = new NavbarPreview(activity, setting, null, studio);
+        // The header's preview: scrolled down a little, so a photo sits under the glass.
+        if (part == GlassLook.HEADER) preview.feed.scroll = 200 * preview.density;
         preview.still();
         preview.studioFrames = STILL_FRAMES;
         return preview;
@@ -1323,7 +1337,11 @@ final class NavbarPreview extends FrameLayout {
                 @Override
                 protected void onDraw(Canvas canvas) {
                     int ink = dark ? Color.WHITE : 0xFF111111;
-                    if (opaque) canvas.drawColor(dark ? 0xFF0B0F14 : Color.WHITE);
+                    // Only its own area: the preview doesn't clip its children, so drawColor would fill all of it.
+                    if (opaque) {
+                        paint.setColor(dark ? 0xFF0B0F14 : Color.WHITE);
+                        canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+                    }
                     paint.setColor(ink);
                     paint.setTextSize(12 * density);
                     canvas.drawText("9:41", dp(16), statusH - dp(7), paint);
@@ -1331,7 +1349,15 @@ final class NavbarPreview extends FrameLayout {
                             statusH - dp(7), dp(3), dp(3), paint);
                     paint.setTextSize(19 * density);
                     paint.setTextAlign(Paint.Align.CENTER);
+                    // White title: white with a soft shadow, as Instagram's turns over the posts.
+                    boolean white = studio != null && !opaque && studio.whiteTitle();
+                    if (white) {
+                        paint.setColor(Color.WHITE);
+                        paint.setShadowLayer(4f * density, 0f, 0.5f * density, 0x59000000);
+                    }
                     canvas.drawText("For you", getWidth() / 2f, statusH + rowH / 2f + dp(7), paint);
+                    paint.clearShadowLayer();
+                    paint.setColor(ink);
                     paint.setTextAlign(Paint.Align.LEFT);
                     if (group == null) drawIcons(canvas, paint, ink);
                 }
@@ -1458,15 +1484,11 @@ final class NavbarPreview extends FrameLayout {
             sheet = new View(activity) {
                 private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final RectF r = new RectF();
-                /** The avatars' gradients, made for one width (the share row) or once (the comments). */
-                private final LinearGradient[] avatarShaders = new LinearGradient[4];
-                private float shadersW = -1f;
-                private LinearGradient[] commentShaders;
 
                 @Override
                 protected void onDraw(Canvas canvas) {
-                    float w = getWidth(), u = density;
-                    int ink = dark ? Color.WHITE : 0xFF111111;
+                    float w = getWidth(), h = getHeight(), u = density;
+                    int ink = igInk(), sub = igSub();
                     // On glass the fields are lighter glass; on the plain sheet, grey.
                     int field = glassy ? (dark ? 0x2EFFFFFF : 0x66FFFFFF) : (dark ? 0xFF2C2C2E : 0xFFEFEFF2);
                     paint.setStyle(Paint.Style.FILL);
@@ -1474,84 +1496,85 @@ final class NavbarPreview extends FrameLayout {
                     r.set(w / 2 - 18 * u, 8 * u, w / 2 + 18 * u, 12 * u);
                     canvas.drawRoundRect(r, 2 * u, 2 * u, paint);
                     if (comments) {
-                        drawComments(canvas, w, u, ink, field);
+                        drawComments(canvas, w, h, u, ink, sub, field);
                         return;
                     }
+                    // Search, then the people to send to, then what else it can do.
                     paint.setColor(field);
                     r.set(16 * u, 22 * u, w - 16 * u, 50 * u);
-                    canvas.drawRoundRect(r, 14 * u, 14 * u, paint);
-                    paint.setColor(dark ? 0xFF98989F : 0xFF8E8E93);
-                    paint.setTextSize(13 * u);
-                    canvas.drawText("Search", 38 * u, 41 * u, paint);
-                    int[][] avatars = {{0xFFFF7E5F, 0xFFFEB47B}, {0xFF2193B0, 0xFF6DD5ED},
-                            {0xFF8E2DE2, 0xFF4A00E0}, {0xFF11998E, 0xFF38EF7D}};
-                    float step = (w - 32 * u) / 4f;
-                    if (shadersW != w) {
-                        shadersW = w;
-                        for (int i = 0; i < 4; i++) {
-                            float cx = 16 * u + step * (i + 0.5f);
-                            avatarShaders[i] = new LinearGradient(cx - 22 * u, 62 * u, cx + 22 * u, 106 * u,
-                                    avatars[i][0], avatars[i][1], Shader.TileMode.CLAMP);
+                    canvas.drawRoundRect(r, 10 * u, 10 * u, paint);
+                    igIcon(canvas, IG_SEARCH, 26 * u, 28 * u, 16 * u, sub);
+                    igWords(canvas, "Search", 48 * u, 41 * u, 13, sub, false);
+                    float step = (w - 16 * u) / 4f;
+                    float actionsTop = h - 62 * u;
+                    int person = 0;
+                    // Smaller faces on the short sheet of the demos, so a row of them fits.
+                    float face = h < 250 * u ? 18 * u : 24 * u;
+                    for (float rowTop = 58 * u; rowTop + face * 2 + 20 * u <= actionsTop - 2 * u; rowTop += face * 2 + 28 * u) {
+                        for (int i = 0; i < 4; i++, person++) {
+                            float cx = 8 * u + step * (i + 0.5f);
+                            igAvatar(canvas, cx, rowTop + face, face, person);
+                            String name = IG_USERS[person % IG_USERS.length];
+                            if (person >= IG_USERS.length) name = name.replace('.', '_') + "2";
+                            igText.setTextAlign(Paint.Align.CENTER);
+                            igWords(canvas, fit(name, step - 6 * u, 11), cx, rowTop + face * 2 + 14 * u, 11, ink, false);
+                            igText.setTextAlign(Paint.Align.LEFT);
                         }
                     }
+                    paint.setColor(dark ? 0x26FFFFFF : 0x1A000000);
+                    canvas.drawRect(0, actionsTop - 4 * u, w, actionsTop - 4 * u + Math.max(1f, 0.5f * u), paint);
+                    String[] labels = {"Add to story", "Copy link", "Share", "Download"};
+                    int[] icons = {IG_ADD, IG_LINK, IG_SHARE, IG_DOWNLOAD};
                     for (int i = 0; i < 4; i++) {
-                        float cx = 16 * u + step * (i + 0.5f);
-                        paint.setShader(avatarShaders[i]);
-                        canvas.drawCircle(cx, 84 * u, 22 * u, paint);
-                        paint.setShader(null);
-                        paint.setColor(ink);
-                        r.set(cx - 18 * u, 112 * u, cx + 18 * u, 117 * u);
-                        canvas.drawRoundRect(r, 2.5f * u, 2.5f * u, paint);
-                        // The action row: grey circles, glass ones on the glass sheet.
-                        paint.setColor(field);
-                        canvas.drawCircle(cx, 148 * u, 20 * u, paint);
-                        paint.setColor(ink);
-                        canvas.drawCircle(cx, 148 * u, 4 * u, paint);
+                        float cx = 8 * u + step * (i + 0.5f);
+                        // The action buttons: grey circles, glass ones on the glass sheet with Glass buttons on.
+                        paint.setColor(glassy && studio != null && !studio.shareButtons() ? solidField() : field);
+                        canvas.drawCircle(cx, actionsTop + 20 * u, 19 * u, paint);
+                        igIcon(canvas, icons[i], cx - 10 * u, actionsTop + 10 * u, 20 * u, ink);
+                        igText.setTextAlign(Paint.Align.CENTER);
+                        igWords(canvas, fit(labels[i], step - 4 * u, 10), cx, actionsTop + 54 * u, 10, ink, false);
+                        igText.setTextAlign(Paint.Align.LEFT);
                     }
                 }
 
-                /** A title, three comments with a heart each, and the field to type in. */
-                private void drawComments(Canvas canvas, float w, float u, int ink, int field) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(ink);
-                    paint.setTextSize(13 * u);
-                    paint.setTextAlign(Paint.Align.CENTER);
-                    canvas.drawText("Comments", w / 2, 34 * u, paint);
-                    paint.setTextAlign(Paint.Align.LEFT);
-                    int[][] avatars = {{0xFFFF7E5F, 0xFFFEB47B}, {0xFF2193B0, 0xFF6DD5ED}, {0xFF8E2DE2, 0xFF4A00E0}};
-                    float[] lengths = {0.55f, 0.75f, 0.4f};
-                    int faint = (ink & 0x00FFFFFF) | 0x8C000000;
-                    if (commentShaders == null) {
-                        commentShaders = new LinearGradient[3];
-                        for (int i = 0; i < 3; i++) {
-                            float cy = 48 * u + i * 30 * u + 11 * u;
-                            commentShaders[i] = new LinearGradient(18 * u, cy - 11 * u, 40 * u, cy + 11 * u,
-                                    avatars[i][0], avatars[i][1], Shader.TileMode.CLAMP);
-                        }
-                    }
-                    for (int i = 0; i < 3; i++) {
-                        float top = 48 * u + i * 30 * u;
-                        float cy = top + 11 * u;
-                        paint.setShader(commentShaders[i]);
-                        canvas.drawCircle(29 * u, cy, 11 * u, paint);
-                        paint.setShader(null);
-                        paint.setColor(ink);
-                        r.set(50 * u, top + 3 * u, 50 * u + 70 * u, top + 8 * u);
-                        canvas.drawRoundRect(r, 2.5f * u, 2.5f * u, paint);
-                        paint.setColor(faint);
-                        r.set(50 * u, top + 13 * u, 50 * u + (w - 110 * u) * lengths[i], top + 18 * u);
-                        canvas.drawRoundRect(r, 2.5f * u, 2.5f * u, paint);
-                        paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeWidth(1.5f * u);
-                        canvas.drawCircle(w - 28 * u, cy, 6 * u, paint);
-                        paint.setStyle(Paint.Style.FILL);
+                /** Instagram's own grey for buttons and fields, where they aren't glass. */
+                private int solidField() {
+                    return dark ? 0xFF363638 : 0xFFEFEFF2;
+                }
+
+                /** Shortens {@code words} to fit {@code max} px at {@code sizeDp}. */
+                private String fit(String words, float max, float sizeDp) {
+                    igText.setTextSize(sizeDp * density);
+                    if (igText.measureText(words) <= max) return words;
+                    int n = igText.breakText(words, true, max - igText.measureText("..."), null);
+                    return words.substring(0, Math.max(1, n)) + "...";
+                }
+
+                /** The title, comments with a heart each, and the field to type in. */
+                private void drawComments(Canvas canvas, float w, float h, float u, int ink, int sub, int field) {
+                    igText.setTextAlign(Paint.Align.CENTER);
+                    igWords(canvas, "Comments", w / 2, 36 * u, 14, ink, true);
+                    igText.setTextAlign(Paint.Align.LEFT);
+                    String[] said = {"This view is unreal", "Saving this for my next trip",
+                            "The colors here!", "Where is this?", "Need to go back"};
+                    String[] when = {"2h", "1h", "48m", "20m", "5m"};
+                    float fieldTop = h - 44 * u;
+                    int i = 0;
+                    for (float top = 52 * u; top + 44 * u <= fieldTop && i < said.length; top += 50 * u, i++) {
+                        igAvatar(canvas, 30 * u, top + 16 * u, 15 * u, i + 1);
+                        float x = igWords(canvas, IG_USERS[(i + 1) % IG_USERS.length], 54 * u, top + 10 * u, 12, ink, true);
+                        igWords(canvas, "  " + when[i], x, top + 10 * u, 12, sub, false);
+                        igWords(canvas, fit(said[i], w - 100 * u, 13), 54 * u, top + 27 * u, 13, ink, false);
+                        igWords(canvas, "Reply", 54 * u, top + 42 * u, 11, sub, true);
+                        igIcon(canvas, IG_HEART, w - 36 * u, top + 8 * u, 16 * u, sub);
                     }
                     // The field: a glass capsule on the glass sheet, a grey one on the plain sheet.
-                    paint.setColor(field);
-                    r.set(16 * u, 144 * u, w - 16 * u, 172 * u);
+                    igAvatar(canvas, 30 * u, fieldTop + 18 * u, 14 * u, 4);
+                    paint.setColor(glassy && studio != null && !studio.commentsField() ? solidField() : field);
+                    r.set(52 * u, fieldTop + 4 * u, w - 16 * u, fieldTop + 32 * u);
                     canvas.drawRoundRect(r, 14 * u, 14 * u, paint);
-                    paint.setColor(dark ? 0xFF98989F : 0xFF8E8E93);
-                    canvas.drawText("Add a comment...", 32 * u, 163 * u, paint);
+                    igWords(canvas, fit("Add a comment for " + IG_USERS[0] + "...", w - 90 * u, 13),
+                            66 * u, fieldTop + 23 * u, 13, sub, false);
                 }
             };
             glass = new ShareGlassDrawable(sheet, density);
@@ -1559,7 +1582,9 @@ final class NavbarPreview extends FrameLayout {
             glass.setSkip(dim);
             float corner = ShareGlassDrawable.CORNER_DP * density;
             plain.setCornerRadii(new float[]{corner, corner, corner, corner, 0, 0, 0, 0});
-            addView(sheet, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180), Gravity.BOTTOM));
+            // Taller in the studio, about as tall as Instagram's own, where the sheet is the subject.
+            addView(sheet, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(studio != null ? 300 : 180),
+                    Gravity.BOTTOM));
             // The bar has elevation for its shadow, which would draw it over the sheet: lift the
             // dimmer and the sheet above it, without shadows of their own.
             for (View v : new View[]{dim, sheet}) {
@@ -1585,6 +1610,407 @@ final class NavbarPreview extends FrameLayout {
             dim.setAlpha(f);
             sheet.invalidate();
         }
+    }
+
+    // endregion
+
+    // region Instagram look
+
+    /**
+     * Pieces of Instagram's own screens for the Glass studio's previews, so the glass shows over
+     * what it covers in the app: photos (drawn landscapes), avatars, the icons and the words.
+     * The people and their words are made up.
+     */
+    static final int IG_HEART = 0, IG_COMMENT = 1, IG_SEND = 2, IG_SAVE = 3, IG_MORE = 4, IG_PLUS = 5,
+            IG_LINK = 6, IG_SHARE = 7, IG_DOWNLOAD = 8, IG_MUSIC = 9, IG_CAMERA = 10, IG_SEARCH = 11, IG_ADD = 12;
+    private static final String[] IG_USERS = {"maya.lens", "the.wanderer", "noor.cooks", "leo_rides", "sam.studio"};
+    private static final String[] IG_PLACES = {"Lake Bled", "Algarve, Portugal", "Downtown", "The Dolomites"};
+    private static final String[] IG_CAPTIONS = {"Golden hour never misses", "Salt water and slow mornings",
+            "City lights after the rain", "Weekend somewhere green"};
+    private static final int[][] IG_TONES = {{0xFFF4D3B5, 0xFFC08560}, {0xFFC9DAF0, 0xFF5D80B8},
+            {0xFFF6C9D4, 0xFFC25D80}, {0xFFCDE8CF, 0xFF4F9A66}, {0xFFE6DAF6, 0xFF8664C4}};
+    private final Paint igPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint igText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path igPath = new Path();
+    private final RectF igRect = new RectF();
+
+    private int igInk() {
+        return dark ? Color.WHITE : 0xFF000000;
+    }
+
+    private int igSub() {
+        return dark ? 0xFFA8A8A8 : 0xFF737373;
+    }
+
+    /** Text at {@code x, y} (baseline), returning where it ends. */
+    private float igWords(Canvas c, String words, float x, float y, float sizeDp, int color, boolean bold) {
+        igText.setTextSize(sizeDp * density);
+        igText.setColor(color);
+        igText.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.BOLD) : Typeface.DEFAULT);
+        c.drawText(words, x, y, igText);
+        return x + igText.measureText(words);
+    }
+
+    /** Someone's round picture: a soft background and a head and shoulders. */
+    private void igAvatar(Canvas c, float cx, float cy, float r, int seed) {
+        int[] tone = IG_TONES[Math.floorMod(seed, IG_TONES.length)];
+        int save = c.save();
+        igPath.reset();
+        igPath.addCircle(cx, cy, r, Path.Direction.CW);
+        c.clipPath(igPath);
+        igPaint.setShader(null);
+        igPaint.setStyle(Paint.Style.FILL);
+        igPaint.setColor(tone[0]);
+        c.drawCircle(cx, cy, r, igPaint);
+        igPaint.setColor(tone[1]);
+        c.drawCircle(cx, cy - r * 0.16f, r * 0.38f, igPaint);
+        igRect.set(cx - r * 0.78f, cy + r * 0.34f, cx + r * 0.78f, cy + r * 1.5f);
+        c.drawOval(igRect, igPaint);
+        c.restoreToCount(save);
+    }
+
+    /** The colorful ring of someone with a new story. */
+    private void igStoryRing(Canvas c, float cx, float cy, float r, float width) {
+        igPaint.setStyle(Paint.Style.STROKE);
+        igPaint.setStrokeWidth(width);
+        igPaint.setShader(new LinearGradient(cx - r, cy + r, cx + r, cy - r,
+                new int[]{0xFFFEDA75, 0xFFFA7E1E, 0xFFD62976, 0xFF962FBF}, null, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r, igPaint);
+        igPaint.setShader(null);
+        igPaint.setStyle(Paint.Style.FILL);
+    }
+
+    /** One of Instagram's line icons, {@code size} wide with its top left at {@code x, y}. */
+    private void igIcon(Canvas c, int kind, float x, float y, float size, int color) {
+        int save = c.save();
+        c.translate(x, y);
+        float s = size / 24f;
+        c.scale(s, s);
+        Paint p = igPaint;
+        p.setShader(null);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.9f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        Path path = igPath;
+        path.reset();
+        switch (kind) {
+            case IG_HEART:
+                path.moveTo(12f, 20.5f);
+                path.cubicTo(1.5f, 13f, 3.5f, 3.5f, 12f, 8f);
+                path.cubicTo(20.5f, 3.5f, 22.5f, 13f, 12f, 20.5f);
+                c.drawPath(path, p);
+                break;
+            case IG_COMMENT:
+                path.moveTo(20.6f, 15.9f);
+                path.arcTo(new RectF(2.8f, 2.8f, 21.2f, 21.2f), 25f, -295f, false);
+                path.lineTo(3.2f, 21f);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case IG_SEND:
+                path.moveTo(21.5f, 2.5f);
+                path.lineTo(2.5f, 9.5f);
+                path.lineTo(10f, 13.5f);
+                path.lineTo(13.8f, 21.2f);
+                path.close();
+                c.drawPath(path, p);
+                c.drawLine(10f, 13.5f, 21.5f, 2.5f, p);
+                break;
+            case IG_SAVE:
+                path.moveTo(5.5f, 3f);
+                path.lineTo(18.5f, 3f);
+                path.lineTo(18.5f, 21f);
+                path.lineTo(12f, 15.5f);
+                path.lineTo(5.5f, 21f);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case IG_MORE:
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 3; i++) c.drawCircle(5f + i * 7f, 12f, 1.7f, p);
+                break;
+            case IG_PLUS:
+                c.drawLine(12f, 5f, 12f, 19f, p);
+                c.drawLine(5f, 12f, 19f, 12f, p);
+                break;
+            case IG_ADD:
+                c.drawCircle(12f, 12f, 9f, p);
+                c.drawLine(12f, 7.5f, 12f, 16.5f, p);
+                c.drawLine(7.5f, 12f, 16.5f, 12f, p);
+                break;
+            case IG_LINK:
+                c.rotate(-45f, 12f, 12f);
+                RectF a = new RectF(2.5f, 8.5f, 13f, 15.5f), b = new RectF(11f, 8.5f, 21.5f, 15.5f);
+                c.drawRoundRect(a, 3.5f, 3.5f, p);
+                c.drawRoundRect(b, 3.5f, 3.5f, p);
+                break;
+            case IG_SHARE:
+                c.drawLine(12f, 3f, 12f, 15f, p);
+                path.moveTo(7.5f, 7.5f);
+                path.lineTo(12f, 3f);
+                path.lineTo(16.5f, 7.5f);
+                c.drawPath(path, p);
+                path.reset();
+                path.moveTo(6f, 11f);
+                path.lineTo(4.5f, 11f);
+                path.lineTo(4.5f, 21f);
+                path.lineTo(19.5f, 21f);
+                path.lineTo(19.5f, 11f);
+                path.lineTo(18f, 11f);
+                c.drawPath(path, p);
+                break;
+            case IG_DOWNLOAD:
+                c.drawLine(12f, 3f, 12f, 15.5f, p);
+                path.moveTo(7f, 11f);
+                path.lineTo(12f, 16f);
+                path.lineTo(17f, 11f);
+                c.drawPath(path, p);
+                c.drawLine(4.5f, 20.5f, 19.5f, 20.5f, p);
+                break;
+            case IG_MUSIC:
+                path.moveTo(9f, 17.5f);
+                path.lineTo(9f, 5.5f);
+                path.lineTo(19f, 3.5f);
+                path.lineTo(19f, 15.5f);
+                c.drawPath(path, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(6.8f, 17.5f, 2.4f, p);
+                c.drawCircle(16.8f, 15.5f, 2.4f, p);
+                break;
+            case IG_CAMERA:
+                c.drawRoundRect(new RectF(2.5f, 6f, 21.5f, 20f), 4f, 4f, p);
+                c.drawCircle(12f, 13f, 3.8f, p);
+                c.drawLine(8.5f, 3.8f, 15.5f, 3.8f, p);
+                break;
+            default:
+                c.drawCircle(10.5f, 10.5f, 6.8f, p);
+                c.drawLine(15.6f, 15.6f, 20.5f, 20.5f, p);
+                break;
+        }
+        p.setStyle(Paint.Style.FILL);
+        c.restoreToCount(save);
+    }
+
+    /** A photo: one of four drawn landscapes, filling {@code w x h} at {@code left, top}. */
+    private void igPhoto(Canvas c, float left, float top, float w, float h, int variant) {
+        int save = c.save();
+        c.clipRect(left, top, left + w, top + h);
+        c.translate(left, top);
+        Paint p = igPaint;
+        p.setStyle(Paint.Style.FILL);
+        switch (Math.floorMod(variant, 4)) {
+            case 0: { // A sunset over mountains and a lake.
+                float horizon = h * 0.62f;
+                p.setShader(new LinearGradient(0, 0, 0, horizon, new int[]{0xFF2E3A6E, 0xFFE07A5F, 0xFFF6BD60},
+                        new float[]{0f, 0.68f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, horizon, p);
+                p.setShader(new RadialGradient(w * 0.56f, h * 0.36f, h * 0.3f, 0x88FFE7A8, 0x00FFE7A8,
+                        Shader.TileMode.CLAMP));
+                c.drawCircle(w * 0.56f, h * 0.36f, h * 0.3f, p);
+                p.setShader(null);
+                p.setColor(0xFFFFEBB8);
+                c.drawCircle(w * 0.56f, h * 0.36f, h * 0.07f, p);
+                ridge(c, w, horizon, new float[]{0, .44f, .12f, .36f, .25f, .48f, .4f, .3f, .55f, .42f, .7f, .34f, .85f, .46f, 1, .38f},
+                        h, 0xFF7A5878);
+                ridge(c, w, horizon, new float[]{0, .5f, .18f, .56f, .32f, .47f, .5f, .58f, .68f, .5f, .86f, .57f, 1, .52f},
+                        h, 0xFF3E2F4D);
+                p.setShader(new LinearGradient(0, horizon, 0, h, 0xFFB57461, 0xFF2A2440, Shader.TileMode.CLAMP));
+                c.drawRect(0, horizon, w, h, p);
+                p.setShader(null);
+                p.setColor(0x55FFE3A0);
+                for (int i = 0; i < 6; i++) {
+                    float y = horizon + h * (0.03f + i * 0.05f), half = w * (0.12f - i * 0.016f);
+                    c.drawRect(w * 0.56f - half, y, w * 0.56f + half, y + h * 0.012f, p);
+                }
+                break;
+            }
+            case 1: { // A beach on a clear day.
+                p.setShader(new LinearGradient(0, 0, 0, h * 0.5f, 0xFF3F95DA, 0xFFC4E8F8, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h * 0.5f, p);
+                p.setShader(null);
+                p.setColor(0xCCFFFFFF);
+                c.drawOval(new RectF(w * 0.08f, h * 0.12f, w * 0.38f, h * 0.2f), p);
+                c.drawOval(new RectF(w * 0.2f, h * 0.08f, w * 0.44f, h * 0.17f), p);
+                c.drawOval(new RectF(w * 0.62f, h * 0.22f, w * 0.9f, h * 0.29f), p);
+                p.setShader(new LinearGradient(0, h * 0.5f, 0, h * 0.72f, 0xFF16679E, 0xFF35B2C2, Shader.TileMode.CLAMP));
+                c.drawRect(0, h * 0.5f, w, h * 0.72f, p);
+                p.setShader(new LinearGradient(0, h * 0.72f, 0, h, 0xFFF1DDB2, 0xFFD6B47E, Shader.TileMode.CLAMP));
+                c.drawRect(0, h * 0.72f, w, h, p);
+                p.setShader(null);
+                p.setColor(0xE6FFFFFF);
+                igPath.reset();
+                igPath.moveTo(0, h * 0.72f);
+                for (int i = 0; i <= 8; i++) {
+                    igPath.quadTo(w * (i + 0.5f) / 8f, h * (i % 2 == 0 ? 0.75f : 0.735f), w * (i + 1) / 8f, h * 0.725f);
+                }
+                igPath.lineTo(w, h * 0.705f);
+                igPath.lineTo(0, h * 0.705f);
+                igPath.close();
+                c.drawPath(igPath, p);
+                break;
+            }
+            case 2: { // A city at dusk.
+                p.setShader(new LinearGradient(0, 0, 0, h * 0.8f, new int[]{0xFF141A33, 0xFF5B3E7A, 0xFFE98A6B},
+                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, p);
+                p.setShader(null);
+                float[][] towers = {{0, .1f, .55f}, {.09f, .2f, .38f}, {.2f, .28f, .5f}, {.3f, .42f, .28f},
+                        {.43f, .52f, .44f}, {.53f, .66f, .2f}, {.67f, .76f, .4f}, {.77f, .9f, .3f}, {.9f, 1f, .5f}};
+                for (int i = 0; i < towers.length; i++) {
+                    float l = towers[i][0] * w, r = towers[i][1] * w, t = towers[i][2] * h;
+                    p.setColor(i % 2 == 0 ? 0xFF1B1828 : 0xFF241F35);
+                    c.drawRect(l, t, r, h, p);
+                    p.setColor(0xCCFFD27A);
+                    for (float y = t + h * 0.03f; y < h * 0.9f; y += h * 0.045f) {
+                        for (float x = l + w * 0.015f; x < r - w * 0.02f; x += w * 0.035f) {
+                            if (((int) (x * 7 + y * 3 + i * 5)) % 3 != 0) c.drawRect(x, y, x + w * 0.014f, y + h * 0.018f, p);
+                        }
+                    }
+                }
+                p.setColor(0xFF0E0C16);
+                c.drawRect(0, h * 0.9f, w, h, p);
+                break;
+            }
+            default: { // Green hills and a road.
+                p.setShader(new LinearGradient(0, 0, 0, h * 0.56f, 0xFF7FC0EC, 0xFFE6F3FB, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, p);
+                p.setShader(null);
+                ridge(c, w, h, new float[]{0, .5f, .2f, .42f, .45f, .5f, .7f, .4f, 1, .47f}, h, 0xFF84C46F);
+                ridge(c, w, h, new float[]{0, .66f, .3f, .58f, .6f, .66f, .85f, .6f, 1, .63f}, h, 0xFF4F9A4B);
+                p.setColor(0xFFE2D2A6);
+                igPath.reset();
+                igPath.moveTo(w * 0.44f, h);
+                igPath.cubicTo(w * 0.5f, h * 0.85f, w * 0.7f, h * 0.78f, w * 0.6f, h * 0.64f);
+                igPath.lineTo(w * 0.63f, h * 0.64f);
+                igPath.cubicTo(w * 0.76f, h * 0.78f, w * 0.62f, h * 0.88f, w * 0.66f, h);
+                igPath.close();
+                c.drawPath(igPath, p);
+                break;
+            }
+        }
+        p.setShader(null);
+        c.restoreToCount(save);
+    }
+
+    /** A ridge through {@code points} (x, y as fractions of w and h), filled down to {@code bottom}. */
+    private void ridge(Canvas c, float w, float bottom, float[] points, float h, int color) {
+        igPath.reset();
+        igPath.moveTo(0, bottom);
+        for (int i = 0; i < points.length; i += 2) igPath.lineTo(points[i] * w, points[i + 1] * h);
+        igPath.lineTo(w, bottom);
+        igPath.close();
+        igPaint.setShader(null);
+        igPaint.setColor(color);
+        c.drawPath(igPath, igPaint);
+    }
+
+    /** Instagram's home: the top row (unless a scene has its own), stories, then posts. */
+    private void drawInstagramHome(Canvas c, float scroll) {
+        float d = density, w = getWidth(), h = getHeight();
+        int ink = igInk(), sub = igSub();
+        c.drawColor(dark ? Color.BLACK : Color.WHITE);
+        float y = 68 * d - scroll;
+        float r = 27 * d, cy = y + 16 * d + r;
+        String[] names = {"Your story", IG_USERS[0], IG_USERS[1], IG_USERS[2], IG_USERS[3]};
+        for (int i = 0; i < names.length; i++) {
+            float cx = 18 * d + r + i * 74 * d;
+            if (i > 0) igStoryRing(c, cx, cy, r + 4.5f * d, 2.5f * d);
+            igAvatar(c, cx, cy, r, i + 4);
+            if (i == 0) {
+                igPaint.setColor(dark ? Color.BLACK : Color.WHITE);
+                c.drawCircle(cx + r * 0.72f, cy + r * 0.72f, 10 * d, igPaint);
+                igPaint.setColor(0xFF0095F6);
+                c.drawCircle(cx + r * 0.72f, cy + r * 0.72f, 8 * d, igPaint);
+                igIcon(c, IG_PLUS, cx + r * 0.72f - 6 * d, cy + r * 0.72f - 6 * d, 12 * d, Color.WHITE);
+            }
+            igText.setTextAlign(Paint.Align.CENTER);
+            igWords(c, names[i], cx, cy + r + 19 * d, 11, i == 0 ? sub : ink, false);
+            igText.setTextAlign(Paint.Align.LEFT);
+        }
+        y = cy + r + 34 * d;
+        for (int k = 0; y < h; k++) y = igPost(c, k, y, w, ink, sub);
+        if (!(scene instanceof HeaderScene)) {
+            // Its own top row: the scene's sheet rises over the page, the header stays put.
+            igPaint.setColor(dark ? Color.BLACK : Color.WHITE);
+            c.drawRect(0, 0, w, 68 * d, igPaint);
+            igWords(c, "9:41", 16 * d, 17 * d, 12, ink, true);
+            igText.setTextAlign(Paint.Align.CENTER);
+            igWords(c, "For you", w / 2f, 55 * d, 19, ink, true);
+            igText.setTextAlign(Paint.Align.LEFT);
+            igIcon(c, IG_PLUS, 18 * d, 36 * d, 24 * d, ink);
+            igIcon(c, IG_HEART, w - 42 * d, 36 * d, 24 * d, ink);
+        }
+    }
+
+    /** A post from its top: who posted it, the photo, the buttons and the words. Returns its end. */
+    private float igPost(Canvas c, int k, float top, float w, int ink, int sub) {
+        float d = density;
+        int who = Math.floorMod(k, IG_USERS.length);
+        igStoryRing(c, 32 * d, top + 27 * d, 18.5f * d, 1.8f * d);
+        igAvatar(c, 32 * d, top + 27 * d, 16 * d, who);
+        igWords(c, IG_USERS[who], 58 * d, top + 24 * d, 13.5f, ink, true);
+        igWords(c, IG_PLACES[Math.floorMod(k, 4)], 58 * d, top + 40 * d, 11.5f, ink, false);
+        igIcon(c, IG_MORE, w - 38 * d, top + 15 * d, 24 * d, ink);
+        float photoTop = top + 54 * d;
+        igPhoto(c, 0, photoTop, w, w * 1.1f, k);
+        float ay = photoTop + w * 1.1f + 10 * d;
+        igIcon(c, IG_HEART, 12 * d, ay, 26 * d, ink);
+        igIcon(c, IG_COMMENT, 50 * d, ay, 26 * d, ink);
+        igIcon(c, IG_SEND, 88 * d, ay, 26 * d, ink);
+        igIcon(c, IG_SAVE, w - 38 * d, ay, 26 * d, ink);
+        float line = ay + 48 * d;
+        igWords(c, String.format(java.util.Locale.US, "%,d likes", 1204 + k * 377), 14 * d, line, 13.5f, ink, true);
+        line += 20 * d;
+        float x = igWords(c, IG_USERS[who], 14 * d, line, 13.5f, ink, true);
+        igWords(c, " " + IG_CAPTIONS[Math.floorMod(k, 4)], x, line, 13.5f, ink, false);
+        line += 20 * d;
+        igWords(c, "View all " + (24 + k * 7) + " comments", 14 * d, line, 13.5f, sub, false);
+        line += 18 * d;
+        igWords(c, (2 + k) + " hours ago", 14 * d, line, 11, sub, false);
+        return line + 22 * d;
+    }
+
+    /** A reel's words and buttons over its photo, ending at {@code bottom}. */
+    private void igReelChrome(Canvas c, int k, float w, float bottom) {
+        float d = density;
+        int who = Math.floorMod(k + 1, IG_USERS.length);
+        igText.setShadowLayer(3 * d, 0, 1 * d, 0x66000000);
+        igWords(c, "Reels", 16 * d, 42 * d, 21, Color.WHITE, true);
+        igIcon(c, IG_CAMERA, w - 42 * d, 22 * d, 26 * d, Color.WHITE);
+        String[] counts = {"12.4K", "318", "1,205"};
+        int[] icons = {IG_HEART, IG_COMMENT, IG_SEND};
+        float x = w - 40 * d;
+        float y = bottom - 264 * d;
+        for (int i = 0; i < 3; i++) {
+            igIcon(c, icons[i], x, y, 28 * d, Color.WHITE);
+            igText.setTextAlign(Paint.Align.CENTER);
+            igWords(c, counts[i], x + 14 * d, y + 46 * d, 12, Color.WHITE, true);
+            igText.setTextAlign(Paint.Align.LEFT);
+            y += 66 * d;
+        }
+        igIcon(c, IG_MORE, x, y, 28 * d, Color.WHITE);
+        // The sound's cover, bottom right.
+        igPaint.setColor(Color.WHITE);
+        igRect.set(x + 1 * d, bottom - 36 * d, x + 27 * d, bottom - 10 * d);
+        c.drawRoundRect(igRect, 6 * d, 6 * d, igPaint);
+        igPhoto(c, x + 3 * d, bottom - 34 * d, 22 * d, 22 * d, k + 2);
+        igAvatar(c, 30 * d, bottom - 84 * d, 15 * d, who);
+        float end = igWords(c, IG_USERS[who], 54 * d, bottom - 79 * d, 13.5f, Color.WHITE, true);
+        igPaint.setStyle(Paint.Style.STROKE);
+        igPaint.setStrokeWidth(1 * d);
+        igPaint.setColor(0xCCFFFFFF);
+        igRect.set(end + 10 * d, bottom - 95 * d, end + 66 * d, bottom - 73 * d);
+        c.drawRoundRect(igRect, 7 * d, 7 * d, igPaint);
+        igPaint.setStyle(Paint.Style.FILL);
+        igText.setTextAlign(Paint.Align.CENTER);
+        igWords(c, "Follow", igRect.centerX(), bottom - 80 * d, 12, Color.WHITE, true);
+        igText.setTextAlign(Paint.Align.LEFT);
+        igWords(c, IG_CAPTIONS[Math.floorMod(k, 4)], 16 * d, bottom - 48 * d, 13.5f, Color.WHITE, false);
+        igIcon(c, IG_MUSIC, 16 * d, bottom - 32 * d, 13 * d, Color.WHITE);
+        igWords(c, IG_USERS[who] + "  Original audio", 34 * d, bottom - 21 * d, 12, Color.WHITE, false);
+        igText.clearShadowLayer();
     }
 
     // endregion
@@ -1775,7 +2201,8 @@ final class NavbarPreview extends FrameLayout {
             int faint = dark ? 0xFF3A3A3C : 0xFFDADADF;
             canvas.drawColor(dark ? 0xFF0B0F14 : Color.WHITE);
             // Scene demos use bold colors, so there's always something to see under the glass.
-            int kind = demo != null ? (demo.video ? 3 : scene != null ? 2 : 0)
+            // The studio's previews show Instagram's own screens, as the glass sits on them there.
+            int kind = demo != null ? (demo.video ? 3 : studio != null ? 6 : scene != null ? 2 : 0)
                     : garageBackdrop >= 0 ? garageBackdrop : backdrop;
             if (demo != null && demo.reels) {
                 drawReels(canvas);
@@ -1837,6 +2264,10 @@ final class NavbarPreview extends FrameLayout {
             }
             if (kind == 5) {
                 drawPoster(canvas);
+                return;
+            }
+            if (kind == 6) {
+                drawInstagramHome(canvas, scroll);
                 return;
             }
             float post = (kind == 1 ? 200f : POST) * density;
@@ -2112,6 +2543,21 @@ final class NavbarPreview extends FrameLayout {
                 drawReelChrome(canvas, k, w, strip ? pageH - (h - stripTop) : pageH - dp(8));
                 canvas.restoreToCount(save);
             }
+            if (studio != null) {
+                // The status bar: over the reel when it's full screen, else on black above it.
+                int statusH = dp(24);
+                if (!(strip && studio.fullScreen())) {
+                    paint.setShader(null);
+                    paint.setColor(Color.BLACK);
+                    canvas.drawRect(0, 0, w, statusH, paint);
+                }
+                igText.setShadowLayer(3 * d, 0, 1 * d, 0x66000000);
+                igWords(canvas, "9:41", dp(16), statusH - dp(7), 12, Color.WHITE, true);
+                igText.clearShadowLayer();
+                paint.setColor(Color.WHITE);
+                rect.set(w - dp(40), statusH - dp(15), w - dp(16), statusH - dp(7));
+                canvas.drawRoundRect(rect, dp(3), dp(3), paint);
+            }
         }
 
         private android.graphics.RenderNode reelNode(int slot, int w, int h) {
@@ -2168,6 +2614,14 @@ final class NavbarPreview extends FrameLayout {
         /** A reel's video: bold diagonal bands and a ball, in colors of its own. */
         private void drawReelVideo(Canvas canvas, int index, int w, int h) {
             float d = density;
+            if (studio != null) {
+                // A photo, darker towards the bottom where the words sit, as on Instagram.
+                igPhoto(canvas, 0, 0, w, h, index + 1);
+                paint.setShader(new LinearGradient(0, h * 0.55f, 0, h, 0, 0x73000000, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, h * 0.55f, w, h, paint);
+                paint.setShader(null);
+                return;
+            }
             float t = (System.nanoTime() % 60_000_000_000L) / 1e9f;
             if (reelShadersW != w || reelShadersH != h) {
                 reelShadersW = w;
@@ -2202,6 +2656,10 @@ final class NavbarPreview extends FrameLayout {
         /** The name, caption and button column, ending at {@code bottom}. */
         private void drawReelChrome(Canvas canvas, int index, int w, int bottom) {
             float d = density;
+            if (studio != null) {
+                igReelChrome(canvas, index, w, bottom);
+                return;
+            }
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
             postShaders();

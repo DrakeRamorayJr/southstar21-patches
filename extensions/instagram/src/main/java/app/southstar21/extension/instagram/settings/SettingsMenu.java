@@ -1643,7 +1643,10 @@ public final class SettingsMenu {
     /** Opens a patch's full screen editor that is its page; the list refreshes once it closes. */
     private void openStudio(PatchSettings patch, Setting focus) {
         try {
-            patch.studio.open(activity, focus, this::replaceTop);
+            // A patch's row hands over its icon, which flies into the studio.
+            View from = sharedIcon;
+            sharedIcon = null;
+            patch.studio.open(activity, focus, this::replaceTop, from);
         } catch (Throwable t) {
             android.util.Log.e("southstar21", "Editor failed", t);
         }
@@ -2185,7 +2188,7 @@ public final class SettingsMenu {
                 push(() -> buildPatchPage(hit.patch), true);
                 v.postDelayed(() -> {
                     try {
-                        hit.patch.studio.open(activity, s, this::replaceTop);
+                        hit.patch.studio.open(activity, s, this::replaceTop, null);
                     } catch (Throwable t) {
                         android.util.Log.e("southstar21", "Editor failed", t);
                     }

@@ -21,6 +21,7 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
+import app.southstar21.extension.instagram.settings.PatchIcons;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -66,7 +67,13 @@ final class GlassStudio {
     private final List<Setting> settings = new ArrayList<>();
 
     private Dialog dialog;
+    /** The window's content: the page ({@link #root}), and over it the patch's icon in flight. */
+    private FrameLayout host;
     private FrameLayout root;
+    /** The patch's icon on the home row it was opened from (it flies in from there), or null. */
+    private final View fromIcon;
+    /** The patch's icon here, in the switch card at the top. */
+    private ImageView headTile;
     private ScrollView scroll;
     private TextView subtitle, partName, apply;
     private LinearLayout dots, styleRow, glassCard, partCard, masterCard;
@@ -77,8 +84,9 @@ final class GlassStudio {
     private int part;
     private boolean comparing, closing;
 
-    private GlassStudio(Activity activity, int part, Runnable onClose) {
+    private GlassStudio(Activity activity, int part, Runnable onClose, View fromIcon) {
         this.activity = activity;
+        this.fromIcon = fromIcon;
         this.p = Fluid.Palette.of(activity);
         this.density = activity.getResources().getDisplayMetrics().density;
         this.onClose = onClose;
@@ -108,9 +116,12 @@ final class GlassStudio {
         draft.putAll(stored);
     }
 
-    /** Opens the studio, on the part that has {@code focus} if it's one of them. */
-    static void open(Activity activity, Setting focus, Runnable onClose) {
-        GlassStudio studio = new GlassStudio(activity, partOf(focus), onClose);
+    /**
+     * Opens the studio, on the part that has {@code focus} if it's one of them. {@code fromIcon}
+     * is the patch's icon it was opened from, which flies into the studio's own, or null.
+     */
+    static void open(Activity activity, Setting focus, Runnable onClose, View fromIcon) {
+        GlassStudio studio = new GlassStudio(activity, partOf(focus), onClose, fromIcon);
         studio.show();
     }
 
@@ -224,8 +235,17 @@ final class GlassStudio {
         FrameLayout top = new FrameLayout(activity);
         top.addView(Fluid.roundButton(activity, p, Fluid.Icon.BACK, "Back", this::requestClose),
                 new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL));
-        top.addView(Fluid.roundButton(activity, p, Fluid.Icon.RESET, "Reset to defaults", this::resetAll),
-                new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL));
+        // What each thing does, then Reset.
+        LinearLayout tools = new LinearLayout(activity);
+        View help = Fluid.roundButton(activity, p, Fluid.Icon.RESET, "What each thing does", this::showHelp);
+        ((ImageView) ((FrameLayout) help).getChildAt(0)).setImageDrawable(
+                PatchIcons.line("help", p.icon, density, 22, 1.9f));
+        tools.addView(help, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        resetLp.leftMargin = dp(8);
+        tools.addView(Fluid.roundButton(activity, p, Fluid.Icon.RESET, "Reset to defaults", this::resetAll), resetLp);
+        top.addView(tools, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                Gravity.END | Gravity.CENTER_VERTICAL));
         top.setPadding(dp(14), 0, dp(14), 0);
         root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.TOP));
 
@@ -261,7 +281,10 @@ final class GlassStudio {
 
         buildContent(list);
 
-        dialog.setContentView(root);
+        host = new FrameLayout(activity);
+        host.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.setContentView(host);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -285,6 +308,22 @@ final class GlassStudio {
         root.setScaleX(0.94f);
         root.setScaleY(0.94f);
         dialog.show();
+        // The patch's icon flies in from its row once the page is laid out.
+        if (fromIcon != null) {
+            root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    root.getViewTreeObserver().removeOnPreDrawListener(this);
+                    // After the first frame, which is a heavy one: started now, it would skip ahead.
+                    // Its landing spot stays empty until then.
+                    if (headTile != null) headTile.setAlpha(0f);
+                    root.post(() -> root.postOnAnimation(() -> {
+                        if (!flyIcon(true, null) && headTile != null) headTile.setAlpha(1f);
+                    }));
+                    return true;
+                }
+            });
+        }
         root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420)
                 .setInterpolator(new PathInterpolator(0.25f, 1f, 0.35f, 1f))
                 // Over the whole screen now: the stages under it pause.
@@ -307,10 +346,65 @@ final class GlassStudio {
         closing = true;
         // What's under the studio shows again as it fades away.
         uncoverMenu();
+        Runnable dismiss = () -> {
+            if (dialog.isShowing()) dialog.dismiss();
+        };
+        // The icon flies back into its row as the studio fades; it closes once it has landed.
+        boolean flying = flyIcon(false, dismiss);
         root.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(220).setInterpolator(EASE)
-                .withEndAction(() -> {
-                    if (dialog.isShowing()) dialog.dismiss();
-                }).start();
+                .withEndAction(flying ? null : dismiss).start();
+    }
+
+    /**
+     * Flies a copy of the patch's icon between its home row and the studio's switch card, over
+     * the page, hiding both icons meanwhile. Both ends are looked up on every frame: the page
+     * grows in (or shrinks away) as it flies.
+     *
+     * @return false if there's nothing to fly (no row, or it's off screen): nothing runs then
+     */
+    private boolean flyIcon(boolean in, Runnable end) {
+        if (fromIcon == null || headTile == null || !fromIcon.isAttachedToWindow() || fromIcon.getWidth() == 0
+                || headTile.getWidth() == 0) return false;
+        int[] at = new int[2];
+        fromIcon.getLocationOnScreen(at);
+        if (at[1] + fromIcon.getHeight() < 0 || at[1] > root.getHeight()) return false;
+        ImageView copy = new ImageView(activity);
+        copy.setImageDrawable(PatchIcons.tile(LiquidGlassNavBarPatch.EFFECTS, density, 34));
+        copy.setPivotX(0f);
+        copy.setPivotY(0f);
+        copy.setElevation(dp(8));
+        host.addView(copy, new FrameLayout.LayoutParams(headTile.getWidth(), headTile.getHeight()));
+        fromIcon.setAlpha(0f);
+        headTile.setAlpha(0f);
+        int[] hostAt = new int[2], rowAt = new int[2], tileAt = new int[2];
+        android.animation.ValueAnimator flight = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        flight.setDuration(in ? 440 : 300);
+        flight.setInterpolator(new PathInterpolator(0.25f, 1f, 0.35f, 1f));
+        flight.addUpdateListener(a -> {
+            host.getLocationOnScreen(hostAt);
+            fromIcon.getLocationOnScreen(rowAt);
+            headTile.getLocationOnScreen(tileAt);
+            float f = (float) a.getAnimatedValue();
+            if (!in) f = 1f - f;
+            float rowScale = fromIcon.getWidth() / (float) headTile.getWidth();
+            float tileScale = headTile.getWidth() * root.getScaleX() / headTile.getWidth();
+            copy.setX(rowAt[0] + (tileAt[0] - rowAt[0]) * f - hostAt[0]);
+            copy.setY(rowAt[1] + (tileAt[1] - rowAt[1]) * f - hostAt[1]);
+            float scale = rowScale + (tileScale - rowScale) * f;
+            copy.setScaleX(scale);
+            copy.setScaleY(scale);
+        });
+        flight.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                headTile.setAlpha(1f);
+                fromIcon.setAlpha(1f);
+                host.removeView(copy);
+                if (end != null) end.run();
+            }
+        });
+        flight.start();
+        return true;
     }
 
     /** Closes, first asking about changes that aren't applied yet. */
@@ -353,17 +447,25 @@ final class GlassStudio {
         head.addView(subtitle);
         list.addView(head);
 
+        // The patch's own switch, with its icon, as on every patch's page.
         masterCard = card();
-        masterCard.setVisibility(b(LiquidGlassNavBarPatch.EFFECTS.enabled) ? View.GONE : View.VISIBLE);
         SpringSwitch master = new SpringSwitch(activity, p.dark, p.accent);
         master.setChecked(b(LiquidGlassNavBarPatch.EFFECTS.enabled), false);
+        LinearLayout masterRow = Fluid.switchRow(activity, p, "Liquid Glass", masterSub(), master);
         master.setListener(on -> {
             put(LiquidGlassNavBarPatch.EFFECTS.enabled, on ? 1 : 0);
+            Fluid.setRowSub(masterRow, masterSub());
             for (NavbarPreview preview : previews) if (preview != null) preview.studioChanged();
         });
-        masterCard.addView(Fluid.switchRow(activity, p, "Liquid Glass",
-                "Off for now: the header, Reels and sheets look like Instagram's own.", master));
+        headTile = new ImageView(activity);
+        headTile.setImageDrawable(PatchIcons.tile(LiquidGlassNavBarPatch.EFFECTS, density, 34));
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        tileLp.rightMargin = dp(14);
+        masterRow.addView(headTile, 0, tileLp);
+        masterRow.setPadding(dp(16), masterRow.getPaddingTop(), masterRow.getPaddingRight(),
+                masterRow.getPaddingBottom());
         list.addView(masterCard, cardLp(16));
+        masterCard.addView(masterRow);
 
         // Room under the subtitle, so the phones don't press onto it.
         LinearLayout.LayoutParams carouselLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(282));
@@ -507,6 +609,11 @@ final class GlassStudio {
                 : "Each part keeps its own Frost, Milk and Rim light";
     }
 
+    private String masterSub() {
+        return b(LiquidGlassNavBarPatch.EFFECTS.enabled) ? "On"
+                : "Off for now: the header, Reels and sheets look like Instagram's own.";
+    }
+
     private String onSub() {
         return b(ON[part]) ? "On" : "Off, Instagram's own look";
     }
@@ -529,9 +636,21 @@ final class GlassStudio {
     @SuppressLint("ClickableViewAccessibility")
     private View carousel() {
         FrameLayout box = new FrameLayout(activity) {
-            private float downX, downY;
+            private float downX, downY, anchorX;
             private boolean swiping;
+            private int startPart, nearest;
+            private android.view.VelocityTracker velocity;
             private final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    if (velocity != null) velocity.recycle();
+                    velocity = android.view.VelocityTracker.obtain();
+                }
+                if (velocity != null) velocity.addMovement(e);
+                return super.dispatchTouchEvent(e);
+            }
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent e) {
@@ -539,13 +658,9 @@ final class GlassStudio {
                     downX = e.getX();
                     downY = e.getY();
                     swiping = false;
-                } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
-                    if (dx > slop && dx > dy) {
-                        swiping = true;
-                        getParent().requestDisallowInterceptTouchEvent(true);
-                        return true;
-                    }
+                } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE && sideways(e)) {
+                    startSwipe(e);
+                    return true;
                 }
                 return false;
             }
@@ -560,24 +675,64 @@ final class GlassStudio {
                         swiping = false;
                         break;
                     case MotionEvent.ACTION_MOVE:
-                        if (!swiping && Math.abs(e.getX() - downX) > slop
-                                && Math.abs(e.getX() - downX) > Math.abs(e.getY() - downY)) {
-                            swiping = true;
-                            getParent().requestDisallowInterceptTouchEvent(true);
-                        }
+                        if (!swiping && sideways(e)) startSwipe(e);
+                        if (swiping) follow(e.getX());
                         break;
                     case MotionEvent.ACTION_UP:
-                        if (swiping) {
-                            float dx = e.getX() - downX;
-                            if (Math.abs(dx) > dp(40)) pick(Math.max(0, Math.min(3, part + (dx < 0 ? 1 : -1))));
-                        }
+                    case MotionEvent.ACTION_CANCEL:
+                        if (swiping) settle();
                         swiping = false;
                         break;
                     default:
-                        swiping = false;
                         break;
                 }
                 return true;
+            }
+
+            private boolean sideways(MotionEvent e) {
+                float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
+                return dx > slop && dx > dy;
+            }
+
+            private void startSwipe(MotionEvent e) {
+                swiping = true;
+                anchorX = e.getX();
+                startPart = part;
+                nearest = part;
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+
+            /** The previews follow the finger; past the first or last they give way slowly. */
+            private void follow(float x) {
+                float position = startPart - (x - anchorX) / dp(STEP_DP);
+                if (position < 0f) position *= 0.3f;
+                else if (position > 3f) position = 3f + (position - 3f) * 0.3f;
+                layoutFrames(position);
+                int now = Math.round(Math.max(0f, Math.min(3f, position)));
+                if (now != nearest) {
+                    nearest = now;
+                    tick(this);
+                    showName(now);
+                }
+            }
+
+            /** On to the nearest, or one on in a quick flick's direction. */
+            private void settle() {
+                int target = nearest;
+                if (velocity != null) {
+                    velocity.computeCurrentVelocity(1000);
+                    float vx = velocity.getXVelocity();
+                    if (Math.abs(vx) > dp(350)) {
+                        target = Math.max(0, Math.min(3, startPart + (vx < 0 ? 1 : -1)));
+                        if (Math.abs(target - startPart) < Math.abs(nearest - startPart)) target = nearest;
+                    }
+                }
+                if (target != nearest) tick(this);
+                if (target != part) pick(target);
+                else {
+                    placeFrames(true);
+                    showName(part);
+                }
             }
         };
         box.setClipChildren(false);
@@ -595,7 +750,9 @@ final class GlassStudio {
             frame.setPadding(dp(4), dp(4), dp(4), dp(4));
             frame.setElevation(dp(10));
             frame.setOnClickListener(v -> {
-                if (which != part) pick(which);
+                if (which == part) return;
+                tick(v);
+                pick(which);
             });
             FrameLayout clip = new FrameLayout(activity);
             clip.setOutlineProvider(new ViewOutlineProvider() {
@@ -621,6 +778,26 @@ final class GlassStudio {
                 public boolean clear() {
                     return b(LiquidGlassNavBarPatch.REELS_CLEAR_GLASS);
                 }
+
+                @Override
+                public boolean whiteTitle() {
+                    return b(LiquidGlassNavBarPatch.WHITE_HEADER_TITLE);
+                }
+
+                @Override
+                public boolean fullScreen() {
+                    return b(LiquidGlassNavBarPatch.REELS_FULL_SCREEN);
+                }
+
+                @Override
+                public boolean shareButtons() {
+                    return b(GlassLook.SHARE_BUTTONS);
+                }
+
+                @Override
+                public boolean commentsField() {
+                    return b(GlassLook.COMMENTS_FIELD);
+                }
             });
             previews[i] = preview;
             float scale = 142f / 300f;
@@ -638,15 +815,16 @@ final class GlassStudio {
         return box;
     }
 
+    /** How far apart the previews sit, in dp. */
+    private static final float STEP_DP = 158f;
+
     private void placeFrames(boolean animate) {
         for (int i = 0; i < 4; i++) {
             int d = i - part;
-            float x = d * dp(158);
-            float scale = d == 0 ? 1f : 0.86f;
-            float alpha = Math.abs(d) > 1 ? 0f : d == 0 ? 1f : 0.55f;
             FrameLayout f = frames[i];
             f.setTranslationZ(d == 0 ? dp(4) : 0);
             f.setClickable(Math.abs(d) == 1);
+            float x = d * dp(STEP_DP), scale = frameScale(d), alpha = frameAlpha(d);
             if (animate) {
                 f.animate().translationX(x).scaleX(scale).scaleY(scale).alpha(alpha).setDuration(460)
                         .setInterpolator(new PathInterpolator(0.25f, 1f, 0.35f, 1f)).start();
@@ -657,6 +835,40 @@ final class GlassStudio {
                 f.setAlpha(alpha);
             }
         }
+    }
+
+    /** The previews mid-drag, {@code position} being the part (fractional) in the middle. */
+    private void layoutFrames(float position) {
+        for (int i = 0; i < 4; i++) {
+            float d = i - position;
+            FrameLayout f = frames[i];
+            f.animate().cancel();
+            f.setTranslationX(d * dp(STEP_DP));
+            f.setScaleX(frameScale(d));
+            f.setScaleY(frameScale(d));
+            f.setAlpha(frameAlpha(d));
+            f.setTranslationZ(Math.abs(d) < 0.5f ? dp(4) : 0);
+        }
+    }
+
+    /** The middle one full size, its neighbours a little smaller: never bigger than full size. */
+    private static float frameScale(float d) {
+        return 1f - 0.14f * Math.min(1f, Math.abs(d));
+    }
+
+    private static float frameAlpha(float d) {
+        float a = Math.abs(d);
+        return a <= 1f ? 1f - 0.45f * a : Math.max(0f, 0.55f * (2f - a));
+    }
+
+    private void tick(View v) {
+        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    /** The name and the dots for {@code which}, also while it's only being dragged to. */
+    private void showName(int which) {
+        partName.setText(NAMES[which]);
+        markDots(which);
     }
 
     private View carouselControls() {
@@ -762,16 +974,19 @@ final class GlassStudio {
         if (which == part) return;
         part = which;
         placeFrames(true);
-        partName.setText(NAMES[part]);
-        markDots();
+        showName(part);
         fillCards();
         markStyles();
     }
 
     private void markDots() {
+        markDots(part);
+    }
+
+    private void markDots(int which) {
         for (int i = 0; i < dots.getChildCount(); i++) {
             View dot = dots.getChildAt(i);
-            boolean on = i == part;
+            boolean on = i == which;
             dot.setBackground(Fluid.pill(on ? p.accent : p.off));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dot.getLayoutParams();
             lp.width = dp(on ? 18 : 6);
@@ -1019,6 +1234,97 @@ final class GlassStudio {
         GlassLook.setDraft(null);
         GlassLook.changed();
         updateStatus();
+    }
+
+    // endregion
+
+    // region Help
+
+    /** What each thing in the studio does: one sheet, the part on show first among the parts. */
+    private static final String[][] HELP_GENERAL = {
+            {"The previews", "Instagram's header, Reels, share menu and comments with your glass on them. "
+                    + "Drag them sideways or tap one at the side to switch; the cards below follow."},
+            {"Hold to compare", "Shows the part as it is now, without your changes, while you hold it."},
+            {"Styles", "Ready made looks: each one sets Frost, Milk and Rim light. Move a slider after to "
+                    + "make it your own."},
+            {"Same glass everywhere", "On, Frost, Milk and Rim light are the same on every part. Off, each part "
+                    + "keeps its own, set with that part on show."},
+            {"Frost", "How strongly what's behind the glass is blurred. Low is clearer, high is softer."},
+            {"Milk", "How much white (black in dark mode) is mixed into the glass. Words on the sheets and "
+                    + "under the header always stay readable, however low it goes."},
+            {"Rim light", "How bright the light along the glass' top edge is."},
+            {"Apply", "Nothing changes in Instagram until you press it. Reset puts every value back to its default."},
+    };
+    private static final String[][][] HELP_PARTS = {
+            {{"Header glass", "The top of Home blurs what scrolls under it, fading out below."},
+                    {"Reach", "How far below the header the blur reaches."},
+                    {"Glass buttons", "Round glass behind the new post and heart buttons."},
+                    {"White title", "\"For you\" turns white with a soft shadow once posts scroll under it, "
+                            + "so it reads over dark photos."}},
+            {{"Reels glass", "A frosted strip under each reel's caption, which scrolls away with the reel."},
+                    {"Strip height", "How tall that strip is."},
+                    {"Clear glass", "The tab bar turns clearer glass over a reel."},
+                    {"Full screen", "Reels fill the whole screen, up behind the clock. Off, the status bar "
+                            + "stays black above them."}},
+            {{"Glass share menu", "The share sheet becomes frosted glass."},
+                    {"Roundness", "How round its top corners are."},
+                    {"Glass buttons", "Add to story, Copy link and the rest get glass, not grey circles."}},
+            {{"Glass comments", "The comments sheet becomes frosted glass."},
+                    {"Roundness", "How round its top corners are."},
+                    {"Glass text field", "The field you type a comment in gets glass."}},
+    };
+
+    private void showHelp() {
+        LinearLayout sheet = sheet();
+        sheet.addView(sheetTitle("What each thing does"));
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(24), dp(4), dp(24), dp(4));
+        for (String[] row : HELP_GENERAL) helpRow(rows, row);
+        // The part on show first, then the others in order.
+        for (int k = 0; k < 4; k++) {
+            int which = (part + k) % 4;
+            TextView heading = Fluid.text(activity, NAMES[which], 13, p.sub, Fluid.BOLD);
+            heading.setAllCaps(true);
+            heading.setLetterSpacing(0.04f);
+            heading.setPadding(0, dp(22), 0, 0);
+            rows.addView(heading);
+            for (String[] row : HELP_PARTS[which]) helpRow(rows, row);
+        }
+        ScrollView scroller = new ScrollView(activity);
+        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.addView(rows);
+        int max = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        scroller.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout box = new FrameLayout(activity) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+            }
+        };
+        box.addView(scroller);
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.topMargin = dp(10);
+        sheet.addView(box, boxLp);
+        Runnable[] close = new Runnable[1];
+        TextView done = Fluid.button(activity, p, "Got it", true, () -> close[0].run());
+        LinearLayout.LayoutParams doneLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        doneLp.setMargins(dp(16), dp(16), dp(16), 0);
+        sheet.addView(done, doneLp);
+        close[0] = BottomSheet.present(activity, sheet, 0.3f, p.dark, false, null);
+    }
+
+    private void helpRow(LinearLayout rows, String[] row) {
+        TextView name = Fluid.text(activity, row[0], 15, p.text, Fluid.BOLD);
+        name.setPadding(0, dp(14), 0, 0);
+        rows.addView(name);
+        TextView say = Fluid.text(activity, row[1], 14, p.sub, Typeface.DEFAULT);
+        say.setLineSpacing(0, 1.2f);
+        say.setPadding(0, dp(3), 0, 0);
+        rows.addView(say);
     }
 
     // endregion
