@@ -450,8 +450,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     ViewGroup parent = (ViewGroup) bar.getParent();
                     parent.getLocationInWindow(location);
                     // A little above the pill, from its layout position: the bar shrinking while
-                    // scrolling mustn't move the strip or the caption above it.
-                    int stripTop = location[1] + bar.getTop() + Math.round(glass.getPill().top) - dp(REELS_STRIP_ABOVE_PILL_DP);
+                    // scrolling mustn't move the strip or the caption above it. That room is for
+                    // the glass bar's frost under the caption. The solid bar's strip is only a
+                    // shade, so its caption and seek bar stay where stock Reels has them, right
+                    // on top of the bar, instead of floating a strip's height above the pill.
+                    int barTop = location[1] + bar.getTop();
+                    int stripTop = solid ? barTop
+                            : barTop + Math.round(glass.getPill().top) - dp(REELS_STRIP_ABOVE_PILL_DP);
                     reelsBlur.onPreDraw(on, solid, slidOff ? -1 : stripTop);
                     // The bar goes with the reel's own UI while the reel is small above a sheet.
                     float alpha = 1f - reelsBlur.smallReel();
