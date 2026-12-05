@@ -46,10 +46,10 @@ final class NavbarStyle {
             0, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF375F, 0xFFFF9F0A, 0xFF30D158, 0xFF40C8E0, 0xFFFFFFFF,
             ChoiceSetting.CUSTOM_COLOR};
     static final ChoiceSetting TINT = new ChoiceSetting("liquid_glass_tint",
-            "Tint", "A color mixed into the glass.", false,
+            "Tint", "A color mixed into the bar.", false,
             new String[]{"None", "Blue", "Purple", "Pink", "Orange", "Green", "Teal", "White", "Custom"},
             TINT_COLORS, 0, 0xFF5E5CE6)
-            .help("Mixes a color into the glass: subtle in light mode, stronger in dark mode. White frosts "
+            .help("Mixes a color into the bar: subtle in light mode, stronger in dark mode. White frosts "
                     + "the bar a lighter grey in dark mode. The last swatch opens a color wheel to pick any color.");
 
     static final IntSetting HEIGHT = new IntSetting("liquid_glass_height",

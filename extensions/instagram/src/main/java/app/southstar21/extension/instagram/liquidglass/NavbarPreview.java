@@ -22,7 +22,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -31,6 +31,7 @@ import java.util.Map;
 
 import app.southstar21.extension.instagram.settings.BooleanSetting;
 import app.southstar21.extension.instagram.settings.ChoiceSetting;
+import app.southstar21.extension.instagram.settings.Fluid;
 import app.southstar21.extension.instagram.settings.IntSetting;
 import app.southstar21.extension.instagram.settings.Setting;
 
@@ -103,16 +104,15 @@ final class NavbarPreview extends FrameLayout {
             boolean chosen = isSolid == solid;
             PresetCard card = new PresetCard(activity, names[i], NavbarStyle.withOverrides(look), dark, chosen);
             // Solid draws a fraction of what the glass does every frame.
-            card.badge = isSolid ? "Recommended for older, slower devices" : "Recommended for newer, faster devices";
-            card.badgeColor = isSolid ? 0xFF34C759 : 0xFF5E5CE6;
-            card.setContentDescription(names[i] + " style, " + card.badge + (chosen ? ", chosen" : ""));
+            card.setContentDescription(names[i] + " style, " + (isSolid ? "lightest on older phones"
+                    : "for newer, faster phones") + (chosen ? ", chosen" : ""));
             card.setOnClickListener(v -> {
                 if (LiquidGlassNavBarPatch.SOLID.get() == isSolid) return;
                 LiquidGlassNavBarPatch.SOLID.set(isSolid);
                 refresh.run();
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(128), 1f);
-            if (i > 0) lp.leftMargin = ui.dp(12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(176), 1f);
+            if (i > 0) lp.leftMargin = ui.dp(10);
             row.addView(card, lp);
         }
         column.addView(row);
@@ -124,8 +124,9 @@ final class NavbarPreview extends FrameLayout {
                 : "Glass like iOS 26: what's behind the bar is blurred and bent at its edges, redrawn every frame. "
                 + "It's the heaviest look; on an older phone, Solid runs much smoother.");
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        note.setTextColor(dark ? 0xFF98989F : 0xFF6C6C70);
-        note.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
+        note.setTextColor(new app.southstar21.extension.instagram.settings.Fluid.Palette(dark).sub);
+        note.setLineSpacing(0, 1.15f);
+        note.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0);
         column.addView(note);
         if (!solid) column.addView(garageCard(activity, ui, refresh));
         return column;
@@ -136,13 +137,11 @@ final class NavbarPreview extends FrameLayout {
      * garage does. The garage grows out of it.
      */
     private static View garageCard(Activity activity, Chrome ui, Runnable refresh) {
+        app.southstar21.extension.instagram.settings.Fluid.Palette pal =
+                app.southstar21.extension.instagram.settings.Fluid.Palette.of(activity);
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(0xFF111113);
-        shape.setCornerRadius(ui.dp(20));
-        shape.setStroke(Math.max(1, ui.dp(1)), 0xFF2C2C2E);
-        card.setBackground(shape);
+        card.setBackground(app.southstar21.extension.instagram.settings.Fluid.card(activity, pal, 24));
         card.setClipToOutline(true);
 
         // The bar as it is now, live: the feed scrolls under it and it hops between tabs.
@@ -171,8 +170,17 @@ final class NavbarPreview extends FrameLayout {
         still.setVisibility(View.GONE);
         stageWrap.addView(still, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        // The stage sits inset in the card, its corners following the card's.
+        float stageRadius = ui.dp(19);
+        stageWrap.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), stageRadius);
+            }
+        });
+        stageWrap.setClipToOutline(true);
         LinearLayout.LayoutParams lookLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(128));
-        lookLp.setMargins(ui.dp(8), ui.dp(8), ui.dp(8), 0);
+        lookLp.setMargins(ui.dp(6), ui.dp(6), ui.dp(6), 0);
         card.addView(stageWrap, lookLp);
         int[] order = {2, 4, 1, 3, 0};
         int[] step = {0};
@@ -197,59 +205,52 @@ final class NavbarPreview extends FrameLayout {
             }
         });
 
-        // The name in the middle and what it's for under it; a chevron at the end says it opens.
-        FrameLayout foot = new FrameLayout(activity);
+        // Its name and what the bar is set to now on the left, a chevron at the end: it opens.
+        float density = activity.getResources().getDisplayMetrics().density;
+        LinearLayout foot = new LinearLayout(activity);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(14));
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setGravity(Gravity.CENTER_HORIZONTAL);
-        labels.setPadding(ui.dp(40), ui.dp(10), ui.dp(40), ui.dp(14));
-        TextView title = new TextView(activity);
-        title.setText("GLASS GARAGE");
-        title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        title.setLetterSpacing(0.12f);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        title.setTextColor(0xFFF5F5F5);
-        title.setGravity(Gravity.CENTER);
-        labels.addView(title);
-        TextView sub = new TextView(activity);
-        sub.setText("Tune your navbar, your way.");
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        sub.setTextColor(0xFF98989F);
-        sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, ui.dp(2), 0, 0);
+        LinearLayout titleRow = new LinearLayout(activity);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(app.southstar21.extension.instagram.settings.Fluid.text(activity, "Glass garage", 17, pal.text,
+                app.southstar21.extension.instagram.settings.Fluid.BOLD));
+        TextView fresh = app.southstar21.extension.instagram.settings.Fluid.text(activity, "New", 11, pal.accent,
+                app.southstar21.extension.instagram.settings.Fluid.BOLD);
+        fresh.setBackground(app.southstar21.extension.instagram.settings.Fluid.pill((pal.accent & 0x00FFFFFF) | 0x1F000000));
+        fresh.setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3));
+        LinearLayout.LayoutParams freshLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        freshLp.leftMargin = ui.dp(8);
+        titleRow.addView(fresh, freshLp);
+        labels.addView(titleRow);
+        String preset = NavbarStyle.presetMatching(NavbarStyle.storedValues());
+        String summary = (preset != null ? preset + ": blur " : "Blur ") + LiquidGlassNavBarPatch.BLUR_RADIUS.get()
+                + ", refraction " + LiquidGlassNavBarPatch.REFRACTION.get()
+                + ", edge colors " + LiquidGlassNavBarPatch.EDGE_COLORS.get();
+        TextView sub = app.southstar21.extension.instagram.settings.Fluid.text(activity, summary, 13, pal.sub,
+                Typeface.DEFAULT);
+        sub.setLineSpacing(0, 1.15f);
+        sub.setPadding(0, ui.dp(3), 0, 0);
         labels.addView(sub);
-        foot.addView(labels, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        foot.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         android.widget.ImageView chevron = new android.widget.ImageView(activity);
-        chevron.setImageDrawable(app.southstar21.extension.instagram.settings.Icons.chevron(0xFF8E8E93, activity.getResources().getDisplayMetrics().density, false));
-        FrameLayout.LayoutParams chevronLp = new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20),
-                Gravity.END | Gravity.CENTER_VERTICAL);
-        chevronLp.rightMargin = ui.dp(14);
+        chevron.setImageDrawable(app.southstar21.extension.instagram.settings.PatchIcons.line("chev",
+                pal.dark ? 0xFF5A5A64 : pal.off, density, 16, 2.4f));
+        LinearLayout.LayoutParams chevronLp = new LinearLayout.LayoutParams(ui.dp(16), ui.dp(16));
+        chevronLp.leftMargin = ui.dp(10);
         foot.addView(chevron, chevronLp);
-        TextView fresh = new TextView(activity);
-        fresh.setText("NEW");
-        fresh.setTextColor(Color.WHITE);
-        fresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        fresh.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        fresh.setLetterSpacing(0.06f);
-        fresh.setIncludeFontPadding(false);
-        GradientDrawable freshBg = new GradientDrawable();
-        freshBg.setColor(0xFF0095F6);
-        freshBg.setCornerRadius(ui.dp(8));
-        fresh.setBackground(freshBg);
-        fresh.setPadding(ui.dp(7), ui.dp(4), ui.dp(7), ui.dp(4));
-        FrameLayout.LayoutParams freshLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
-        freshLp.leftMargin = ui.dp(14);
-        foot.addView(fresh, freshLp);
         card.addView(foot);
 
-        card.setContentDescription("Glass garage. Tune the glass bar on a live preview.");
+        card.setContentDescription("Glass garage. Tune the glass bar on a live preview. " + summary);
+        android.view.animation.PathInterpolator settle = new android.view.animation.PathInterpolator(0.25f, 1f, 0.35f, 1f);
         card.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(120).start();
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                v.animate().scaleX(1f).scaleY(1f).setDuration(240).start();
+            if (a == MotionEvent.ACTION_DOWN) {
+                v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(120).setInterpolator(settle).start();
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(settle).start();
             }
             return false;
         });
@@ -304,45 +305,107 @@ final class NavbarPreview extends FrameLayout {
     private static View customizer(Activity activity) {
         NavbarPreview preview = new NavbarPreview(activity, null, null);
         Chrome ui = new Chrome(activity, preview.appDark);
+        Fluid.Palette pal = Fluid.Palette.of(activity);
 
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(220)));
+        // The stage, with play and pause on its corner like a video's.
+        FrameLayout stage = new FrameLayout(activity);
+        stage.addView(preview, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        View pause = new View(activity) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path tri = new Path();
 
-        // Toolbar: theme and backdrop as segmented controls, then pause and compare.
-        LinearLayout tools = ui.row();
-        tools.addView(ui.segmented(new String[]{"Auto", "Light", "Dark"},
-                previewDark == null ? 0 : previewDark ? 2 : 1, index -> {
-                    previewDark = index == 0 ? null : index == 2;
-                    preview.applyTheme();
-                }));
-        tools.addView(ui.gap());
-        tools.addView(ui.segmented(BACKDROPS, backdrop, index -> backdrop = index));
-        tools.addView(ui.gap());
-        TextView pause = ui.chip(paused ? "\u25B6" : "\u275A\u275A", false);
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float c = getWidth() / 2f, d = ui.density;
+                paint.setColor(0x66000000);
+                canvas.drawCircle(c, c, c, paint);
+                paint.setColor(Color.WHITE);
+                if (paused) {
+                    tri.reset();
+                    tri.moveTo(c - 3.5f * d, c - 5.5f * d);
+                    tri.lineTo(c + 5.5f * d, c);
+                    tri.lineTo(c - 3.5f * d, c + 5.5f * d);
+                    tri.close();
+                    canvas.drawPath(tri, paint);
+                } else {
+                    canvas.drawRoundRect(c - 5f * d, c - 5.5f * d, c - 1.5f * d, c + 5.5f * d, d, d, paint);
+                    canvas.drawRoundRect(c + 1.5f * d, c - 5.5f * d, c + 5f * d, c + 5.5f * d, d, d, paint);
+                }
+            }
+        };
         pause.setContentDescription(paused ? "Play" : "Pause");
         pause.setOnClickListener(v -> {
             paused = !paused;
-            pause.setText(paused ? "\u25B6" : "\u275A\u275A");
-            pause.setContentDescription(paused ? "Play" : "Pause");
+            v.setContentDescription(paused ? "Play" : "Pause");
+            v.invalidate();
         });
-        tools.addView(pause);
-        TextView compare = ui.chip("Hold to compare", false);
-        compare.setOnTouchListener((v, event) -> {
+        Fluid.press(pause, 0.9f, 0.84f);
+        FrameLayout.LayoutParams pauseLp = new FrameLayout.LayoutParams(ui.dp(32), ui.dp(32), Gravity.TOP | Gravity.END);
+        pauseLp.setMargins(0, ui.dp(10), ui.dp(10), 0);
+        stage.addView(pause, pauseLp);
+        column.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(220)));
+
+        // Under the stage, as in the glass garage: its backdrop, its theme, and a pill to hold
+        // for the default look.
+        LinearLayout tools = new LinearLayout(activity);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(0, ui.dp(10), 0, 0);
+        Fluid.Segmented backdrops = new Fluid.Segmented(activity, pal, BACKDROPS, backdrop, 42, 13);
+        backdrops.setListener(index -> backdrop = index);
+        tools.addView(backdrops, new LinearLayout.LayoutParams(0, ui.dp(42), 1f));
+
+        FrameLayout theme = new FrameLayout(activity);
+        theme.setBackground(ui.cardPill(pal));
+        ImageView themeIcon = new ImageView(activity);
+        themeIcon.setImageDrawable(new GlassGarage.HalfMoon(pal.icon));
+        themeIcon.setRotation(preview.isDark() ? 0f : 180f);
+        theme.addView(themeIcon, new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER));
+        Runnable describe = () -> theme.setContentDescription("Preview in " + (preview.isDark() ? "dark" : "light")
+                + " mode. Switches to " + (preview.isDark() ? "light." : "dark."));
+        describe.run();
+        theme.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            previewDark = !preview.isDark();
+            preview.applyTheme();
+            themeIcon.animate().rotation(preview.isDark() ? 0f : 180f).setDuration(420)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.25f, 1f, 0.35f, 1f)).start();
+            describe.run();
+        });
+        Fluid.press(theme, 0.9f, 0.84f);
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42));
+        themeLp.leftMargin = ui.dp(10);
+        tools.addView(theme, themeLp);
+
+        LinearLayout hold = new LinearLayout(activity);
+        hold.setGravity(Gravity.CENTER_VERTICAL);
+        hold.setBackground(ui.cardPill(pal));
+        hold.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        ImageView eye = new ImageView(activity);
+        eye.setImageDrawable(Fluid.icon(activity, Fluid.Icon.EYE, pal.text, 16));
+        hold.addView(eye, new LinearLayout.LayoutParams(ui.dp(16), ui.dp(16)));
+        TextView holdText = Fluid.text(activity, "Default", 13, pal.text, Fluid.BOLD);
+        holdText.setPadding(ui.dp(6), 0, 0, 0);
+        hold.addView(holdText);
+        hold.setContentDescription("Hold to see the default look");
+        hold.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 preview.comparing = true;
-                ui.mark(compare, true);
-                compare.setText("Default look");
+                v.animate().scaleX(0.92f).scaleY(0.88f).setDuration(120).start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 preview.comparing = false;
-                ui.mark(compare, false);
-                compare.setText("Hold to compare");
+                v.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                        .setInterpolator(new android.view.animation.PathInterpolator(0.25f, 1f, 0.35f, 1f)).start();
             }
             return true;
         });
-        tools.addView(compare);
-        column.addView(ui.scroller(tools));
+        LinearLayout.LayoutParams holdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(42));
+        holdLp.leftMargin = ui.dp(10);
+        tools.addView(hold, holdLp);
+        column.addView(tools);
         return column;
     }
 
@@ -357,12 +420,80 @@ final class NavbarPreview extends FrameLayout {
         return new NavbarPreview(activity, setting, null);
     }
 
+    /** What the Glass studio shows on one of its previews, read whenever it draws again. */
+    interface Studio {
+        /** The part's glass is on. */
+        boolean on();
+
+        /** Header: the glass circles behind its buttons. */
+        boolean buttons();
+
+        /** Reels: the bar turns to clearer glass. */
+        boolean clear();
+    }
+
+    /** The Glass studio's preview of one part, still until {@link #studioChanged()}. */
+    private Studio studio;
+    private int studioFrames;
+
+    /**
+     * A preview for the Glass studio: the part ({@link GlassLook#HEADER} and so on) with the real
+     * glass, as {@code studio} and the studio's draft say. It holds still and stops drawing once
+     * settled, like a still; {@link #studioChanged()} draws it again.
+     */
+    static NavbarPreview studio(Activity activity, int part, Studio studio) {
+        Setting setting = part == GlassLook.HEADER ? LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS
+                : part == GlassLook.REELS ? LiquidGlassNavBarPatch.REELS_BLUR
+                : part == GlassLook.SHARE ? LiquidGlassNavBarPatch.GLASS_SHARE_MENU
+                : LiquidGlassNavBarPatch.GLASS_COMMENTS;
+        NavbarPreview preview = new NavbarPreview(activity, setting, null, studio);
+        preview.still();
+        preview.studioFrames = STILL_FRAMES;
+        return preview;
+    }
+
+    /** The studio's values changed: draw again until the glass has settled. */
+    void studioChanged() {
+        if (studio == null) return;
+        studioFrames = STILL_FRAMES;
+        restill();
+        feed.invalidate();
+        if (isAttachedToWindow()) postTicker();
+    }
+
     /** The glass garage's stage: the bar drawn from {@code source}, the garage's draft. */
     static NavbarPreview garage(Activity activity, NavbarStyle.Source source) {
         NavbarPreview preview = new NavbarPreview(activity, null, source);
         preview.carryIn();
         return preview;
     }
+
+    /**
+     * A second stage that shows {@code source} on the same moment as {@code leader}: its feed
+     * stands where the leader's is, and the theme, backdrop, tab, glide and feed speed set on the
+     * leader carry over. The garage lays it over its stage, left of the compare line, so both
+     * looks show live side by side. Touches reach it only if its holder hands them on.
+     */
+    static NavbarPreview twinOf(Activity activity, NavbarPreview leader, NavbarStyle.Source source) {
+        NavbarPreview twin = new NavbarPreview(activity, null, source);
+        twin.leader = leader;
+        leader.twin = twin;
+        twin.garageTheme = leader.garageTheme;
+        twin.applyTheme();
+        twin.garageBackdrop = leader.garageBackdrop;
+        twin.feedSpeed = leader.feedSpeed;
+        twin.feed.scroll = leader.feed.scroll;
+        int tab = leader.selectedIndex();
+        for (int i = 0; i < twin.bar.getChildCount(); i++) {
+            twin.bar.getChildAt(i).setSelected(i == tab);
+            // Taps reach both stages: one click sound.
+            twin.bar.getChildAt(i).setSoundEffectsEnabled(false);
+        }
+        return twin;
+    }
+
+    /** The stage this one keeps in step with ({@link #twinOf}), and the one keeping in step with this. */
+    private NavbarPreview leader, twin;
 
     /** A stage on its own, e.g. a build in a list: like the garage's, without its handed-over tab. */
     static NavbarPreview standalone(Activity activity, NavbarStyle.Source source) {
@@ -397,6 +528,7 @@ final class NavbarPreview extends FrameLayout {
     // region Garage
 
     void garageTheme(boolean dark) {
+        if (twin != null) twin.garageTheme(dark);
         garageTheme = dark;
         applyTheme();
         restill();
@@ -421,6 +553,7 @@ final class NavbarPreview extends FrameLayout {
 
     /** 0 photos, 1 text, 2 colors, 4 a grid (straight lines show where glass bends them), 5 a poster. */
     void garageBackdrop(int kind) {
+        if (twin != null) twin.garageBackdrop(kind);
         if (kind == garageBackdrop) return;
         // From one backdrop to another (the grid for a close-up, back to photos): a cross-fade.
         if (garageBackdrop >= 0 && isAttachedToWindow()) {
@@ -438,6 +571,7 @@ final class NavbarPreview extends FrameLayout {
 
     /** How fast the feed scrolls by itself: 1 normally, faster for a test drive. */
     void feedSpeed(float speed) {
+        if (twin != null) twin.feedSpeed(speed);
         feedSpeed = speed;
     }
 
@@ -452,6 +586,8 @@ final class NavbarPreview extends FrameLayout {
     void still() {
         feedSpeed = 0f;
         stillFrames = STILL_FRAMES;
+        // A still is a picture of a bar: its glint doesn't follow the phone.
+        controller.lens().setTiltStill(true);
     }
 
     private float heldSpeed = Float.NaN;
@@ -461,19 +597,144 @@ final class NavbarPreview extends FrameLayout {
      * every frame of the slide; {@link #letGo} starts it again (the page stayed after all).
      */
     void hold() {
+        if (twin != null) twin.hold();
         if (stillFrames >= 0 || demo != null || garageGlide) return;
         heldSpeed = feedSpeed;
         still();
     }
 
     void letGo() {
+        if (twin != null) twin.letGo();
         if (Float.isNaN(heldSpeed)) return;
         feedSpeed = heldSpeed;
         heldSpeed = Float.NaN;
         stillFrames = -1;
-        controller.freeze(false);
+        controller.lens().setTiltStill(false);
+        // Out of sight it stays paused; it goes on once it can be seen (see keepGoing).
+        if (!unseen) controller.freeze(false);
         feed.invalidate();
     }
+
+    // region Out of sight
+
+    /**
+     * Paused because nobody can see it: scrolled out of its page, its page put away or covered
+     * by another window of ours. A live stage draws its glass every frame, so it stops until it
+     * can be seen again (see {@link #keepGoing}).
+     */
+    private boolean unseen;
+    /** How many windows of ours cover this stage's window (see {@link #cover}). */
+    private int covers;
+    private long unseenSince;
+    private final android.graphics.Rect seenRect = new android.graphics.Rect();
+    private android.view.ViewTreeObserver watchedTree;
+    /** While paused: each frame its window draws (a scroll, a page sliding), whether it shows again. */
+    private final android.view.ViewTreeObserver.OnPreDrawListener seenWatch = () -> {
+        if (unseen && canBeSeen()) wake();
+        return true;
+    };
+
+    /** Every stage on a window, for {@link #cover}. */
+    private static final java.util.Set<NavbarPreview> ON_WINDOW =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /**
+     * A full screen window of ours ({@code over}: the garage, the studio) now covers the windows
+     * under it: their stages pause until {@link #uncover}. Returns what to pass to it.
+     */
+    static Object cover(View over) {
+        View top = over.getRootView();
+        java.util.List<NavbarPreview> under = new java.util.ArrayList<>();
+        for (NavbarPreview p : ON_WINDOW) {
+            if (p.getRootView() == top) continue;
+            p.covers++;
+            under.add(p);
+        }
+        return under;
+    }
+
+    /**
+     * A sheet of ours ({@code card}, on a window of its own) now hides the stages under it that
+     * it covers completely: they pause until {@link #uncover}. Returns what to pass to it.
+     */
+    static Object coverUnder(View card) {
+        View top = card.getRootView();
+        int[] at = new int[2];
+        card.getLocationOnScreen(at);
+        android.graphics.Rect over = new android.graphics.Rect(at[0], at[1], at[0] + card.getWidth(), at[1] + card.getHeight());
+        android.graphics.Rect seen = new android.graphics.Rect();
+        java.util.List<NavbarPreview> under = new java.util.ArrayList<>();
+        for (NavbarPreview p : ON_WINDOW) {
+            if (p.getRootView() == top || !p.isAttachedToWindow() || !p.getGlobalVisibleRect(seen)) continue;
+            // The visible part, from the window onto the screen.
+            p.getRootView().getLocationOnScreen(at);
+            seen.offset(at[0], at[1]);
+            if (!over.contains(seen)) continue;
+            p.covers++;
+            under.add(p);
+        }
+        return under;
+    }
+
+    /** The cover {@link #cover} returned has gone (or is about to): the stages under it go on. */
+    @SuppressWarnings("unchecked")
+    static void uncover(Object covered) {
+        if (!(covered instanceof java.util.List)) return;
+        for (NavbarPreview p : (java.util.List<NavbarPreview>) covered) {
+            if (p.covers > 0) p.covers--;
+            if (p.covers == 0 && p.unseen && p.canBeSeen()) p.wake();
+        }
+    }
+
+    private boolean canBeSeen() {
+        return covers == 0 && isAttachedToWindow() && getWindowVisibility() == VISIBLE && isShown()
+                && getGlobalVisibleRect(seenRect);
+    }
+
+    /**
+     * Where a live stage would ask for its next frame: whether to, or, out of sight, pauses it
+     * (its glass too) until it can be seen again.
+     */
+    private boolean keepGoing() {
+        if (canBeSeen()) {
+            if (unseen) wake();
+            return true;
+        }
+        if (!unseen) {
+            unseen = true;
+            unseenSince = System.nanoTime();
+            controller.freeze(true);
+            watch();
+        }
+        return false;
+    }
+
+    /** Can be seen again: goes on from where it stopped. */
+    private void wake() {
+        unseen = false;
+        unwatch();
+        // A demo picks up where it was, not where its clock ran on to meanwhile.
+        if (demo != null && studio == null) demo.start += System.nanoTime() - unseenSince;
+        if (stillFrames != 0) controller.freeze(false);
+        feed.invalidate();
+        if (isAttachedToWindow() && (demo != null || garageGlide)) postTicker();
+    }
+
+    private void watch() {
+        android.view.ViewTreeObserver tree = getViewTreeObserver();
+        if (tree == watchedTree) return;
+        unwatch();
+        if (!tree.isAlive()) return;
+        tree.addOnPreDrawListener(seenWatch);
+        watchedTree = tree;
+    }
+
+    private void unwatch() {
+        if (watchedTree != null && watchedTree.isAlive()) watchedTree.removeOnPreDrawListener(seenWatch);
+        watchedTree = null;
+    }
+
+    // endregion
 
     /** A still with something new to show draws again until it has settled. */
     private void restill() {
@@ -503,10 +764,12 @@ final class NavbarPreview extends FrameLayout {
      * while a tab is pressed or dragged. Pauses while the preview itself is touched.
      */
     void garageGlide(boolean on) {
+        if (twin != null) twin.garageGlide(on);
         if (garageGlide == on) return;
         garageGlide = on;
         if (on) {
-            glideStart = System.nanoTime();
+            // A twin glides on the very same beat as its leader.
+            glideStart = leader != null && leader.garageGlide ? leader.glideStart : System.nanoTime();
             glideCycle = -1;
             glideStep = 0;
             if (isAttachedToWindow()) postTicker();
@@ -558,13 +821,19 @@ final class NavbarPreview extends FrameLayout {
 
     /** Selects tab {@code index}, as a tap on it would. */
     void selectTab(int index) {
+        if (twin != null) twin.selectTab(index);
         if (index >= 0 && index < bar.getChildCount()) select(bar.getChildAt(index));
     }
 
     // endregion
 
     private NavbarPreview(Activity activity, Setting demoSetting, NavbarStyle.Source custom) {
+        this(activity, demoSetting, custom, null);
+    }
+
+    private NavbarPreview(Activity activity, Setting demoSetting, NavbarStyle.Source custom, Studio studio) {
         super(activity);
+        this.studio = studio;
         density = getResources().getDisplayMetrics().density;
         int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         appDark = mode == Configuration.UI_MODE_NIGHT_YES;
@@ -610,7 +879,7 @@ final class NavbarPreview extends FrameLayout {
         }
         // Above a share sheet, and over a scene's header, moved down out of its way.
         if (demo != null) demo.caption.setTranslationZ(dp(32));
-        if (demo != null) addView(demo.caption, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        if (demo != null && studio == null) addView(demo.caption, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 (scene instanceof HeaderScene ? Gravity.CENTER_VERTICAL : Gravity.TOP) | Gravity.START));
     }
@@ -622,6 +891,15 @@ final class NavbarPreview extends FrameLayout {
             controller.install(true);
             router = new TouchRouter(super::dispatchTouchEvent, controller.lens());
             applyTheme();
+        }
+        ON_WINDOW.add(this);
+        if (unseen) {
+            // Put on a window again: see from its first frame whether it can be seen. A demo
+            // picks up where it was, as in wake().
+            unseen = false;
+            if (demo != null && studio == null) demo.start += System.nanoTime() - unseenSince;
+            if (stillFrames != 0) controller.freeze(false);
+            feed.invalidate();
         }
         if (demo != null || garageGlide) postTicker();
         // A settled still put back on a page (one built again from the same views) only draws
@@ -642,6 +920,8 @@ final class NavbarPreview extends FrameLayout {
     protected void onDetachedFromWindow() {
         android.view.Choreographer.getInstance().removeFrameCallback(ticker);
         tickerPosted = false;
+        ON_WINDOW.remove(this);
+        unwatch();
         super.onDetachedFromWindow();
     }
 
@@ -652,12 +932,17 @@ final class NavbarPreview extends FrameLayout {
     private final android.view.Choreographer.FrameCallback ticker = new android.view.Choreographer.FrameCallback() {
         @Override
         public void doFrame(long frameTimeNanos) {
-            if (!isAttachedToWindow() || (demo == null && !garageGlide)) {
+            if (!isAttachedToWindow() || (demo == null && !garageGlide) || unseen) {
                 tickerPosted = false;
                 return;
             }
             if (demo != null) demo.tick();
             else glideTick();
+            // A studio preview only moves on while it settles after a change.
+            if (studio != null && --studioFrames <= 0) {
+                tickerPosted = false;
+                return;
+            }
             android.view.Choreographer.getInstance().postFrameCallback(this);
         }
     };
@@ -755,7 +1040,8 @@ final class NavbarPreview extends FrameLayout {
         private int tapTarget;
         private final int low, high;
         private final Map<String, Integer> fixed = new HashMap<>();
-        private final long start = System.nanoTime();
+        /** When the demo started, moved on by the time it was out of sight (see wake). */
+        long start = System.nanoTime();
         private int lastValue = Integer.MIN_VALUE;
         private NavbarStyle style;
         private long cycle = -1;
@@ -833,7 +1119,8 @@ final class NavbarPreview extends FrameLayout {
             acting = true;
             try {
                 long ms = (System.nanoTime() - start) / 1_000_000L;
-                if (scene != null) scene.update(ms % ACT_MS, valueAt(ms) != 0);
+                // The studio's sheets stay up, held where the demo pauses them.
+                if (scene != null) scene.update(studio != null ? 1200 : ms % ACT_MS, valueAt(ms) != 0);
                 if (reels) controller.forceOverMedia(clearGlass(ms));
                 perform(ms);
             } finally {
@@ -845,20 +1132,25 @@ final class NavbarPreview extends FrameLayout {
 
         /** Reels: the frosted strip shows (always, in the clear glass demo). */
         boolean reelsStrip(long ms) {
+            if (studio != null) return studio.on();
             return setting == LiquidGlassNavBarPatch.REELS_CLEAR_GLASS || valueAt(ms) != 0;
         }
 
         /** Reels: the bar is clearer glass, as Instagram's would be with these settings. */
         private boolean clearGlass(long ms) {
+            if (studio != null) return studio.on() && studio.clear();
             if (setting == LiquidGlassNavBarPatch.REELS_CLEAR_GLASS) return valueAt(ms) != 0;
             return valueAt(ms) != 0 && LiquidGlassNavBarPatch.REELS_CLEAR_GLASS.get();
         }
 
         long elapsedMs() {
+            // The studio's reel holds still.
+            if (studio != null) return 0;
             return (System.nanoTime() - start) / 1_000_000L;
         }
 
         private int valueAt(long ms) {
+            if (studio != null) return studio.on() ? 1 : 0;
             if (setting instanceof BooleanSetting) {
                 return (int) ((ms / ACT_MS) % 2);
             }
@@ -970,10 +1262,19 @@ final class NavbarPreview extends FrameLayout {
             setMeasuredDimension(dp(260), dp(44));
         }
 
+        /** The value last drawn, and its caption and width: made again only when it changes. */
+        private String shownValue, text;
+        private float textW;
+
         @Override
         protected void onDraw(Canvas canvas) {
-            String text = demo.setting.title + "  " + demo.valueText();
-            float w = label.measureText(text) + 24 * density;
+            String value = demo.valueText();
+            if (!value.equals(shownValue)) {
+                shownValue = value;
+                text = demo.setting.title + "  " + value;
+                textW = label.measureText(text);
+            }
+            float w = textW + 24 * density;
             rect.set(10 * density, 10 * density, 10 * density + w, 38 * density);
             pill.setColor(0xB3000000);
             canvas.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, pill);
@@ -1015,13 +1316,16 @@ final class NavbarPreview extends FrameLayout {
             header = new View(activity) {
                 private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+                {
+                    paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                }
+
                 @Override
                 protected void onDraw(Canvas canvas) {
                     int ink = dark ? Color.WHITE : 0xFF111111;
                     if (opaque) canvas.drawColor(dark ? 0xFF0B0F14 : Color.WHITE);
                     paint.setColor(ink);
                     paint.setTextSize(12 * density);
-                    paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                     canvas.drawText("9:41", dp(16), statusH - dp(7), paint);
                     canvas.drawRoundRect(getWidth() - dp(40), statusH - dp(15), getWidth() - dp(16),
                             statusH - dp(7), dp(3), dp(3), paint);
@@ -1094,9 +1398,19 @@ final class NavbarPreview extends FrameLayout {
 
         @Override
         public void update(long t, boolean on) {
-            boolean blurOn = group != null || on;
+            boolean blurOn = studio != null ? on : group != null || on;
             opaque = !blurOn;
             blur.setVisibility(blurOn ? VISIBLE : GONE);
+            if (blurOn && studio != null) {
+                // Reach: the blur's tail follows the studio's draft.
+                blur.syncLook();
+                int height = statusH + blur.extraTop;
+                ViewGroup.LayoutParams lp = blur.getLayoutParams();
+                if (lp != null && lp.height != height) {
+                    lp.height = height;
+                    blur.setLayoutParams(lp);
+                }
+            }
             if (blurOn) {
                 blur.setDark(dark);
                 blur.setBackgroundColorBehind(dark ? 0xFF0B0F14 : Color.WHITE);
@@ -1109,7 +1423,8 @@ final class NavbarPreview extends FrameLayout {
             float dt = lastStep == 0 ? 0f : Math.min(1f / 30f, (now - lastStep) / 1e9f);
             lastStep = now;
             // The circles fade in and out over a quarter second, like scrolling away from the top.
-            reveal = on ? Math.min(1f, reveal + dt * 4f) : Math.max(0f, reveal - dt * 4f);
+            if (studio != null) reveal = on && studio.buttons() ? 1f : 0f;
+            else reveal = on ? Math.min(1f, reveal + dt * 4f) : Math.max(0f, reveal - dt * 4f);
             group.beginFrame(getWidth(), statusH + rowH + dp(24));
             for (int i = 0; i < buttons.length; i++) {
                 View button = buttons[i];
@@ -1143,6 +1458,10 @@ final class NavbarPreview extends FrameLayout {
             sheet = new View(activity) {
                 private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final RectF r = new RectF();
+                /** The avatars' gradients, made for one width (the share row) or once (the comments). */
+                private final LinearGradient[] avatarShaders = new LinearGradient[4];
+                private float shadersW = -1f;
+                private LinearGradient[] commentShaders;
 
                 @Override
                 protected void onDraw(Canvas canvas) {
@@ -1167,10 +1486,17 @@ final class NavbarPreview extends FrameLayout {
                     int[][] avatars = {{0xFFFF7E5F, 0xFFFEB47B}, {0xFF2193B0, 0xFF6DD5ED},
                             {0xFF8E2DE2, 0xFF4A00E0}, {0xFF11998E, 0xFF38EF7D}};
                     float step = (w - 32 * u) / 4f;
+                    if (shadersW != w) {
+                        shadersW = w;
+                        for (int i = 0; i < 4; i++) {
+                            float cx = 16 * u + step * (i + 0.5f);
+                            avatarShaders[i] = new LinearGradient(cx - 22 * u, 62 * u, cx + 22 * u, 106 * u,
+                                    avatars[i][0], avatars[i][1], Shader.TileMode.CLAMP);
+                        }
+                    }
                     for (int i = 0; i < 4; i++) {
                         float cx = 16 * u + step * (i + 0.5f);
-                        paint.setShader(new LinearGradient(cx - 22 * u, 62 * u, cx + 22 * u, 106 * u,
-                                avatars[i][0], avatars[i][1], Shader.TileMode.CLAMP));
+                        paint.setShader(avatarShaders[i]);
                         canvas.drawCircle(cx, 84 * u, 22 * u, paint);
                         paint.setShader(null);
                         paint.setColor(ink);
@@ -1195,11 +1521,18 @@ final class NavbarPreview extends FrameLayout {
                     int[][] avatars = {{0xFFFF7E5F, 0xFFFEB47B}, {0xFF2193B0, 0xFF6DD5ED}, {0xFF8E2DE2, 0xFF4A00E0}};
                     float[] lengths = {0.55f, 0.75f, 0.4f};
                     int faint = (ink & 0x00FFFFFF) | 0x8C000000;
+                    if (commentShaders == null) {
+                        commentShaders = new LinearGradient[3];
+                        for (int i = 0; i < 3; i++) {
+                            float cy = 48 * u + i * 30 * u + 11 * u;
+                            commentShaders[i] = new LinearGradient(18 * u, cy - 11 * u, 40 * u, cy + 11 * u,
+                                    avatars[i][0], avatars[i][1], Shader.TileMode.CLAMP);
+                        }
+                    }
                     for (int i = 0; i < 3; i++) {
                         float top = 48 * u + i * 30 * u;
                         float cy = top + 11 * u;
-                        paint.setShader(new LinearGradient(18 * u, cy - 11 * u, 40 * u, cy + 11 * u,
-                                avatars[i][0], avatars[i][1], Shader.TileMode.CLAMP));
+                        paint.setShader(commentShaders[i]);
                         canvas.drawCircle(29 * u, cy, 11 * u, paint);
                         paint.setShader(null);
                         paint.setColor(ink);
@@ -1222,6 +1555,7 @@ final class NavbarPreview extends FrameLayout {
                 }
             };
             glass = new ShareGlassDrawable(sheet, density);
+            if (comments) glass.setPart(GlassLook.COMMENTS);
             glass.setSkip(dim);
             float corner = ShareGlassDrawable.CORNER_DP * density;
             plain.setCornerRadii(new float[]{corner, corner, corner, corner, 0, 0, 0, 0});
@@ -1261,6 +1595,8 @@ final class NavbarPreview extends FrameLayout {
     private final class TabIcon extends View {
         private final int type;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        /** The profile tab's avatar fill, made once. */
+        private Shader avatar;
         private final Path path = new Path();
         private final RectF rect = new RectF();
 
@@ -1325,7 +1661,10 @@ final class NavbarPreview extends FrameLayout {
                     break;
                 default: // Profile: an avatar, ringed when selected
                     paint.setStyle(Paint.Style.FILL);
-                    paint.setShader(new LinearGradient(4f, 4f, 20f, 20f, 0xFFFFB86C, 0xFFFF5E8A, Shader.TileMode.CLAMP));
+                    if (avatar == null) {
+                        avatar = new LinearGradient(4f, 4f, 20f, 20f, 0xFFFFB86C, 0xFFFF5E8A, Shader.TileMode.CLAMP);
+                    }
+                    paint.setShader(avatar);
                     canvas.drawCircle(12f, 12f, selected ? 8f : 10f, paint);
                     if (selected) {
                         paint.setShader(null);
@@ -1369,10 +1708,65 @@ final class NavbarPreview extends FrameLayout {
             text.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         }
 
+        /**
+         * The feed as drawn this frame. The glass and the edge blur draw the feed again to record
+         * what's behind them, three times a frame in all: they replay this instead of drawing it
+         * all over again.
+         */
+        private android.graphics.RenderNode recorded;
+        private long recordedAt = -1;
+        private int recordedW, recordedH;
+        private boolean recordStale = true;
+        /** Whether the feed recorded last moves on by itself every frame ({@link #drawFeed}). */
+        private boolean recordedMoving;
+
+        @Override
+        public void invalidate() {
+            recordStale = true;
+            super.invalidate();
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
+            boolean moving;
+            if (android.os.Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated()) {
+                // Drawn once a frame (frames have their own drawing time), then replayed.
+                long frame = getDrawingTime();
+                int w = getWidth(), h = getHeight();
+                if (recorded == null) recorded = new android.graphics.RenderNode("PreviewFeed");
+                if (recordStale || frame != recordedAt || w != recordedW || h != recordedH || !recorded.hasDisplayList()) {
+                    recordStale = false;
+                    recordedAt = frame;
+                    recordedW = w;
+                    recordedH = h;
+                    recorded.setPosition(0, 0, w, h);
+                    android.graphics.RecordingCanvas rc = recorded.beginRecording(w, h);
+                    try {
+                        recordedMoving = drawFeed(rc);
+                    } finally {
+                        recorded.endRecording();
+                    }
+                }
+                canvas.drawRenderNode(recorded);
+                moving = recordedMoving;
+            } else {
+                moving = drawFeed(canvas);
+            }
+            // As often as the feed is drawn, as before: a still's settling frames count these.
+            if (moving) {
+                if (keepGoing()) postInvalidateOnAnimation();
+            } else {
+                settle();
+            }
+        }
+
+        /** Draws the feed as it is now; true if it moves on by itself every frame (a video, reels). */
+        private boolean drawFeed(Canvas canvas) {
             long now = System.nanoTime();
-            if (lastFrame != 0 && now > pausedUntil && !(paused && demo == null)) {
+            if (leader != null) {
+                // Where the leader's feed is, so the two meet seamlessly at the line.
+                scroll = leader.feed.scroll;
+            } else if (lastFrame != 0 && now > pausedUntil && !(paused && demo == null)) {
                 scroll += SPEED_DP * feedSpeed * density * Math.min((now - lastFrame) / 1e9f, 0.05f);
             }
             lastFrame = now;
@@ -1385,13 +1779,11 @@ final class NavbarPreview extends FrameLayout {
                     : garageBackdrop >= 0 ? garageBackdrop : backdrop;
             if (demo != null && demo.reels) {
                 drawReels(canvas);
-                postInvalidateOnAnimation();
-                return;
+                return studio == null;
             }
             if (kind == 3) {
                 drawVideo(canvas);
-                postInvalidateOnAnimation();
-                return;
+                return true;
             }
             float fade = 1f;
             if (fadeFrom >= 0) {
@@ -1418,10 +1810,16 @@ final class NavbarPreview extends FrameLayout {
                 paint.setColor(dark ? 0xFF0B0F14 : Color.WHITE);
                 canvas.drawRect(0, bar.getTop(), getWidth(), getHeight(), paint);
             }
-            // Keeps the frames coming, which also keeps the glass and the demo running; a still
-            // stops once settled.
+            return false;
+        }
+
+        /**
+         * Keeps the frames coming, which also keeps the glass and the demo running; a still
+         * stops once settled.
+         */
+        private void settle() {
             if (stillFrames < 0) {
-                postInvalidateOnAnimation();
+                if (keepGoing()) postInvalidateOnAnimation();
             } else if (stillFrames > 0) {
                 stillFrames--;
                 postInvalidateOnAnimation();
@@ -1477,16 +1875,56 @@ final class NavbarPreview extends FrameLayout {
                 {0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFD200}, {0xFFFC466B, 0xFF3F5EFB},
                 {0xFF00C6FF, 0xFF0072FF}, {0xFFDA4453, 0xFF89216B}};
 
+        /** The poster's shaders, made again only for another size or palette. */
+        private Shader posterShader, posterSun;
+        private final int[] posterFor = {-1, -1, -1};
+
+        /**
+         * The posts' shaders, one per palette, made for the feed's width at the top of a post
+         * (or its picture): drawn moved down to where the post is, not made again every frame.
+         */
+        private final Shader[] avatarShaders = new Shader[4], imageShaders = new Shader[4],
+                reelShaders = new Shader[4], chromeShaders = new Shader[4];
+        private Shader sunShader;
+        private int postShadersFor = -1;
+        private int reelShadersW = -1, reelShadersH = -1;
+
+        private void postShaders() {
+            if (postShadersFor == getWidth()) return;
+            postShadersFor = getWidth();
+            float d = density, w = getWidth();
+            for (int i = 0; i < palettes.length; i++) {
+                int[] palette = palettes[i];
+                avatarShaders[i] = new LinearGradient(16 * d, 12 * d, 48 * d, 44 * d,
+                        palette[0], palette[1], Shader.TileMode.CLAMP);
+                imageShaders[i] = new LinearGradient(0, 0, w, 360 * d, palette[0], palette[1], Shader.TileMode.CLAMP);
+                chromeShaders[i] = new LinearGradient(16 * d, 0, 48 * d, 32 * d,
+                        palette[0], palette[1], Shader.TileMode.CLAMP);
+            }
+            sunShader = new RadialGradient(w * 0.72f, 110 * d, 70 * d, 0xD9FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+        }
+
+        private final String[] postWords = {"Glass", "Liquid", "Refract", "Bend"};
+        private final String[] textTitles = {"Liquid Glass", "Refraction", "Frosted blur", "Rim and glare"};
+
         /** The post's picture without the post: a gradient, a sun and stripes, top to bottom. */
         private void drawPoster(Canvas canvas) {
             float d = density, w = getWidth(), h = getHeight();
             int[] palette = posters[Math.floorMod(posterPalette, posters.length)];
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(0, 0, w, h, palette[0], palette[1], Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, paint);
             float sunY = Math.min(h * 0.3f, 130 * d);
-            paint.setShader(new RadialGradient(w * 0.72f, sunY, 70 * d, 0xD9FFFFFF, 0x00FFFFFF,
-                    Shader.TileMode.CLAMP));
+            if (posterShader == null || posterFor[0] != getWidth() || posterFor[1] != getHeight()
+                    || posterFor[2] != Math.floorMod(posterPalette, posters.length)) {
+                posterFor[0] = getWidth();
+                posterFor[1] = getHeight();
+                posterFor[2] = Math.floorMod(posterPalette, posters.length);
+                posterShader = new LinearGradient(0, 0, w, h, palette[0], palette[1], Shader.TileMode.CLAMP);
+                posterSun = new RadialGradient(w * 0.72f, sunY, 70 * d, 0xD9FFFFFF, 0x00FFFFFF,
+                        Shader.TileMode.CLAMP);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(posterShader);
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(posterSun);
             canvas.drawCircle(w * 0.72f, sunY, 70 * d, paint);
             paint.setShader(null);
             paint.setColor(0x33FFFFFF);
@@ -1501,13 +1939,16 @@ final class NavbarPreview extends FrameLayout {
         private void drawPost(Canvas canvas, int index, float top, int ink, int faint) {
             float d = density;
             float w = getWidth();
-            int[] palette = palettes[Math.floorMod(index, palettes.length)];
+            int slot = Math.floorMod(index, palettes.length);
+            postShaders();
 
             // Header: avatar, name and subtitle.
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(16 * d, top + 12 * d, 48 * d, top + 44 * d,
-                    palette[0], palette[1], Shader.TileMode.CLAMP));
-            canvas.drawCircle(32 * d, top + 28 * d, 16 * d, paint);
+            paint.setShader(avatarShaders[slot]);
+            int save = canvas.save();
+            canvas.translate(0, top);
+            canvas.drawCircle(32 * d, 28 * d, 16 * d, paint);
+            canvas.restoreToCount(save);
             paint.setShader(null);
             paint.setColor(ink);
             rect.set(58 * d, top + 18 * d, 150 * d, top + 28 * d);
@@ -1518,11 +1959,13 @@ final class NavbarPreview extends FrameLayout {
 
             // The picture: a gradient with a sun, stripes and big lettering for the glass to bend.
             float imageTop = top + 58 * d, imageBottom = imageTop + 360 * d;
-            paint.setShader(new LinearGradient(0, imageTop, w, imageBottom, palette[0], palette[1], Shader.TileMode.CLAMP));
-            canvas.drawRect(0, imageTop, w, imageBottom, paint);
-            paint.setShader(new RadialGradient(w * 0.72f, imageTop + 110 * d, 70 * d,
-                    0xD9FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            canvas.drawCircle(w * 0.72f, imageTop + 110 * d, 70 * d, paint);
+            save = canvas.save();
+            canvas.translate(0, imageTop);
+            paint.setShader(imageShaders[slot]);
+            canvas.drawRect(0, 0, w, 360 * d, paint);
+            paint.setShader(sunShader);
+            canvas.drawCircle(w * 0.72f, 110 * d, 70 * d, paint);
+            canvas.restoreToCount(save);
             paint.setShader(null);
             paint.setColor(0x33FFFFFF);
             paint.setStrokeWidth(10 * d);
@@ -1533,8 +1976,7 @@ final class NavbarPreview extends FrameLayout {
             text.setColor(Color.WHITE);
             text.setTextSize(44 * d);
             text.setShadowLayer(6 * d, 0, 2 * d, 0x55000000);
-            canvas.drawText(new String[]{"Glass", "Liquid", "Refract", "Bend"}[Math.floorMod(index, 4)],
-                    20 * d, imageBottom - 34 * d, text);
+            canvas.drawText(postWords[Math.floorMod(index, 4)], 20 * d, imageBottom - 34 * d, text);
             text.clearShadowLayer();
 
             // Actions: heart, comment and send, then a count.
@@ -1617,6 +2059,8 @@ final class NavbarPreview extends FrameLayout {
         private final Paint stripMask = new Paint();
         private final Paint stripTint = new Paint();
         private int stripMaskFor = -1;
+        private final float[] blurRadii = {-1f, -1f};
+        private float stripMilk = -1f;
 
         /**
          * Reels paging up under the bar, one every act. With the strip on, each reel runs down
@@ -1633,6 +2077,7 @@ final class NavbarPreview extends FrameLayout {
             int pageH = strip ? h : barTop;
             // Where the strip starts, a little above the pill, as in Instagram.
             int stripTop = barTop - dp(10);
+            if (studio != null) stripTop = h - Math.round((h - stripTop) * GlassLook.reelsStrip());
             canvas.drawColor(Color.BLACK);
 
             // Hold, then swipe on to the next reel, settled before the setting flips.
@@ -1670,10 +2115,13 @@ final class NavbarPreview extends FrameLayout {
         }
 
         private android.graphics.RenderNode reelNode(int slot, int w, int h) {
+            float r = 20 * density * (studio != null ? GlassLook.frost(GlassLook.REELS) : 1f);
             if (reelNodes[slot] == null) {
                 reelNodes[slot] = new android.graphics.RenderNode("PreviewReel" + slot);
                 blurNodes[slot] = new android.graphics.RenderNode("PreviewReelBlur" + slot);
-                float r = 20 * density;
+            }
+            if (blurRadii[slot] != r) {
+                blurRadii[slot] = r;
                 blurNodes[slot].setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r,
                         Shader.TileMode.CLAMP));
             }
@@ -1685,13 +2133,16 @@ final class NavbarPreview extends FrameLayout {
         private void drawStrip(Canvas canvas, int slot, android.graphics.RenderNode reel, int w, int pageH, int top) {
             int sh = pageH - top;
             if (sh <= 0) return;
-            if (stripMaskFor != sh) {
+            float milk = studio != null ? GlassLook.milk(GlassLook.REELS) : 1f;
+            if (stripMaskFor != sh || stripMilk != milk) {
                 stripMaskFor = sh;
+                stripMilk = milk;
                 float feather = Math.min(0.6f, 56 * density / sh);
                 stripMask.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
                 stripMask.setShader(new LinearGradient(0, 0, 0, sh, new int[]{0, 0xFF000000, 0xFF000000},
                         new float[]{0f, feather, 1f}, Shader.TileMode.CLAMP));
-                stripTint.setShader(new LinearGradient(0, 0, 0, sh, new int[]{0, 0x18000000, 0x38000000},
+                stripTint.setShader(new LinearGradient(0, 0, 0, sh, new int[]{0,
+                        GlassLook.alpha(0x18 * milk) << 24, GlassLook.alpha(0x38 * milk) << 24},
                         new float[]{0f, feather, 1f}, Shader.TileMode.CLAMP));
             }
             android.graphics.RenderNode blur = blurNodes[slot];
@@ -1718,9 +2169,15 @@ final class NavbarPreview extends FrameLayout {
         private void drawReelVideo(Canvas canvas, int index, int w, int h) {
             float d = density;
             float t = (System.nanoTime() % 60_000_000_000L) / 1e9f;
-            int[] palette = palettes[Math.floorMod(index, palettes.length)];
+            if (reelShadersW != w || reelShadersH != h) {
+                reelShadersW = w;
+                reelShadersH = h;
+                for (int i = 0; i < palettes.length; i++) {
+                    reelShaders[i] = new LinearGradient(0, 0, w, h, palettes[i][0], palettes[i][1], Shader.TileMode.CLAMP);
+                }
+            }
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(0, 0, w, h, palette[0], palette[1], Shader.TileMode.CLAMP));
+            paint.setShader(reelShaders[Math.floorMod(index, palettes.length)]);
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
             float band = 64 * d;
@@ -1747,10 +2204,12 @@ final class NavbarPreview extends FrameLayout {
             float d = density;
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            int[] palette = palettes[Math.floorMod(index + 1, palettes.length)];
-            paint.setShader(new LinearGradient(16 * d, bottom - 64 * d, 48 * d, bottom - 32 * d,
-                    palette[0], palette[1], Shader.TileMode.CLAMP));
-            canvas.drawCircle(32 * d, bottom - 48 * d, 15 * d, paint);
+            postShaders();
+            paint.setShader(chromeShaders[Math.floorMod(index + 1, palettes.length)]);
+            int save = canvas.save();
+            canvas.translate(0, bottom - 64 * d);
+            canvas.drawCircle(32 * d, 16 * d, 15 * d, paint);
+            canvas.restoreToCount(save);
             paint.setShader(null);
             paint.setColor(Color.WHITE);
             rect.set(56 * d, bottom - 54 * d, 150 * d, bottom - 43 * d);
@@ -1773,8 +2232,7 @@ final class NavbarPreview extends FrameLayout {
             float d = density;
             text.setColor(ink);
             text.setTextSize(22 * d);
-            canvas.drawText(new String[]{"Liquid Glass", "Refraction", "Frosted blur", "Rim and glare"}
-                    [Math.floorMod(index, 4)], 18 * d, top + 40 * d, text);
+            canvas.drawText(textTitles[Math.floorMod(index, 4)], 18 * d, top + 40 * d, text);
             text.setTextSize(14 * d);
             text.setColor(dark ? 0xFFB0B0B5 : 0xFF48484A);
             String body = "The quick brown fox jumps over the lazy dog. 0123456789";
@@ -1834,7 +2292,6 @@ final class NavbarPreview extends FrameLayout {
      * preset the settings match now is ringed.
      */
     static final class PresetCard extends View {
-        private static final int ACCENT = 0xFF0095F6;
         private String name;
         private NavbarStyle style;
         private boolean dark;
@@ -1844,6 +2301,15 @@ final class NavbarPreview extends FrameLayout {
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final RectF pill = new RectF();
+        private final RectF box = new RectF();
+        private final android.graphics.Path clip = new android.graphics.Path();
+        private final android.graphics.Path tick = new android.graphics.Path();
+        /** The kit's colors and the photo's gradients, made again only for a new size or theme. */
+        private app.southstar21.extension.instagram.settings.Fluid.Palette pal;
+        private Shader sky, sun;
+        private float shadersW = -1f, shadersH = -1f;
+        private boolean shadersDark;
+        private static final Typeface NAME_FACE = Typeface.create("sans-serif", Typeface.BOLD);
         /** A small label in the card's top left corner (up to two lines), or null, and its color. */
         String badge;
         int badgeColor;
@@ -1897,22 +2363,44 @@ final class NavbarPreview extends FrameLayout {
         @Override
         protected void onDraw(Canvas canvas) {
             float d = density;
-            float w = getWidth();
-            float frameH = getHeight() - 22 * d;
-            rect.set(2 * d, 2 * d, w - 2 * d, frameH);
-            float corner = 14 * d;
+            float w = getWidth(), h = getHeight();
+            if (pal == null || pal.dark != dark) pal = new app.southstar21.extension.instagram.settings.Fluid.Palette(dark);
+            app.southstar21.extension.instagram.settings.Fluid.Palette pal = this.pal;
+            // The kit's card: solid, rounded, a thin rim.
+            float outer = 24 * d;
+            rect.set(0, 0, w, h);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(pal.card);
+            canvas.drawRoundRect(rect, outer, outer, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, d));
+            paint.setColor(pal.rim);
+            rect.inset(0.5f * d, 0.5f * d);
+            canvas.drawRoundRect(rect, outer, outer, paint);
+            paint.setStyle(Paint.Style.FILL);
+            // The picture inside it, and the name under it.
+            float labelH = 40 * d;
+            rect.set(6 * d, 6 * d, w - 6 * d, h - labelH);
+            float corner = 19 * d;
 
             // A small photo: a sky gradient with a sun, so the glass's opacity shows.
             canvas.save();
-            android.graphics.Path clip = new android.graphics.Path();
-            clip.addRoundRect(rect, corner, corner, android.graphics.Path.Direction.CW);
+            if (sky == null || shadersW != w || shadersH != h || shadersDark != dark) {
+                shadersW = w;
+                shadersH = h;
+                shadersDark = dark;
+                clip.reset();
+                clip.addRoundRect(rect, corner, corner, android.graphics.Path.Direction.CW);
+                sky = new LinearGradient(0, rect.top, w, rect.bottom,
+                        dark ? 0xFF3B2667 : 0xFFFF9A8B, dark ? 0xFF0B486B : 0xFFFFD86F, Shader.TileMode.CLAMP);
+                sun = new RadialGradient(w * 0.7f, rect.top + 18 * d, 18 * d,
+                        0xCCFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+            }
             canvas.clipPath(clip);
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(0, rect.top, w, rect.bottom,
-                    dark ? 0xFF3B2667 : 0xFFFF9A8B, dark ? 0xFF0B486B : 0xFFFFD86F, Shader.TileMode.CLAMP));
+            paint.setShader(sky);
             canvas.drawRect(rect, paint);
-            paint.setShader(new RadialGradient(w * 0.7f, rect.top + 18 * d, 18 * d,
-                    0xCCFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            paint.setShader(sun);
             canvas.drawCircle(w * 0.7f, rect.top + 18 * d, 18 * d, paint);
             paint.setShader(null);
 
@@ -1947,7 +2435,8 @@ final class NavbarPreview extends FrameLayout {
                 float cw = Math.min(tabW + style.selectionWidthDp * scale * d, pill.width());
                 float cx = pill.left + tabInset + tabW / 2f;
                 float left = Math.max(pill.left + inset, cx - cw / 2f);
-                RectF capsule = new RectF(left, pill.top + inset, left + cw, pill.bottom - inset);
+                RectF capsule = box;
+                capsule.set(left, pill.top + inset, left + cw, pill.bottom - inset);
                 float cr = capsule.height() / 2f * style.roundness;
                 paint.setColor(dark ? Color.argb(shade, 0xFF, 0xFF, 0xFF) : Color.argb(shade, 0, 0, 0));
                 canvas.drawRoundRect(capsule, cr, cr, paint);
@@ -1974,7 +2463,8 @@ final class NavbarPreview extends FrameLayout {
                 for (int line = 0; line < badgeLayout.getLineCount(); line++) {
                     lw = Math.max(lw, badgeLayout.getLineWidth(line));
                 }
-                RectF tag = new RectF(rect.left + 8 * d, rect.top + 8 * d,
+                RectF tag = box;
+                tag.set(rect.left + 8 * d, rect.top + 8 * d,
                         rect.left + 8 * d + lw + 16 * d, rect.top + 8 * d + badgeLayout.getHeight() + 8 * d);
                 paint.setColor(badgeColor);
                 canvas.drawRoundRect(tag, 9 * d, 9 * d, paint);
@@ -1984,18 +2474,40 @@ final class NavbarPreview extends FrameLayout {
                 canvas.restore();
             }
 
-            // Ring around the active preset.
+            // Ring around the chosen one, inside the card so nothing cuts it.
             if (active) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(2.5f * d);
-                paint.setColor(ACCENT);
-                canvas.drawRoundRect(rect, corner, corner, paint);
+                paint.setColor(pal.accent);
+                rect.set(1.25f * d, 1.25f * d, w - 1.25f * d, h - 1.25f * d);
+                canvas.drawRoundRect(rect, outer - 1.25f * d, outer - 1.25f * d, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
 
-            text.setColor(active ? ACCENT : (dark ? 0xFFF5F5F5 : Color.BLACK));
-            text.setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
-            canvas.drawText(name, w / 2f, getHeight() - 5 * d, text);
+            // The name, with a check when chosen.
+            text.setTextSize(15 * d);
+            text.setTypeface(NAME_FACE);
+            text.setColor(active ? pal.accent : pal.text);
+            Paint.FontMetrics fm = text.getFontMetrics();
+            float baseline = h - labelH / 2f - (fm.ascent + fm.descent) / 2f;
+            float tw = text.measureText(name);
+            float check = active ? 22 * d : 0f;
+            float cx = w / 2f + check / 2f;
+            canvas.drawText(name, cx, baseline, text);
+            if (active) {
+                float x0 = cx - tw / 2f - check, ly = h - labelH / 2f;
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2.4f * d);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setColor(pal.accent);
+                tick.rewind();
+                tick.moveTo(x0 + 3 * d, ly);
+                tick.lineTo(x0 + 7 * d, ly + 4 * d);
+                tick.lineTo(x0 + 15 * d, ly - 4.5f * d);
+                canvas.drawPath(tick, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
         }
     }
 
@@ -2003,16 +2515,11 @@ final class NavbarPreview extends FrameLayout {
 
     // region Chrome
 
-    /** Small chips and rows for the preview's toolbar, in the menu's colors. */
+    /** Sizes, and the small card colored pills by a preview, in the menu's colors. */
     private static final class Chrome {
-        private static final int ACCENT = 0xFF0095F6;
-        private final Activity activity;
-        private final boolean dark;
         private final float density;
 
         Chrome(Activity activity, boolean dark) {
-            this.activity = activity;
-            this.dark = dark;
             this.density = activity.getResources().getDisplayMetrics().density;
         }
 
@@ -2020,105 +2527,11 @@ final class NavbarPreview extends FrameLayout {
             return Math.round(v * density);
         }
 
-        LinearLayout row() {
-            LinearLayout row = new LinearLayout(activity);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(8), 0, 0);
-            return row;
-        }
-
-        HorizontalScrollView scroller(View content) {
-            HorizontalScrollView scroller = new HorizontalScrollView(activity);
-            scroller.setHorizontalScrollBarEnabled(false);
-            scroller.addView(content);
-            return scroller;
-        }
-
-        TextView chip(String label, boolean on) {
-            TextView chip = new TextView(activity);
-            chip.setText(label);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(6);
-            chip.setLayoutParams(lp);
-            mark(chip, on);
-            return chip;
-        }
-
-        void mark(TextView chip, boolean on) {
-            GradientDrawable pill = new GradientDrawable();
-            pill.setCornerRadius(dp(16));
-            pill.setColor(on ? ACCENT : (dark ? 0xFF2C2C2E : 0xFFE5E5EA));
-            chip.setBackground(pill);
-            chip.setTextColor(on ? Color.WHITE : (dark ? 0xFFF5F5F5 : Color.BLACK));
-        }
-
-        TextView label(String text) {
-            TextView label = new TextView(activity);
-            label.setText(text.toUpperCase());
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            label.setLetterSpacing(0.03f);
-            label.setTextColor(dark ? 0xFF98989F : 0xFF6C6C70);
-            label.setPadding(dp(4), 0, dp(10), 0);
-            return label;
-        }
-
-        interface Pick {
-            void onPick(int index);
-        }
-
-        /**
-         * An iOS style segmented control: a grey track with the chosen segment raised on a
-         * lighter pill.
-         */
-        LinearLayout segmented(String[] labels, int chosen, Pick pick) {
-            LinearLayout track = new LinearLayout(activity);
-            track.setPadding(dp(2), dp(2), dp(2), dp(2));
-            GradientDrawable trackShape = new GradientDrawable();
-            trackShape.setCornerRadius(dp(10));
-            trackShape.setColor(dark ? 0xFF1C1C1E : 0xFFE3E3E8);
-            track.setBackground(trackShape);
-            TextView[] segments = new TextView[labels.length];
-            for (int i = 0; i < labels.length; i++) {
-                final int index = i;
-                TextView segment = new TextView(activity);
-                segment.setText(labels[i]);
-                segment.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                segment.setGravity(Gravity.CENTER);
-                segment.setPadding(dp(12), dp(5), dp(12), dp(5));
-                segment.setOnClickListener(v -> {
-                    for (int k = 0; k < segments.length; k++) markSegment(segments[k], k == index);
-                    pick.onPick(index);
-                });
-                segments[i] = segment;
-                track.addView(segment);
-                markSegment(segment, i == chosen);
-            }
-            return track;
-        }
-
-        private void markSegment(TextView segment, boolean on) {
-            if (on) {
-                GradientDrawable pill = new GradientDrawable();
-                pill.setCornerRadius(dp(8));
-                pill.setColor(dark ? 0xFF5A5A5E : Color.WHITE);
-                segment.setBackground(pill);
-                segment.setElevation(dp(1));
-                segment.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            } else {
-                segment.setBackground(null);
-                segment.setElevation(0);
-                segment.setTypeface(Typeface.DEFAULT);
-            }
-            segment.setTextColor(dark ? 0xFFF5F5F5 : Color.BLACK);
-        }
-
-        View gap() {
-            View gap = new View(activity);
-            gap.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
-            return gap;
+        /** A card colored pill with the cards' thin edge, like the garage's small buttons. */
+        GradientDrawable cardPill(Fluid.Palette pal) {
+            GradientDrawable d = Fluid.pill(pal.card);
+            d.setStroke(Math.max(1, dp(1)), pal.rim);
+            return d;
         }
     }
 

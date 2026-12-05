@@ -4,7 +4,6 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -28,7 +27,6 @@ import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
-import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -36,7 +34,6 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.Window;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -49,8 +46,8 @@ import java.util.Map;
 
 import app.southstar21.extension.instagram.settings.BooleanSetting;
 import app.southstar21.extension.instagram.settings.ColorWheelView;
+import app.southstar21.extension.instagram.settings.Fluid;
 import app.southstar21.extension.instagram.settings.ChoiceSetting;
-import app.southstar21.extension.instagram.settings.Icons;
 import app.southstar21.extension.instagram.settings.IntSetting;
 import app.southstar21.extension.instagram.settings.Setting;
 import app.southstar21.extension.instagram.settings.SpringSwitch;
@@ -64,23 +61,16 @@ import app.southstar21.extension.instagram.settings.SpringSwitch;
  * dragging. Play runs a setting from end to end. Nothing is stored until Apply.
  */
 final class GlassGarage {
-    private static final int ACCENT = 0xFF0095F6;
-    private static final int ACCENT_LIGHT = 0xFF64D2FF;
+    // Fixed colors: the stage's own marks, which sit on the stage's backdrop, not on the page.
     private static final int ORANGE = 0xFFFF9F0A;
     private static final int GREEN = 0xFF30D158;
-    private static final int RED = 0xFFFF453A;
-    private static final int BG = Color.BLACK;
-    private static final int SURFACE = 0xFF111113;
-    private static final int CARD = 0xFF1C1C1E;
-    private static final int TRACK = 0xFF2C2C2E;
-    private static final int TEXT = 0xFFF5F5F5;
-    private static final int TEXT2 = 0xFF98989F;
-    private static final int TEXT3 = 0xFF636366;
+    private static final int STAGE_TEXT = 0xFFF5F5F5;
     /** Small labels: the same face as the rest of the menu, in capitals. */
     private static final Typeface COND = Typeface.create("sans-serif-medium", Typeface.BOLD);
     private static final Typeface BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
     private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
-    private static final PathInterpolator SPRING = new PathInterpolator(0.3f, 1.3f, 0.5f, 1f);
+    /** Quick out, soft landing, and never past the end: anything that grew past its size would be clipped. */
+    private static final PathInterpolator SPRING = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
     private static final long UNFOCUS_MS = 1800;
     /** The stage's selected tab: the middle one, so the line splits the selection at the start. */
     private static final int SPLIT_TAB = 2;
@@ -315,18 +305,6 @@ final class GlassGarage {
         parts.add(motion);
     }
 
-    /** The dot by each build's name, and a word for it. */
-    private static final Map<String, Integer> PRESET_COLORS = new HashMap<>();
-
-    static {
-        PRESET_COLORS.put("iOS", 0xFF8E8E93);
-        PRESET_COLORS.put("Clear", ACCENT_LIGHT);
-        PRESET_COLORS.put("Frosted", 0xFFC7C7CC);
-        PRESET_COLORS.put("Bold", ORANGE);
-        PRESET_COLORS.put("Minimal", GREEN);
-        PRESET_COLORS.put("Neon", 0xFFFF2D55);
-    }
-
     private final Activity activity;
     private final float density;
     private final Runnable onClose;
@@ -335,8 +313,16 @@ final class GlassGarage {
     /** The window's content: the garage, and over it the welcome note on a first open. */
     private FrameLayout frame;
     private FrameLayout root;
-    private LinearLayout column;
+    /** The garage's own page under the builds page: the scrolling list, the stage, the glass. */
+    private FrameLayout column;
+    /** The window's insets, kept for the pages, sheets and notes laid out over them. */
+    private int insetLeft, insetTop, insetRight, insetBottom;
     private final android.graphics.RectF origin;
+
+    /** The page's colors: the menu's look, light or dark with the system. */
+    private final Fluid.Palette pal;
+    private final int accent, accentInk, warn, good, bad, pageBg, cardBg, innerBg, trackColor,
+            textColor, subColor, faintColor;
 
     /** The look being built, the look on the bar now, and the stock look; by setting key. */
     private final Map<String, Integer> draft;
@@ -351,11 +337,9 @@ final class GlassGarage {
     private TextView captionName, captionValue, captionSay;
     private TextView stamp, driveLabel, buildName, applyButton;
     private Stats stats;
-    private PresetStrip presetStrip;
     private LinearLayout partsList;
     private ScrollView partsScroll;
     private View categoryRow;
-    private final List<TextView> categoryTabs = new ArrayList<>();
     private int category;
     private final List<Runnable> refreshers = new ArrayList<>();
 
@@ -378,16 +362,16 @@ final class GlassGarage {
     private FrameLayout stageView;
     private View stageHolder;
     private ValueAnimator stageResize;
-    private View headerTitles;
-    private TextView backLabel;
     private Compare compare;
-    private Bitmap before;
-    /** What the picture was taken of: the stored look, theme, backdrop, selected tab and size. */
-    private int beforeKey;
+    /**
+     * The bar as it is, live: a second stage over the first, shown left of the line, in step
+     * with it (feed, tab, glide, backdrop, theme, close-up), so both looks show at once.
+     */
+    private NavbarPreview yourBar;
+    private FrameLayout yourBarClip;
     private Map<String, Integer> savedFor;
     private NavbarStyle savedStyle;
-    private boolean capturing, compareOn;
-    private int compareToken;
+    private boolean compareOn;
     /** Where the line is, as a fraction of the stage's width. */
     private float wipeAt = 0.5f;
     /** Whether the stage last showed the draft with no changes, i.e. the stored look. */
@@ -403,6 +387,22 @@ final class GlassGarage {
         this.activity = activity;
         this.density = activity.getResources().getDisplayMetrics().density;
         this.onClose = onClose;
+        pal = Fluid.Palette.of(activity);
+        boolean dark = pal.dark;
+        accent = pal.accent;
+        // The accent as text: a lighter tint on dark cards, where the accent itself reads dim.
+        accentInk = pal.accentInk;
+        warn = pal.warn;
+        good = dark ? GREEN : 0xFF1E9E4A;
+        bad = pal.danger;
+        pageBg = pal.bg;
+        cardBg = pal.card;
+        // Fields, groups and small buttons inside a card or a sheet.
+        innerBg = dark ? pal.track : pal.bg;
+        trackColor = pal.track;
+        textColor = pal.text;
+        subColor = pal.sub;
+        faintColor = dark ? 0xFF74747E : 0xFF8C8C96;
         if (from != null && from.isAttachedToWindow()) {
             int[] at = new int[2];
             from.getLocationOnScreen(at);
@@ -461,11 +461,13 @@ final class GlassGarage {
                 if (list.get(i).setting != setting) continue;
                 Part part = list.get(i);
                 int index = i;
+                categorySeg.setChosen(c, true);
                 showCategory(c);
                 partsList.post(() -> {
                     View card = partsList.getChildAt(index);
                     if (card == null) return;
-                    partsScroll.smoothScrollTo(0, Math.max(0, partsList.getTop() + card.getTop() - dp(12)));
+                    int y = partsList.getTop() + card.getTop() - stageCover() - dp(12);
+                    partsScroll.smoothScrollTo(0, Math.max(0, y));
                     setFocus(part);
                     releaseFocus();
                     flash(card);
@@ -475,16 +477,13 @@ final class GlassGarage {
         }
     }
 
-    /** Outlines {@code card} for a moment, so the eye finds it. */
+    /** Lights up {@code card} (a setting in the Tune card) for a moment, so the eye finds it. */
     private void flash(View card) {
         android.graphics.drawable.Drawable before = card.getBackground();
-        GradientDrawable ring = round(SURFACE, dp(16));
-        ring.setStroke(dp(2), ACCENT);
-        if (before != null) card.setBackground(ring);
-        card.animate().scaleX(1.03f).scaleY(1.03f).setDuration(160).setInterpolator(EASE)
-                .withEndAction(() -> card.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(SPRING).start())
-                .start();
-        if (before != null) handler.postDelayed(() -> card.setBackground(before), 1600);
+        GradientDrawable lit = round((accent & 0x00FFFFFF) | 0x1F000000, dp(18));
+        lit.setStroke(dp(2), accent);
+        card.setBackground(lit);
+        handler.postDelayed(() -> card.setBackground(before), 1600);
     }
 
     private int dp(float value) {
@@ -499,7 +498,6 @@ final class GlassGarage {
             draftStyle = look(draft);
             styleStale = false;
         }
-        if (capturing) return savedStyle();
         if (comparing) {
             if (stockStyle == null) stockStyle = look(stock);
             return stockStyle;
@@ -548,9 +546,7 @@ final class GlassGarage {
     /** Marks the draft changed; the page catches up once, on the next frame, however many changes come. */
     private void changed() {
         styleStale = true;
-        // Right away, before the stage draws the change: the first change takes the picture of
-        // the bar as it is while the stage still shows it.
-        if (!compareOn) syncWipe(!cleanShown);
+        syncWipe();
         if (refreshPending) return;
         refreshPending = true;
         Choreographer.getInstance().postFrameCallback(refreshFrame);
@@ -579,8 +575,26 @@ final class GlassGarage {
 
     // region Window
 
+    /** The row of round buttons at the top, under the status bar. */
+    private static final int TOP_ROW_DP = 56;
+    /** The page's color around the stage, above and below it, while it's docked under the top. */
+    private static final int DOCK_TOP_DP = 8, DOCK_BOTTOM_DP = 10;
+    /** The floating bar's height with its margins, which the list leaves room for at its end. */
+    private static final int BAR_ROOM_DP = 100;
+
+    /** The list's start, where the stage sits in it, and the room at its end (see {@link #fitTail}). */
+    private View topSpace, stageSlot, tail;
+    private LinearLayout content;
+    /** The page's color over the band and a short fade under the stage, while the stage is docked. */
+    private View dockCap, dockFade;
+    /** A short fade under the cap while the stage scrolls with the page; the stage covers it once docked. */
+    private View capFade;
+    private FrameLayout topRow;
+    private View actionBar;
+
     private void show() {
-        dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar) {
+        dialog = new Dialog(activity, pal.dark ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
             @Override
             public void onBackPressed() {
                 if (buildsPage != null) closeBuilds();
@@ -591,6 +605,7 @@ final class GlassGarage {
             // A touch anywhere but the value being typed finishes typing it.
             @Override
             public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+                stir();
                 View typing = getCurrentFocus();
                 if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && typing instanceof android.widget.EditText) {
                     int[] at = new int[2];
@@ -604,54 +619,109 @@ final class GlassGarage {
             }
         };
         root = new FrameLayout(activity);
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(pageBg);
         // Holds focus itself, so a typed value letting go of it doesn't hand it to the next one.
         root.setFocusable(true);
         root.setFocusableInTouchMode(true);
-        column = new LinearLayout(activity);
-        column.setOrientation(LinearLayout.VERTICAL);
+        // Focused out of touch mode (a hardware key), Android would grey the whole page.
+        if (Build.VERSION.SDK_INT >= 26) root.setDefaultFocusHighlightEnabled(false);
+        column = new FrameLayout(activity);
         root.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            column.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets.consumeSystemWindowInsets();
-        });
 
-        column.addView(header());
-        stageHolder = stage();
-        column.addView(stageHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageHeight()));
-        // Only the stage stays put: the controls, builds, stats and settings scroll under it.
+        // The page scrolls under a glass band at the top and a floating bar at the bottom. The
+        // stage scrolls with it until it reaches the top, then stays there, docked under the
+        // round buttons, so whatever you tune further down shows on it.
         partsScroll = new ScrollView(activity);
         partsScroll.setVerticalScrollBarEnabled(false);
-        LinearLayout content = new LinearLayout(activity);
+        partsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
+        topSpace = new View(activity);
+        content.addView(topSpace, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_ROW_DP)));
+        content.addView(titleBlock());
+        stageSlot = new View(activity);
+        content.addView(stageSlot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dockHeight()));
         content.addView(stageControls());
+        content.addView(Fluid.heading(activity, "Styles", pal));
         content.addView(presets());
         stats = new Stats();
-        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
-        statsLp.setMargins(dp(16), dp(6), dp(16), 0);
-        content.addView(stats, statsLp);
+        FrameLayout statsCard = new FrameLayout(activity);
+        statsCard.setBackground(Fluid.card(activity, pal, 24));
+        statsCard.setPadding(dp(18), dp(14), dp(18), dp(12));
+        statsCard.addView(stats, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        statsLp.setMargins(dp(16), dp(16), dp(16), 0);
+        content.addView(statsCard, statsLp);
+        content.addView(Fluid.heading(activity, "Tune", pal));
         categoryRow = categories();
         content.addView(categoryRow);
+        // One card for the category's settings.
         partsList = new LinearLayout(activity);
         partsList.setOrientation(LinearLayout.VERTICAL);
-        partsList.setPadding(dp(16), dp(4), dp(16), dp(16));
-        content.addView(partsList);
-        partsScroll.addView(content);
-        // Tall enough that the category row can always scroll up to the top, so switching to a
-        // short category doesn't drop the page.
-        partsScroll.addOnLayoutChangeListener((v, l, top, r, bottom, ol, ot, or, ob) -> {
-            int min = Math.max(0, (bottom - top) - categoryRow.getHeight());
-            if (partsList.getMinimumHeight() != min) partsList.setMinimumHeight(min);
+        partsList.setBackground(Fluid.card(activity, pal, 24));
+        partsList.setPadding(0, dp(6), 0, dp(6));
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        listLp.setMargins(dp(16), dp(12), dp(16), 0);
+        content.addView(partsList, listLp);
+        footnote = Fluid.text(activity, "", 13, subColor, Typeface.DEFAULT);
+        footnote.setLineSpacing(0, 1.2f);
+        footnote.setPadding(dp(32), dp(12), dp(32), 0);
+        content.addView(footnote);
+        TextView hint = Fluid.text(activity, "Touch any setting and the stage points at what it changes. Once your "
+                + "build differs from your bar, a line splits the stage: your bar on the left, the new look on the "
+                + "right. Drag it across to compare. Play runs a setting from end to end.", 12, faintColor,
+                Typeface.DEFAULT);
+        hint.setLineSpacing(0, 1.2f);
+        hint.setPadding(dp(32), dp(10), dp(32), 0);
+        content.addView(hint);
+        tail = new View(activity);
+        content.addView(tail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(BAR_ROOM_DP)));
+        partsScroll.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(partsScroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Tall enough that the category row can always scroll up under the docked stage, so
+        // switching to a short category doesn't drop the page.
+        partsScroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> partsScroll.post(this::fitTail));
+
+        stageHolder = stage();
+        updateThemeButton();
+        column.addView(stageHolder, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dockHeight(),
+                Gravity.TOP));
+        // Under the docked stage, the list fades in rather than starting at a hard edge.
+        dockFade = new View(activity);
+        dockFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{pageBg, pageBg & 0x00FFFFFF}));
+        dockFade.setAlpha(0f);
+        column.addView(dockFade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16),
+                Gravity.TOP));
+        partsScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            placeStage();
+            // Room held after a category switch goes as it scrolls out of sight.
+            if (y < oy) fitTail();
         });
-        column.addView(partsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        column.addView(buttons());
+        stageSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeStage());
+
+        header();
+        actionBar = buttons();
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        barLp.setMargins(dp(16), 0, dp(16), dp(18));
+        column.addView(actionBar, barLp);
 
         chip = buildChip();
         root.addView(chip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         chip.setVisibility(View.GONE);
+
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            applyInsets(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
 
         frame = new FrameLayout(activity);
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -665,14 +735,17 @@ final class GlassGarage {
             window.setNavigationBarColor(Color.TRANSPARENT);
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setWindowAnimations(0);
+            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | (pal.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
             // Typing a value: the page shrinks above the keyboard, the stage stays where it is.
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         }
         dialog.setOnDismissListener(d -> {
+            uncoverMenu();
             stopSweep();
             endCompare();
-            hideCover();
             if (stageResize != null) stageResize.cancel();
             Choreographer.getInstance().removeFrameCallback(refreshFrame);
             handler.removeCallbacksAndMessages(null);
@@ -688,13 +761,97 @@ final class GlassGarage {
                 root.getViewTreeObserver().removeOnPreDrawListener(this);
                 // The middle tab, so the line splits the selection.
                 preview.selectTab(SPLIT_TAB);
-                animateOpen(true, () -> handler.postDelayed(GlassGarage.this::maybeWelcome, 450));
+                animateOpen(true, () -> {
+                    // Grown over the whole screen: the stages under it pause.
+                    if (!closing && covered == null) covered = NavbarPreview.cover(root);
+                    presetStrip.build();
+                    handler.postDelayed(GlassGarage.this::maybeWelcome, 450);
+                });
                 return true;
             }
         });
     }
 
-    private static final PathInterpolator BOUNCE = new PathInterpolator(0.3f, 1.3f, 0.5f, 1f);
+    /** Lays the page out around the status bar, the navigation bar and the keyboard. */
+    private void applyInsets(int left, int top, int right, int bottom) {
+        insetLeft = left;
+        insetTop = top;
+        insetRight = right;
+        insetBottom = bottom;
+        column.setPadding(left, 0, right, bottom);
+        ViewGroup.LayoutParams spaceLp = topSpace.getLayoutParams();
+        spaceLp.height = top + dp(TOP_ROW_DP);
+        topSpace.setLayoutParams(spaceLp);
+        // Down to where the docked stage's card starts.
+        ViewGroup.LayoutParams capLp = dockCap.getLayoutParams();
+        capLp.height = top + dp(TOP_ROW_DP);
+        dockCap.setLayoutParams(capLp);
+        FrameLayout.LayoutParams capFadeLp = (FrameLayout.LayoutParams) capFade.getLayoutParams();
+        capFadeLp.topMargin = top + dp(TOP_ROW_DP);
+        capFade.setLayoutParams(capFadeLp);
+        FrameLayout.LayoutParams rowLp = (FrameLayout.LayoutParams) topRow.getLayoutParams();
+        rowLp.topMargin = top;
+        topRow.setLayoutParams(rowLp);
+        FrameLayout.LayoutParams holderLp = (FrameLayout.LayoutParams) captionHolder.getLayoutParams();
+        holderLp.topMargin = top - dp(CAPTION_SPILL_DP);
+        captionHolder.setLayoutParams(holderLp);
+        // The keyboard is up: the bar would only hide the value being typed.
+        actionBar.setVisibility(bottom > dp(160) ? View.INVISIBLE : View.VISIBLE);
+        if (buildsPage != null) {
+            View col = buildsPage.getChildAt(0);
+            col.setPadding(left, top, right, bottom);
+        }
+        placeStage();
+    }
+
+    /** Where the stage docks: right under the round buttons. */
+    private int pinnedStageY() {
+        return insetTop + dp(TOP_ROW_DP - DOCK_TOP_DP);
+    }
+
+    /** How much of the page the docked stage covers from the top. */
+    private int stageCover() {
+        return pinnedStageY() + (stageHolder != null ? stageHolder.getHeight() : dockHeight());
+    }
+
+    private int dockHeight() {
+        return stageHeight() + dp(DOCK_TOP_DP + DOCK_BOTTOM_DP);
+    }
+
+    /** Puts the stage over its place in the list, or docked at the top once that's scrolled past. */
+    private void placeStage() {
+        if (stageHolder == null || stageSlot == null) return;
+        float free = stageSlot.getTop() - partsScroll.getScrollY();
+        float y = Math.max(pinnedStageY(), free);
+        if (stageHolder.getTranslationY() != y) stageHolder.setTranslationY(y);
+        // Docked: a fade under the stage, eased in over the last stretch before it docks; the
+        // fade under the top's own edge hands over to it, as the stage then covers that edge.
+        float docked = Math.max(0f, Math.min(1f, 1f - (free - pinnedStageY()) / dp(24)));
+        if (dockFade != null && dockFade.getAlpha() != docked) {
+            dockFade.setAlpha(docked);
+            capFade.setAlpha(1f - docked);
+        }
+        if (dockFade != null) {
+            float under = y + (stageHolder.getHeight() > 0 ? stageHolder.getHeight() : dockHeight());
+            if (dockFade.getTranslationY() != under) dockFade.setTranslationY(under);
+        }
+    }
+
+    /** Sizes the room at the list's end so the category row can scroll up to the docked stage. */
+    private void fitTail() {
+        int viewport = partsScroll.getHeight();
+        if (viewport == 0 || tail == null || categoryRow == null) return;
+        ViewGroup.LayoutParams lp = tail.getLayoutParams();
+        int below = content.getHeight() - lp.height - categoryRow.getTop();
+        int want = Math.max(dp(BAR_ROOM_DP), viewport - stageCover() - below);
+        // Never so short that the page ends above where it's scrolled to: it would jump.
+        want = Math.max(want, partsScroll.getScrollY() + viewport - (content.getHeight() - lp.height));
+        if (lp.height == want) return;
+        lp.height = want;
+        tail.setLayoutParams(lp);
+    }
+
+    private static final PathInterpolator BOUNCE = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
 
     /** Grows the garage out of the card that opened it, or shrinks it back in. */
     private void animateOpen(boolean open, Runnable end) {
@@ -710,7 +867,7 @@ final class GlassGarage {
         }
         ValueAnimator animator = ValueAnimator.ofFloat(open ? 0f : 1f, open ? 1f : 0f);
         animator.setDuration(open ? 480 : 380);
-        animator.setInterpolator(open ? new PathInterpolator(0.25f, 1.05f, 0.35f, 1f) : EASE);
+        animator.setInterpolator(open ? BOUNCE : EASE);
         animator.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
             float left = from.left + (0 - from.left) * f, top = from.top + (0 - from.top) * f;
@@ -763,7 +920,7 @@ final class GlassGarage {
 
     private void showWelcome() {
         View veil = new View(activity);
-        veil.setBackgroundColor(0x59000000);
+        veil.setBackgroundColor(pal.scrim);
         veil.setAlpha(0f);
         veil.setOnClickListener(v -> dismissWelcome());
         veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -775,32 +932,31 @@ final class GlassGarage {
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = round(0xF21C1C1E, dp(30));
-        bg.setStroke(Math.max(1, dp(0.5f)), 0x1FFFFFFF);
-        card.setBackground(bg);
+        card.setBackground(Fluid.card(activity, pal, 30));
         card.setElevation(dp(24));
         card.setPadding(dp(22), dp(22), dp(22), dp(18));
         card.setClickable(true);
 
         LinearLayout from = new LinearLayout(activity);
         from.setGravity(Gravity.CENTER_VERTICAL);
-        from.addView(text("A note from", 13, TEXT2, false));
+        from.addView(text("A note from", 13, subColor, false));
         View logo = new View(activity);
-        logo.setBackground(new app.southstar21.extension.instagram.settings.Logo(true));
+        logo.setBackground(new app.southstar21.extension.instagram.settings.Logo(pal.dark));
         logo.setContentDescription("southstar21");
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(146), dp(20));
         logoLp.leftMargin = dp(4);
         from.addView(logo, logoLp);
         card.addView(from);
 
-        TextView title = text("Thanks for downloading my patch!", 22, TEXT, true);
+        TextView title = Fluid.text(activity, "Thanks for downloading my patch!", 24, textColor, Fluid.BOLD);
+        title.setLetterSpacing(-0.01f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         titleLp.topMargin = dp(8);
         card.addView(title, titleLp);
 
         TextView body = text("This version brings the Glass garage, a new way to customize the navigation bar. "
-                + "Here's what you can do:", 15, 0xFFE5E5EA, false);
+                + "Here's what you can do:", 15, textColor, false);
         body.setLineSpacing(0f, 1.12f);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -814,7 +970,7 @@ final class GlassGarage {
                 {"Builds", "Start from iOS, Clear, Frosted, Bold, Minimal or Neon and tweak from there."},
                 {"Help where it hides", "If one setting covers another, the garage tells you and fixes it in a tap."},
         };
-        int[] colors = {ACCENT, 0xFF5E5CE6, ORANGE, GREEN};
+        int[] colors = {accent, 0xFF5E5CE6, ORANGE, GREEN};
         List<View> rows = new ArrayList<>();
         for (int i = 0; i < features.length; i++) {
             LinearLayout row = new LinearLayout(activity);
@@ -823,10 +979,10 @@ final class GlassGarage {
             row.addView(new FeatureIcon(i, colors[i]), new LinearLayout.LayoutParams(dp(40), dp(40)));
             LinearLayout words = new LinearLayout(activity);
             words.setOrientation(LinearLayout.VERTICAL);
-            TextView name = text(features[i][0], 15, TEXT, true);
+            TextView name = text(features[i][0], 15, textColor, true);
             name.setIncludeFontPadding(false);
             words.addView(name);
-            TextView say = text(features[i][1], 13, TEXT2, false);
+            TextView say = text(features[i][1], 13, subColor, false);
             say.setLineSpacing(dp(1), 1f);
             say.setIncludeFontPadding(false);
             say.setPadding(0, dp(3), 0, 0);
@@ -841,24 +997,20 @@ final class GlassGarage {
             rows.add(row);
         }
 
-        TextView foot = text("Nothing changes on your bar until you press Apply.", 13, TEXT2, false);
+        TextView foot = text("Nothing changes on your bar until you press Apply.", 13, subColor, false);
         LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         footLp.topMargin = dp(16);
         card.addView(foot, footLp);
 
-        TextView go = text("Let's tune! \u2764\uFE0F", 16, Color.WHITE, true);
-        go.setGravity(Gravity.CENTER);
-        go.setBackground(round(ACCENT, dp(25)));
-        go.setOnClickListener(v -> dismissWelcome());
-        pressable(go);
-        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        TextView go = Fluid.button(activity, pal, "Let's tune! \u2764\uFE0F", true, this::dismissWelcome);
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         goLp.topMargin = dp(16);
         card.addView(go, goLp);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.setMargins(dp(12), 0, dp(12), column.getPaddingBottom() + dp(16));
+        lp.setMargins(dp(12), 0, dp(12), insetBottom + dp(16));
         frame.addView(card, lp);
         welcome = card;
 
@@ -989,6 +1141,8 @@ final class GlassGarage {
         if (closing) return;
         closing = true;
         preview.carryOut();
+        // What's under the garage shows again as it shrinks away.
+        uncoverMenu();
         if (onClosing != null) onClosing.run();
         stopSweep();
         hideChip();
@@ -998,6 +1152,46 @@ final class GlassGarage {
         });
     }
 
+    /** The stages under the garage, paused while it covers them (see NavbarPreview#cover). */
+    private Object covered;
+
+    private void uncoverMenu() {
+        if (covered == null) return;
+        NavbarPreview.uncover(covered);
+        covered = null;
+    }
+
+    /**
+     * While the line shows and nothing happens for this long (no touch, no change, nothing
+     * played or glided), both stages hold still: two stills cost nothing, two live stages run
+     * the glass twice every frame.
+     */
+    private static final long IDLE_HOLD_MS = 3000;
+    private boolean idleHeld;
+    private final Runnable idleHold = new Runnable() {
+        @Override
+        public void run() {
+            if (!compareOn || closing) return;
+            if (comparing || driving || sweeping != null || (focus != null && focus.press)) {
+                // Still going: look again a little later.
+                handler.postDelayed(this, 500);
+                return;
+            }
+            idleHeld = true;
+            preview.hold();
+        }
+    };
+
+    /** Something happened: the stages go on if they had settled, and settle again after a while. */
+    private void stir() {
+        handler.removeCallbacks(idleHold);
+        if (idleHeld) {
+            idleHeld = false;
+            preview.letGo();
+        }
+        if (compareOn && !closing) handler.postDelayed(idleHold, IDLE_HOLD_MS);
+    }
+
     /** Closes, first asking what to do with changes that aren't on the bar yet. */
     private void requestClose() {
         int count = changes();
@@ -1005,17 +1199,27 @@ final class GlassGarage {
             close();
             return;
         }
-        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Apply your build?")
-                .setMessage(count == 1 ? "You changed 1 setting that isn't on your bar yet."
-                        : "You changed " + count + " settings that aren't on your bar yet.")
-                .setPositiveButton("Apply", (d, w) -> {
-                    apply();
-                    close();
-                })
-                .setNegativeButton("Discard", (d, w) -> close())
-                .setNeutralButton("Keep tuning", null)
-                .show();
+        LinearLayout card = openSheet("Apply your build?", false);
+        card.addView(sheetText(count == 1 ? "You changed 1 setting that isn't on your bar yet."
+                : "You changed " + count + " settings that aren't on your bar yet."));
+        TextView applyNow = sheetButton("Apply", true);
+        applyNow.setOnClickListener(v -> {
+            closeSheet();
+            apply();
+            close();
+        });
+        LinearLayout.LayoutParams applyLp = below(18);
+        applyLp.height = dp(52);
+        card.addView(applyNow, applyLp);
+        TextView discard = sheetButton("Discard", false);
+        discard.setTextColor(bad);
+        discard.setOnClickListener(v -> {
+            closeSheet();
+            close();
+        });
+        TextView keep = sheetButton("Keep tuning", false);
+        keep.setOnClickListener(v -> closeSheet());
+        card.addView(sheetButtons(discard, keep), below(10));
     }
 
     // endregion
@@ -1027,14 +1231,14 @@ final class GlassGarage {
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        if (bold) t.setTypeface(Fluid.BOLD);
         return t;
     }
 
     private TextView cond(String s, float sp, int color) {
-        TextView t = text(s.toUpperCase(java.util.Locale.ROOT), sp, color, false);
-        t.setTypeface(COND);
-        t.setLetterSpacing(0.04f);
+        // A small label in sentence case, like the menu's headings.
+        TextView t = text(s, sp + 1, color, false);
+        t.setTypeface(Fluid.MEDIUM);
         return t;
     }
 
@@ -1045,110 +1249,178 @@ final class GlassGarage {
         return d;
     }
 
+    /** The menu's elastic press: squeezes a little while held, springs back when let go. */
     private View pressable(View view) {
-        view.setOnTouchListener((v, e) -> {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(110).setInterpolator(EASE).start();
-            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(SPRING).start();
-            }
-            return false;
-        });
+        Fluid.press(view);
         return view;
     }
 
-    private View header() {
-        FrameLayout bar = new FrameLayout(activity);
-        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+    /**
+     * A round button like the menu's, for the top of a page, with one of the garage's glyphs.
+     * {@code solid}: a card colored one, for a page with no glass under it.
+     */
+    private View roundGlyph(String glyph, String description, boolean solid, Runnable action) {
+        FrameLayout b = new FrameLayout(activity);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(solid ? cardBg : pal.glassFill);
+        bg.setStroke(Math.max(1, dp(1)), solid ? pal.rim : pal.glassRim);
+        b.setBackground(bg);
+        b.addView(new Glyph(glyph, pal.icon), new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        b.setContentDescription(description);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            action.run();
+        });
+        Fluid.press(b, 0.9f, 0.84f);
+        return b;
+    }
 
-        // Back to the page the garage opened from, as on every page of the menu.
-        LinearLayout back = new LinearLayout(activity);
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        back.setPadding(dp(8), 0, dp(12), 0);
-        ImageView chevron = new ImageView(activity);
-        chevron.setImageDrawable(Icons.chevron(ACCENT, density, true));
-        back.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        String backTo = LiquidGlassNavBarPatch.SETTINGS.title;
-        backLabel = text(backTo, 17, ACCENT, false);
-        backLabel.setSingleLine(true);
-        back.addView(backLabel);
-        back.setContentDescription("Back to " + backTo);
-        back.setOnClickListener(v -> requestClose());
-        pressable(back);
-        bar.addView(back, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48),
-                Gravity.START | Gravity.CENTER_VERTICAL));
+    /** A card colored round button for the builds page, which has no glass at its top. */
+    private View solidRound(Fluid.Icon icon, String description, Runnable action) {
+        View b = Fluid.roundButton(activity, pal, icon, description, action);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(cardBg);
+        bg.setStroke(Math.max(1, dp(1)), pal.rim);
+        b.setBackground(bg);
+        b.setElevation(dp(1));
+        return b;
+    }
 
-        LinearLayout titles = new LinearLayout(activity);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView title = text("Glass garage", 17, TEXT, true);
-        title.setGravity(Gravity.CENTER);
-        titles.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        buildName = text("My build", 12, TEXT2, false);
-        buildName.setGravity(Gravity.CENTER);
-        titles.addView(buildName, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        headerTitles = titles;
+    /** The big title and, under it, the draft's name and how far it is from the bar. */
+    private View titleBlock() {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(2), dp(24), dp(4));
+        TextView title = Fluid.title(activity, "Glass garage", pal);
         // The welcome note again, for anyone who skipped it.
-        titles.setOnClickListener(v -> {
-            if (welcome == null && caption.getVisibility() != View.VISIBLE) showWelcome();
+        title.setOnClickListener(v -> {
+            if (welcome == null) showWelcome();
         });
-        titles.setContentDescription("Glass garage. Shows what's new.");
-        titles.setPadding(dp(12), dp(4), dp(12), dp(4));
-        pressable(titles);
-        bar.addView(titles, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        // On a narrow screen the page's name would run into the title: then the chevron alone.
-        bar.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
-            boolean fits = back.getLeft() + chevron.getRight() + backLabel.getMeasuredWidth() + dp(20) <= titles.getLeft();
-            int vis = fits ? View.VISIBLE : View.GONE;
-            if (backLabel.getVisibility() != vis) bar.post(() -> backLabel.setVisibility(vis));
-        });
+        title.setContentDescription("Glass garage. Shows what's new.");
+        pressable(title);
+        box.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        buildName = Fluid.text(activity, "My build", 14, subColor, Typeface.DEFAULT);
+        buildName.setPadding(0, dp(6), 0, 0);
+        box.addView(buildName);
+        return box;
+    }
 
+    /**
+     * The top: a strip in the page's color with the round buttons on it, back on the left; share, builds and
+     * reset on the right. While a setting is touched its caption takes the right side's place.
+     */
+    private void header() {
+        // The top in the page's own color, no glass: the page slides under it and out of sight.
+        dockCap = new View(activity);
+        dockCap.setBackgroundColor(pageBg);
+        column.addView(dockCap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(TOP_ROW_DP), Gravity.TOP));
+        capFade = new View(activity);
+        capFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{pageBg, pageBg & 0x00FFFFFF}));
+        column.addView(capFade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12),
+                Gravity.TOP));
+
+        FrameLayout row = new FrameLayout(activity);
+        row.setPadding(dp(14), 0, dp(14), 0);
+        // Back to the page the garage opened from, as on every page of the menu.
+        View back = Fluid.roundButton(activity, pal, Fluid.Icon.BACK,
+                "Back to " + LiquidGlassNavBarPatch.SETTINGS.title, this::requestClose);
+        row.addView(back, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL));
+        headerBack = back;
+
+        LinearLayout tools = new LinearLayout(activity);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
         // Share what's on the stage, saved or not: the way to share that's always in reach.
-        FrameLayout share = new FrameLayout(activity);
-        share.addView(new Glyph("share", ACCENT), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-        share.setContentDescription("Share this build");
-        share.setOnClickListener(v -> openShare(draftName(), BuildCode.encode(draft), new HashMap<>(draft)));
-        pressable(share);
-        FrameLayout.LayoutParams shareLp = new FrameLayout.LayoutParams(dp(48), dp(48),
-                Gravity.END | Gravity.CENTER_VERTICAL);
-        shareLp.rightMargin = dp(4);
-        bar.addView(share, shareLp);
-        headerShare = share;
+        tools.addView(roundGlyph("share", "Share this build", false,
+                () -> openShare(draftName(), BuildCode.encode(draft), new HashMap<>(draft))),
+                new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams buildsLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        buildsLp.leftMargin = dp(8);
+        tools.addView(Fluid.roundButton(activity, pal, Fluid.Icon.BUILDS, "My builds: save, load and share",
+                this::openBuilds), buildsLp);
+        resetButton = Fluid.roundButton(activity, pal, Fluid.Icon.RESET, "Undo all changes, back to your bar",
+                this::resetDraft);
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        resetLp.leftMargin = dp(8);
+        tools.addView(resetButton, resetLp);
+        row.addView(tools, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                Gravity.END | Gravity.CENTER_VERTICAL));
+        headerShare = tools;
 
-        // What the touched setting does, in words, in place of the titles: the stage is only as
-        // tall as the bar, with no room for it.
+        // What the touched setting does, in words: the stage is only as tall as the bar, with no
+        // room for it.
         caption = new LinearLayout(activity);
         caption.setOrientation(LinearLayout.VERTICAL);
         caption.setGravity(Gravity.CENTER_HORIZONTAL);
+        // A pill of its own, as wide as its words, in the middle of the screen.
+        caption.setBackground(Fluid.card(activity, pal, 26));
+        // Snug, so two lines of words fit the top row and never reach up over the status bar.
+        caption.setPadding(dp(16), dp(3), dp(16), dp(4));
         LinearLayout top = new LinearLayout(activity);
         top.setGravity(Gravity.CENTER);
-        captionName = text("", 15, ORANGE, true);
+        captionName = text("", 15, accentInk, true);
         top.addView(captionName);
-        captionValue = text("", 15, TEXT, true);
+        captionValue = text("", 15, textColor, true);
         captionValue.setPadding(dp(8), 0, 0, 0);
         top.addView(captionValue);
-        caption.addView(top);
-        captionSay = text("", 12, TEXT2, false);
+        caption.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        captionSay = text("", 12, subColor, false);
         captionSay.setMaxLines(2);
         captionSay.setEllipsize(TextUtils.TruncateAt.END);
         captionSay.setLineSpacing(0f, 0.92f);
         captionSay.setGravity(Gravity.CENTER_HORIZONTAL);
-        caption.addView(captionSay);
+        caption.addView(captionSay, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         caption.setVisibility(View.GONE);
-        FrameLayout.LayoutParams capLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        capLp.setMargins(dp(48), 0, dp(48), 0);
-        bar.addView(caption, capLp);
-        return bar;
+        // The whole row is its room (the buttons make way while it shows), in the middle. It
+        // sits a fixed gap above the stage and grows upward, so a second line never presses
+        // onto the stage.
+        FrameLayout.LayoutParams capLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        capLp.setMargins(dp(16), 0, dp(16), dp(CAPTION_GAP_DP));
+        captionHolder = new FrameLayout(activity);
+        captionHolder.addView(caption, capLp);
+
+        topRow = row;
+        column.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_ROW_DP),
+                Gravity.TOP));
+        column.addView(captionHolder, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(TOP_ROW_DP + CAPTION_SPILL_DP), Gravity.TOP));
     }
 
-    /** The header's share button: hidden while a caption takes the header. */
-    private View headerShare;
+    /** How far the caption may reach above the top row: none, the status bar stays clear. */
+    private static final int CAPTION_SPILL_DP = 0;
+    /** The caption's gap above the stage. */
+    private static final int CAPTION_GAP_DP = 4;
+    private FrameLayout captionHolder;
+    private View headerBack;
 
+    /** The top's share, builds and reset buttons: they make way while a caption shows. */
+    private View headerShare;
+    private View resetButton;
+
+    /** Takes the draft back to the look on the bar, with a few seconds to undo it. */
+    private void resetDraft() {
+        if (changes() == 0) return;
+        Map<String, Integer> before = new HashMap<>(draft);
+        String wasCode = loadedCode, wasName = loadedName;
+        stopSweep();
+        setAll(saved);
+        showToast("Back to your bar", () -> {
+            loadedCode = wasCode;
+            loadedName = wasName;
+            setAll(before);
+        });
+    }
+
+    /** The stage, in a rounded frame, on a strip of the page's color that docks under the top. */
     private View stage() {
         FrameLayout stage = new FrameLayout(activity);
         stageView = stage;
@@ -1156,14 +1428,60 @@ final class GlassGarage {
         stage.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 22 * density);
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 28 * density);
             }
         });
+        // A thin light edge, as on the cards.
+        GradientDrawable edge = new GradientDrawable();
+        edge.setCornerRadius(dp(28));
+        edge.setStroke(Math.max(1, dp(1)), pal.rim);
+        stage.setForeground(edge);
 
         preview = NavbarPreview.garage(activity, this::stageStyle);
         // The preview zooms inside this for a close-up; the line and the pointers stay over it.
-        zoomLayer = new FrameLayout(activity);
+        // Touches on it reach your bar's stage too, so a press or a drag on the bar shows on both.
+        zoomLayer = new FrameLayout(activity) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                if (yourBar != null) {
+                    MotionEvent copy = MotionEvent.obtain(e);
+                    yourBar.dispatchTouchEvent(copy);
+                    copy.recycle();
+                }
+                return super.dispatchTouchEvent(e);
+            }
+        };
         zoomLayer.addView(preview, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        yourBar = NavbarPreview.twinOf(activity, preview, this::savedStyle);
+        yourBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        yourBarClip = new FrameLayout(activity) {
+            private final android.graphics.Matrix toLayer = new android.graphics.Matrix();
+            private final float[] at = new float[2];
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                // The line is on the stage; this is inside the zoomed layer.
+                zoomLayer.getMatrix().invert(toLayer);
+                at[0] = compare.lineX();
+                at[1] = 0f;
+                toLayer.mapPoints(at);
+                int save = canvas.save();
+                canvas.clipRect(0f, 0f, at[0], getHeight());
+                super.dispatchDraw(canvas);
+                canvas.restoreToCount(save);
+            }
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                // The stage under it takes the touch; the zoom layer hands your bar a copy.
+                return false;
+            }
+        };
+        yourBarClip.addView(yourBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        yourBarClip.setVisibility(View.GONE);
+        zoomLayer.addView(yourBarClip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         stage.addView(zoomLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1202,94 +1520,149 @@ final class GlassGarage {
         driveLabel.setVisibility(View.GONE);
         FrameLayout.LayoutParams driveLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        driveLp.setMargins(0, dp(12), dp(12), 0);
+        driveLp.setMargins(0, dp(12), dp(14), 0);
         stage.addView(driveLabel, driveLp);
 
-        FrameLayout wrap = new FrameLayout(activity);
-        wrap.setPadding(dp(8), 0, dp(8), 0);
-        wrap.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        // The strip under the stage: the page's own color, so the list scrolls away under it.
+        FrameLayout dock = new FrameLayout(activity);
+        dock.setBackgroundColor(pageBg);
+        dock.setPadding(dp(16), dp(DOCK_TOP_DP), dp(16), dp(DOCK_BOTTOM_DP));
+        dock.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        return wrap;
+        return dock;
     }
 
-    private TextView[] themeSegments, backdropSegments;
+    private Fluid.Segmented backdropSegments;
+    private View themeButton;
     /** The backdrop picked below the stage, and whether a setting swapped in the grid for now. */
     private int backdrop;
     private boolean gridOn;
 
+    /** Under the stage: its backdrop, its theme, and a pill to hold for the stock look. */
     private View stageControls() {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(8), dp(12), dp(2));
-        themeSegments = segmented(row, new String[]{"Dark", "Light"}, 0, i -> setTheme(i == 0, null));
-        View gap = new View(activity);
-        row.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-        backdropSegments = segmented(row, new String[]{"Photos", "Text", "Colors"}, 0, i -> {
+        row.setPadding(dp(16), dp(10), dp(16), 0);
+        backdropSegments = new Fluid.Segmented(activity, pal, new String[]{"Photos", "Text", "Colors"}, 0, 42, 13);
+        backdropSegments.setListener(i -> {
             backdrop = i;
             gridOn = false;
             preview.garageBackdrop(i);
-            syncWipe();
+            wipeAfterFade();
         });
-        View gap2 = new View(activity);
-        row.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
-        TextView hold = text("Hold for stock", 13, TEXT, true);
-        hold.setBackground(round(TRACK, dp(16)));
-        hold.setPadding(dp(12), dp(6), dp(12), dp(6));
+        row.addView(backdropSegments, new LinearLayout.LayoutParams(0, dp(42), 1f));
+
+        // The stage's own theme: the bar as it looks in dark or in light mode.
+        FrameLayout theme = new FrameLayout(activity);
+        theme.setBackground(cardPill());
+        ImageView themeIcon = new ImageView(activity);
+        themeIcon.setImageDrawable(new HalfMoon(pal.icon));
+        theme.addView(themeIcon, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        theme.setOnClickListener(v -> {
+            tick(v);
+            setTheme(!preview.isDark(), null);
+        });
+        pressable(theme);
+        themeButton = theme;
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        themeLp.leftMargin = dp(10);
+        row.addView(theme, themeLp);
+
+        LinearLayout hold = new LinearLayout(activity);
+        hold.setGravity(Gravity.CENTER_VERTICAL);
+        hold.setBackground(cardPill());
+        hold.setPadding(dp(14), 0, dp(14), 0);
+        ImageView eye = new ImageView(activity);
+        eye.setImageDrawable(Fluid.icon(activity, Fluid.Icon.EYE, textColor, 16));
+        hold.addView(eye, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        TextView holdText = Fluid.text(activity, "Stock", 13, textColor, Fluid.BOLD);
+        holdText.setPadding(dp(6), 0, 0, 0);
+        hold.addView(holdText);
         hold.setContentDescription("Hold to see the stock iOS 26 look");
         hold.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) setComparing(true);
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) setComparing(false);
+            if (a == MotionEvent.ACTION_DOWN) {
+                setComparing(true);
+                v.animate().scaleX(0.92f).scaleY(0.88f).setDuration(120).setInterpolator(EASE).start();
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                setComparing(false);
+                v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(EASE).start();
+            }
             return true;
         });
-        row.addView(hold);
-        HorizontalScrollView scroller = new HorizontalScrollView(activity);
-        scroller.setHorizontalScrollBarEnabled(false);
-        scroller.addView(row);
-        return scroller;
+        LinearLayout.LayoutParams holdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        holdLp.leftMargin = dp(10);
+        row.addView(hold, holdLp);
+        updateThemeButton();
+        return row;
     }
 
-    private interface Pick {
-        void pick(int index);
+    /** A card colored pill with the cards' thin edge: the small buttons by the stage. */
+    private GradientDrawable cardPill() {
+        GradientDrawable d = Fluid.pill(cardBg);
+        d.setStroke(Math.max(1, dp(1)), pal.rim);
+        return d;
     }
 
-    private TextView[] segmented(LinearLayout into, String[] labels, int chosen, Pick pick) {
-        LinearLayout track = new LinearLayout(activity);
-        track.setPadding(dp(2), dp(2), dp(2), dp(2));
-        track.setBackground(round(CARD, dp(10)));
-        TextView[] segments = new TextView[labels.length];
-        for (int i = 0; i < labels.length; i++) {
-            int index = i;
-            TextView s = text(labels[i], 13, TEXT, false);
-            s.setGravity(Gravity.CENTER);
-            s.setPadding(dp(11), dp(5), dp(11), dp(5));
-            s.setOnClickListener(v -> {
-                markSegments(segments, index);
-                pick.pick(index);
-            });
-            segments[i] = s;
-            track.addView(s);
+    private void updateThemeButton() {
+        if (themeButton == null || preview == null) return;
+        boolean dark = preview.isDark();
+        themeButton.setContentDescription("Stage in " + (dark ? "dark" : "light") + " mode. Switches to "
+                + (dark ? "light." : "dark."));
+        View icon = ((ViewGroup) themeButton).getChildAt(0);
+        float turn = dark ? 0f : 180f;
+        if (icon.getRotation() != turn) {
+            icon.animate().rotation(turn).setDuration(420).setInterpolator(SPRING).start();
         }
-        markSegments(segments, chosen);
-        into.addView(track);
-        return segments;
     }
 
-    private void markSegments(TextView[] segments, int chosen) {
-        for (int k = 0; k < segments.length; k++) {
-            boolean on = k == chosen;
-            segments[k].setBackground(on ? round(0xFF48484A, dp(8)) : null);
-            segments[k].setTypeface(on ? Typeface.create("sans-serif-medium", Typeface.BOLD) : Typeface.DEFAULT);
+    /** A circle half filled: the stage's dark or light mode. */
+    static final class HalfMoon extends android.graphics.drawable.Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF oval = new RectF();
+
+        HalfMoon(int color) {
+            paint.setColor(color);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float s = b.width() / 24f;
+            canvas.save();
+            canvas.translate(b.left, b.top);
+            canvas.scale(s, s);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f);
+            canvas.drawCircle(12, 12, 8.5f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            oval.set(3.5f, 3.5f, 20.5f, 20.5f);
+            canvas.drawArc(oval, 90, 180, true, paint);
+            canvas.restore();
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter filter) {
+            paint.setColorFilter(filter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
         }
     }
 
     /** Switches the stage's theme; {@code note} says why when a setting switched it. */
     private void setTheme(boolean dark, String note) {
         preview.garageTheme(dark);
-        markSegments(themeSegments, dark ? 0 : 1);
+        updateThemeButton();
         themeNote = note;
         syncWipe();
-        presetStrip.invalidate();
         annotations.invalidate();
     }
 
@@ -1298,8 +1671,8 @@ final class GlassGarage {
         comparing = on;
         if (on) {
             stamp.setVisibility(View.VISIBLE);
-            stamp.setScaleX(1.25f);
-            stamp.setScaleY(1.25f);
+            stamp.setScaleX(0.9f);
+            stamp.setScaleY(0.9f);
             stamp.setAlpha(0f);
             stamp.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260).setInterpolator(SPRING).start();
             stamp.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1314,6 +1687,7 @@ final class GlassGarage {
 
     // endregion
 
+
     // region Saved builds
 
     /** The builds page over the garage, or null. */
@@ -1325,19 +1699,9 @@ final class GlassGarage {
     private Runnable nextSheet;
     /** The page while it slides away, and whether the stage's line waits for it to be gone. */
     private View leavingPage;
-    private boolean wipeAfterPage;
     private LinearLayout buildsList;
-    /**
-     * Keeps the page clear of the navigation bar and the keyboard: the garage pads its column
-     * with the window's insets, and the page follows that padding.
-     */
-    private final android.view.ViewTreeObserver.OnGlobalLayoutListener followInsets = () -> {
-        int bottom = column.getPaddingBottom();
-        if (buildsPage != null) {
-            View col = buildsPage.getChildAt(0);
-            if (col.getPaddingBottom() != bottom) col.setPadding(col.getPaddingLeft(), col.getPaddingTop(), col.getPaddingRight(), bottom);
-        }
-    };
+    /** The builds page's button at its bottom: save the build in the garage, or rename it. */
+    private TextView buildsSave;
     /** The saved builds, read once and kept in step with every change. */
     private List<SavedBuilds.Build> savedBuilds;
     /** The last build loaded from a code, so the header can name it while it's unchanged. */
@@ -1351,7 +1715,6 @@ final class GlassGarage {
     private void savedBuildsChanged() {
         savedBuilds = null;
         fillBuilds();
-        fillSavedRow();
         refresh();
     }
 
@@ -1379,19 +1742,13 @@ final class GlassGarage {
         return (savedBuildOf(draft) != null ? "Saved, " : "Not saved yet, ") + bar;
     }
 
-    /** The page's link, next to the starter builds. */
-    private View buildsLink() {
-        LinearLayout link = new LinearLayout(activity);
-        link.setGravity(Gravity.CENTER_VERTICAL);
-        link.setPadding(dp(12), dp(6), 0, dp(6));
-        link.addView(text("Save and share", 13, ACCENT, true));
-        ImageView chevron = new ImageView(activity);
-        chevron.setImageDrawable(Icons.chevron(ACCENT, density, false));
-        link.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        link.setContentDescription("Save and share builds");
-        link.setOnClickListener(v -> openBuilds());
-        pressable(link);
-        return link;
+    /** The line under the page's title: the draft's name, and what of it isn't on the bar yet. */
+    private String statusLine() {
+        int n = changes();
+        String name = draftName();
+        if (name.equals("My build, edited")) name = "My build";
+        return name + (n == 0 ? ", on your bar now"
+                : n == 1 ? ", 1 change not applied yet" : ", " + n + " changes not applied yet");
     }
 
     private void openBuilds() {
@@ -1401,23 +1758,30 @@ final class GlassGarage {
         hideChip();
         savedBuilds = null;
         FrameLayout page = new FrameLayout(activity);
-        page.setBackgroundColor(BG);
+        page.setBackgroundColor(pageBg);
         page.setClickable(true);
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(column.getPaddingLeft(), column.getPaddingTop(), column.getPaddingRight(), column.getPaddingBottom());
+        col.setPadding(insetLeft, insetTop, insetRight, insetBottom);
         page.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         col.addView(buildsHeader());
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         buildsList = new LinearLayout(activity);
         buildsList.setOrientation(LinearLayout.VERTICAL);
-        buildsList.setPadding(dp(16), dp(4), dp(16), dp(24));
+        buildsList.setPadding(0, 0, 0, dp(20));
         scroll.addView(buildsList);
         col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // At the bottom, on the page's own color: no glass here, the garage's is under the page.
+        FrameLayout bottom = new FrameLayout(activity);
+        bottom.setPadding(dp(16), dp(8), dp(16), dp(14));
+        buildsSave = Fluid.button(activity, pal, "", true, () -> {
+        });
+        bottom.addView(buildsSave, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        col.addView(bottom);
         buildsPage = page;
-        root.getViewTreeObserver().addOnGlobalLayoutListener(followInsets);
         fillBuilds();
         page.setTranslationX(root.getWidth());
         root.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1436,7 +1800,7 @@ final class GlassGarage {
         closeSheet();
         buildsPage = null;
         buildsList = null;
-        root.getViewTreeObserver().removeOnGlobalLayoutListener(followInsets);
+        buildsSave = null;
         hideKeyboard(page);
         column.setVisibility(View.VISIBLE);
         leavingPage = page;
@@ -1444,10 +1808,6 @@ final class GlassGarage {
                 .withEndAction(() -> {
                     root.removeView(page);
                     if (leavingPage == page) leavingPage = null;
-                    if (wipeAfterPage && buildsPage == null && leavingPage == null) {
-                        wipeAfterPage = false;
-                        syncWipe();
-                    }
                 }).start();
     }
 
@@ -1463,28 +1823,19 @@ final class GlassGarage {
         });
     }
 
+    /** The builds page's top: back to the garage, and a button to add a build from a code. */
     private View buildsHeader() {
         FrameLayout bar = new FrameLayout(activity);
-        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
-        LinearLayout back = new LinearLayout(activity);
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        back.setPadding(dp(8), 0, dp(12), 0);
-        ImageView chevron = new ImageView(activity);
-        chevron.setImageDrawable(Icons.chevron(ACCENT, density, true));
-        back.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        back.addView(text("Garage", 17, ACCENT, false));
-        back.setContentDescription("Back to the garage");
-        back.setOnClickListener(v -> closeBuilds());
-        pressable(back);
-        bar.addView(back, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48),
-                Gravity.START | Gravity.CENTER_VERTICAL));
-        TextView title = text("Builds", 17, TEXT, true);
-        bar.addView(title, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        bar.setPadding(dp(14), 0, dp(14), 0);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_ROW_DP)));
+        bar.addView(solidRound(Fluid.Icon.BACK, "Back to the garage", this::closeBuilds),
+                new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL));
+        bar.addView(solidRound(Fluid.Icon.PLUS, "Load a build from a code", this::loadSheet),
+                new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL));
         return bar;
     }
 
-    /** (Re)builds the page: the garage's build big with its actions, then your builds as a grid. */
+    /** (Re)builds the page: your builds two by two, then the build in the garage to share. */
     private void fillBuilds() {
         LinearLayout list = buildsList;
         if (list == null) return;
@@ -1493,116 +1844,135 @@ final class GlassGarage {
         String draftCode = BuildCode.encode(draft);
         SavedBuilds.Build current = savedBuildOf(draft);
 
-        // The build in the garage, as big as the bar.
-        FrameLayout hero = new FrameLayout(activity);
-        hero.addView(realStage(new HashMap<>(draft), 360, dp(20), true),
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        TextView chipLabel = text("IN THE GARAGE", 11, TEXT, true);
-        chipLabel.setLetterSpacing(0.04f);
-        chipLabel.setPadding(dp(9), dp(4), dp(9), dp(4));
-        chipLabel.setBackground(round(0x73000000, dp(9)));
-        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        chipLp.setMargins(dp(12), dp(12), 0, 0);
-        hero.addView(chipLabel, chipLp);
-        list.addView(hero, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)));
-
-        // Its name, with a pencil to name it, and where it stands.
-        LinearLayout nameRow = new LinearLayout(activity);
-        nameRow.setGravity(Gravity.CENTER_VERTICAL);
-        nameRow.setPadding(0, dp(14), 0, 0);
-        TextView name = text(draftName(), 22, TEXT, true);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        nameRow.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
-        LinearLayout.LayoutParams pencilLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        pencilLp.leftMargin = dp(8);
-        nameRow.addView(new Glyph("pencil", TEXT2), pencilLp);
-        nameRow.setContentDescription(current != null ? "Rename " + current.name : "Name and save this build");
-        nameRow.setOnClickListener(v -> {
-            if (current != null) renameBuild(current);
-            else saveDraft();
-        });
-        list.addView(nameRow);
-        TextView status = text(draftStatus(), 13, TEXT2, false);
-        status.setPadding(0, dp(3), 0, 0);
-        list.addView(status);
-
-        LinearLayout actions = new LinearLayout(activity);
-        actions.setPadding(0, dp(14), 0, 0);
-        View save;
-        if (current == null) {
-            save = actionButton("Save", "save", true);
-            save.setOnClickListener(v -> saveDraft());
-        } else {
-            save = actionButton("Saved", "check", false);
-            ((TextView) ((LinearLayout) save).getChildAt(1)).setTextColor(GREEN);
-            ((Glyph) ((LinearLayout) save).getChildAt(0)).setColor(GREEN);
-            save.setOnClickListener(v -> renameBuild(current));
-        }
-        actions.addView(save, new LinearLayout.LayoutParams(0, dp(48), 1.2f));
-        View share = actionButton("Share", "share", false);
-        share.setOnClickListener(v -> openShare(draftName(), draftCode, new HashMap<>(draft)));
-        LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        shareLp.leftMargin = dp(8);
-        actions.addView(share, shareLp);
-        LinearLayout copy = actionButton("Copy", "copy", false);
-        copy.setOnClickListener(v -> copyCode(draftCode, (TextView) copy.getChildAt(1)));
-        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        copyLp.leftMargin = dp(8);
-        actions.addView(copy, copyLp);
-        list.addView(actions);
-
-        // Your builds, two by two, and a tile to load one from a code.
-        List<SavedBuilds.Build> builds = savedBuilds();
-        LinearLayout head = new LinearLayout(activity);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(4), dp(24), dp(4), dp(10));
-        head.addView(cond("Your builds", 12, TEXT2), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        list.addView(head);
-
+        // Your builds, two by two.
         List<View> tiles = new ArrayList<>();
-        for (SavedBuilds.Build build : builds) {
+        for (SavedBuilds.Build build : savedBuilds()) {
             Map<String, Integer> values;
             try {
                 values = loadable(BuildCode.decode(build.code));
             } catch (BuildCode.BadCode e) {
                 continue;
             }
-            tiles.add(buildTile(build, values, build.code.equals(barCode), build.code.equals(draftCode)));
+            tiles.add(buildTile(build, values, build.code.equals(barCode), build.code.equals(draftCode), tiles.size()));
         }
+
+        LinearLayout head = new LinearLayout(activity);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(dp(24), dp(2), dp(24), 0);
+        head.addView(Fluid.title(activity, "My builds", pal));
         // Counts the builds shown: one this version can't read is left out.
-        if (!tiles.isEmpty()) head.addView(text(String.valueOf(tiles.size()), 13, TEXT3, false));
-        tiles.add(loadTile());
+        int n = tiles.size();
+        TextView count = Fluid.text(activity, n == 0 ? "Save a build and it shows up here, ready to load again or share."
+                : n == 1 ? "1 saved. Tap it to load it into the garage."
+                : n + " saved. Tap one to load it into the garage.", 14, subColor, Typeface.DEFAULT);
+        count.setLineSpacing(0, 1.15f);
+        count.setPadding(0, dp(6), 0, 0);
+        head.addView(count);
+        list.addView(head);
+
         for (int i = 0; i < tiles.size(); i += 2) {
             LinearLayout row = new LinearLayout(activity);
             row.setBaselineAligned(false);
             for (int k = 0; k < 2; k++) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                if (k == 1) lp.leftMargin = dp(10);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (k == 1) lp.leftMargin = dp(12);
                 row.addView(i + k < tiles.size() ? tiles.get(i + k) : new View(activity), lp);
             }
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rowLp.topMargin = dp(10);
+            rowLp.setMargins(dp(16), dp(i == 0 ? 22 : 12), dp(16), 0);
             list.addView(row, rowLp);
         }
-        if (builds.isEmpty()) {
-            TextView note = text("Save a build and it shows up here, ready to load again or share.", 13, TEXT2, false);
-            note.setLineSpacing(0, 1.15f);
-            note.setPadding(dp(4), dp(12), dp(4), 0);
-            list.addView(note);
+
+        // The build in the garage: big and live, its name to name it, and its code to share.
+        list.addView(Fluid.heading(activity, "In the garage", pal));
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Fluid.card(activity, pal, 26));
+        card.setPadding(dp(6), dp(6), dp(6), dp(16));
+        card.addView(realStage(new HashMap<>(draft), 360, dp(20), true),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)));
+
+        LinearLayout nameRow = new LinearLayout(activity);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.setPadding(dp(12), dp(14), dp(12), 0);
+        TextView name = Fluid.text(activity, draftName(), 18, textColor, Fluid.BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        nameRow.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
+        LinearLayout.LayoutParams pencilLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        pencilLp.leftMargin = dp(8);
+        nameRow.addView(new Glyph("pencil", subColor), pencilLp);
+        nameRow.setContentDescription(current != null ? "Rename " + current.name : "Name and save this build");
+        nameRow.setOnClickListener(v -> {
+            if (current != null) renameBuild(current);
+            else saveDraft();
+        });
+        card.addView(nameRow);
+        TextView status = Fluid.text(activity, draftStatus(), 13, subColor, Typeface.DEFAULT);
+        status.setPadding(dp(12), dp(4), dp(12), 0);
+        card.addView(status);
+
+        LinearLayout codeRow = new LinearLayout(activity);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        codeRow.setPadding(dp(12), dp(12), dp(10), 0);
+        TextView code = Fluid.text(activity, draftCode, 14, subColor, Typeface.MONOSPACE);
+        code.setLetterSpacing(0.03f);
+        code.setSingleLine(true);
+        code.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        codeRow.addView(code, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView copy = smallPill("Copy", false);
+        copy.setOnClickListener(v -> copyCode(draftCode, copy));
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        copyLp.leftMargin = dp(10);
+        codeRow.addView(copy, copyLp);
+        TextView send = smallPill("Send", true);
+        send.setContentDescription("Share this build");
+        send.setOnClickListener(v -> openShare(draftName(), draftCode, new HashMap<>(draft)));
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        sendLp.leftMargin = dp(8);
+        codeRow.addView(send, sendLp);
+        card.addView(codeRow);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(dp(16), 0, dp(16), 0);
+        list.addView(card, cardLp);
+
+        // Save it, or rename it once it's saved.
+        TextView save = buildsSave;
+        if (save != null) {
+            if (current == null) {
+                save.setText("Save the build in the garage");
+                save.setTextColor(Color.WHITE);
+                save.setBackground(Fluid.pill(accent));
+                save.setOnClickListener(v -> saveDraft());
+            } else {
+                save.setText("Rename “" + current.name + "”");
+                save.setTextColor(textColor);
+                save.setBackground(cardPill());
+                save.setOnClickListener(v -> renameBuild(current));
+            }
         }
     }
 
-    /** A wide rounded button with a glyph and a label: the hero's Save, Share and Copy. */
+    /** A small pill button: the card's Copy and Send. */
+    private TextView smallPill(String label, boolean primary) {
+        TextView b = Fluid.text(activity, label, 14, primary ? Color.WHITE : textColor, Fluid.BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setBackground(primary ? Fluid.pill(accent) : Fluid.pill(innerBg));
+        b.setContentDescription(label);
+        pressable(b);
+        return b;
+    }
+
+    /** A wide rounded button with a glyph and a label: the share sheet's Copy, Send and Community. */
     private LinearLayout actionButton(String label, String glyph, boolean primary) {
         LinearLayout b = new LinearLayout(activity);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(round(primary ? ACCENT : TRACK, dp(24)));
-        int color = primary ? Color.WHITE : TEXT;
+        b.setBackground(Fluid.pill(primary ? accent : innerBg));
+        int color = primary ? Color.WHITE : textColor;
         b.addView(new Glyph(glyph, color), new LinearLayout.LayoutParams(dp(18), dp(18)));
         TextView t = text(label, 15, color, true);
         t.setPadding(dp(8), 0, 0, 0);
@@ -1620,7 +1990,7 @@ final class GlassGarage {
         CharSequence was = label.getText();
         int color = label.getCurrentTextColor();
         label.setText("Copied");
-        label.setTextColor(GREEN);
+        label.setTextColor(good);
         label.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         handler.postDelayed(() -> {
             label.setText(was);
@@ -1628,51 +1998,68 @@ final class GlassGarage {
         }, 1600);
     }
 
-    /** A saved build: its bar on a small stage, its name and where it stands. Tap to load it. */
-    private View buildTile(SavedBuilds.Build build, Map<String, Integer> values, boolean onBar, boolean inGarage) {
+    /**
+     * A saved build: its bar on a small still stage over a poster, its name and when it was saved,
+     * and a button for its menu. Tap to load it, hold for the menu.
+     */
+    private View buildTile(SavedBuilds.Build build, Map<String, Integer> values, boolean onBar, boolean inGarage,
+                           int index) {
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setBackground(round(SURFACE, dp(16)));
-        tile.setClipToOutline(true);
-        if (onBar) {
+        tile.setBackground(Fluid.card(activity, pal, 26));
+        tile.setPadding(dp(6), dp(6), dp(6), dp(6));
+        if (inGarage) {
             GradientDrawable ring = new GradientDrawable();
-            ring.setCornerRadius(dp(16));
-            ring.setStroke(dp(2), GREEN);
+            ring.setCornerRadius(dp(26));
+            ring.setStroke(dp(2), accent);
             tile.setForeground(ring);
         }
-        tile.addView(realStage(values, 360, 0, false),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+        FrameLayout picture = new FrameLayout(activity);
+        Builds.Stage still = Builds.stage(activity, build.code, 300, dp(20), false);
+        if (still != null) {
+            still.poster(index);
+            picture.addView(still.view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        if (onBar) {
+            LinearLayout chipOn = new LinearLayout(activity);
+            chipOn.setGravity(Gravity.CENTER_VERTICAL);
+            chipOn.setBackground(Fluid.pill(0xE6FFFFFF));
+            chipOn.setPadding(dp(8), 0, dp(9), 0);
+            chipOn.addView(new Glyph("check", pal.accent), new LinearLayout.LayoutParams(dp(12), dp(12)));
+            TextView on = Fluid.text(activity, "On your bar", 11, pal.accent, Fluid.BOLD);
+            on.setPadding(dp(4), 0, 0, 0);
+            chipOn.addView(on);
+            FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(22),
+                    Gravity.TOP | Gravity.START);
+            chipLp.setMargins(dp(10), dp(10), 0, 0);
+            picture.addView(chipOn, chipLp);
+        }
+        tile.addView(picture, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(120)));
 
         LinearLayout info = new LinearLayout(activity);
         info.setGravity(Gravity.CENTER_VERTICAL);
-        info.setPadding(dp(11), dp(8), dp(2), dp(10));
+        info.setPadding(dp(8), dp(10), dp(2), 0);
         LinearLayout words = new LinearLayout(activity);
         words.setOrientation(LinearLayout.VERTICAL);
-        TextView name = text(build.name, 14, TEXT, true);
+        TextView name = Fluid.text(activity, build.name, 15, textColor, Fluid.BOLD);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(name);
         String state = onBar ? "On your bar" : inGarage ? "In the garage" : savedLabel(build.savedAt);
-        LinearLayout stateRow = new LinearLayout(activity);
-        stateRow.setGravity(Gravity.CENTER_VERTICAL);
-        stateRow.setPadding(0, dp(3), 0, 0);
-        if (onBar || inGarage) {
-            View dot = new View(activity);
-            dot.setBackground(round(onBar ? GREEN : ACCENT, dp(4)));
-            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
-            dotLp.rightMargin = dp(5);
-            stateRow.addView(dot, dotLp);
-        }
-        TextView stateText = text(state, 12, onBar ? GREEN : inGarage ? ACCENT : TEXT2, onBar || inGarage);
+        TextView stateText = Fluid.text(activity, inGarage ? "In the garage" : savedLabel(build.savedAt), 12,
+                inGarage ? accentInk : subColor, inGarage ? Fluid.BOLD : Typeface.DEFAULT);
         stateText.setSingleLine(true);
-        stateRow.addView(stateText);
-        words.addView(stateRow);
+        stateText.setPadding(0, dp(3), 0, 0);
+        words.addView(stateText);
         info.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Glyph more = new Glyph("dots", TEXT2);
-        more.setPadding(dp(9), dp(9), dp(9), dp(9));
+        FrameLayout more = new FrameLayout(activity);
+        more.setBackground(Fluid.pill(innerBg));
+        more.addView(new Glyph("dots", textColor), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         more.setContentDescription("More for " + build.name);
         more.setOnClickListener(v -> buildMenu(build));
-        info.addView(more, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        Fluid.press(more, 0.9f, 0.84f);
+        info.addView(more, new LinearLayout.LayoutParams(dp(30), dp(30)));
         tile.addView(info);
 
         tile.setContentDescription(build.name + ", " + state + ". Opens it in the garage.");
@@ -1691,28 +2078,6 @@ final class GlassGarage {
         java.util.Locale locale = java.util.Locale.getDefault();
         String pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM");
         return "Saved " + new java.text.SimpleDateFormat(pattern, locale).format(new java.util.Date(at));
-    }
-
-    /** The last tile: a dashed outline that opens the sheet to paste a code. */
-    private View loadTile() {
-        LinearLayout tile = new LinearLayout(activity);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER);
-        tile.setMinimumHeight(dp(146));
-        GradientDrawable dashed = new GradientDrawable();
-        dashed.setCornerRadius(dp(16));
-        dashed.setStroke(Math.max(2, dp(1.5f)), 0xFF3A3A3C, dp(6), dp(5));
-        tile.setBackground(dashed);
-        tile.addView(new Glyph("paste", ACCENT), new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView t = text("Load from a code", 14, ACCENT, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(8), 0, 0);
-        tile.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        tile.setContentDescription("Load a build from a code");
-        tile.setOnClickListener(v -> loadSheet());
-        pressable(tile);
-        return tile;
     }
 
     /** {@code values} over the draft: the look settings a code leaves out keep what the draft has. */
@@ -1790,6 +2155,22 @@ final class GlassGarage {
                 p.lineTo(19, 8);
                 p.lineTo(9, 18);
                 p.close();
+                break;
+            case "trash":
+                p.moveTo(4.5f, 7);
+                p.lineTo(19.5f, 7);
+                p.moveTo(9.5f, 7);
+                p.lineTo(9.5f, 4.5f);
+                p.lineTo(14.5f, 4.5f);
+                p.lineTo(14.5f, 7);
+                p.moveTo(6.5f, 7);
+                p.lineTo(7.5f, 19.5f);
+                p.lineTo(16.5f, 19.5f);
+                p.lineTo(17.5f, 7);
+                p.moveTo(10.5f, 11);
+                p.lineTo(10.5f, 16);
+                p.moveTo(13.5f, 11);
+                p.lineTo(13.5f, 16);
                 break;
             case "paste":
                 p.addRoundRect(new RectF(5, 5, 19, 21), 3, 3, Path.Direction.CW);
@@ -1885,7 +2266,7 @@ final class GlassGarage {
      */
     private View realStage(Map<String, Integer> values, float virtualDp, float corner, boolean live) {
         NavbarStyle style = NavbarStyle.withOverrides(values);
-        NavbarPreview preview = NavbarPreview.garage(activity, () -> style);
+        NavbarPreview preview = NavbarPreview.standalone(activity, () -> style);
         preview.garageTheme(true);
         preview.garageBackdrop(0);
         if (!live) preview.still();
@@ -1920,7 +2301,7 @@ final class GlassGarage {
             }
         };
         if (corner > 0) {
-            box.setBackground(round(BG, corner));
+            box.setBackground(round(Color.BLACK, corner));
             box.setClipToOutline(true);
         }
         box.setClipChildren(true);
@@ -1931,23 +2312,23 @@ final class GlassGarage {
         return box;
     }
 
-    /** A text field in the garage's look: dark and rounded, ringed in blue while typing. */
+    /** A text field in the garage's look: a soft rounded fill, ringed in the accent while typing. */
     private android.widget.EditText field(String hint, float sp) {
         android.widget.EditText field = new android.widget.EditText(activity);
         field.setHint(hint);
-        field.setTextColor(TEXT);
-        field.setHintTextColor(TEXT3);
+        field.setTextColor(textColor);
+        field.setHintTextColor(faintColor);
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         field.setSingleLine(true);
-        GradientDrawable bg = round(CARD, dp(12));
-        bg.setStroke(dp(2), CARD);
+        GradientDrawable bg = round(innerBg, dp(16));
+        bg.setStroke(dp(2), innerBg);
         field.setBackground(bg);
-        field.setOnFocusChangeListener((v, has) -> bg.setStroke(dp(2), has ? ACCENT : CARD));
-        field.setPadding(dp(14), dp(13), dp(14), dp(13));
-        field.setHighlightColor(0x660095F6);
+        field.setOnFocusChangeListener((v, has) -> bg.setStroke(dp(2), has ? accent : innerBg));
+        field.setPadding(dp(16), dp(14), dp(16), dp(14));
+        field.setHighlightColor((accent & 0x00FFFFFF) | 0x66000000);
         if (Build.VERSION.SDK_INT >= 29) {
             GradientDrawable cursor = new GradientDrawable();
-            cursor.setColor(ACCENT);
+            cursor.setColor(accent);
             cursor.setSize(dp(2), dp(20));
             field.setTextCursorDrawable(cursor);
         }
@@ -1979,19 +2360,19 @@ final class GlassGarage {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(SURFACE);
-        float r = dp(26);
+        bg.setColor(cardBg);
+        float r = dp(34);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         card.setBackground(bg);
-        card.setPadding(dp(16), dp(8), dp(16), dp(16));
+        card.setPadding(dp(18), dp(8), dp(18), dp(18));
         View handle = new View(activity);
-        handle.setBackground(round(0xFF3A3A3C, dp(3)));
+        handle.setBackground(round(pal.off, dp(3)));
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(36), dp(5));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
         handleLp.bottomMargin = dp(14);
         card.addView(handle, handleLp);
         if (title != null) {
-            TextView head = text(title, 20, TEXT, true);
+            TextView head = Fluid.text(activity, title, 20, textColor, Fluid.BOLD);
             head.setGravity(Gravity.CENTER);
             head.setSingleLine(true);
             head.setEllipsize(TextUtils.TruncateAt.END);
@@ -2000,7 +2381,8 @@ final class GlassGarage {
         }
         Runnable show = () -> {
             Runnable[] mine = new Runnable[1];
-            mine[0] = app.southstar21.extension.instagram.settings.BottomSheet.present(activity, card, 0.45f, true,
+            mine[0] = app.southstar21.extension.instagram.settings.BottomSheet.present(activity, card,
+                    pal.dark ? 0.45f : 0.3f, pal.dark,
                     typing, () -> {
                         if (sheetClose == mine[0]) sheetClose = null;
                         sheetUp = false;
@@ -2029,7 +2411,7 @@ final class GlassGarage {
     }
 
     private TextView sheetText(String s) {
-        TextView say = text(s, 14, TEXT2, false);
+        TextView say = text(s, 14, subColor, false);
         say.setGravity(Gravity.CENTER);
         say.setLineSpacing(0, 1.15f);
         say.setPadding(dp(8), dp(8), dp(8), 0);
@@ -2039,8 +2421,8 @@ final class GlassGarage {
     /** Two buttons side by side at the bottom of a sheet. */
     private LinearLayout sheetButtons(View left, View right) {
         LinearLayout row = new LinearLayout(activity);
-        row.addView(left, new LinearLayout.LayoutParams(0, dp(50), 1f));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        row.addView(left, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1f);
         lp.leftMargin = dp(10);
         row.addView(right, lp);
         return row;
@@ -2058,25 +2440,30 @@ final class GlassGarage {
         LinearLayout card = openSheet(build.name, false);
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(round(CARD, dp(14)));
+        group.setBackground(round(innerBg, dp(20)));
         // Share opens the share sheet, which also shares to Community when that's there.
         String[] items = {"Share", "Rename", "Delete"};
-        String[] glyphs = {"share", "pencil", null};
+        String[] glyphs = {"share", "pencil", "trash"};
         int delete = items.length - 1;
         for (int i = 0; i < items.length; i++) {
             if (i > 0) {
                 View line = new View(activity);
-                line.setBackgroundColor(TRACK);
+                line.setBackgroundColor(pal.dark ? 0x14FFFFFF : 0x12000000);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-                lp.leftMargin = dp(16);
+                lp.leftMargin = dp(53);
+                lp.rightMargin = dp(16);
                 group.addView(line, lp);
             }
+            // Like the menu's rows: a line icon first, in the words' color.
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(16), 0, dp(16), 0);
-            row.addView(text(items[i], 17, i == delete ? RED : TEXT, false), new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (glyphs[i] != null) row.addView(new Glyph(glyphs[i], TEXT2), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            row.setPadding(dp(18), 0, dp(16), 0);
+            int ink = i == delete ? bad : textColor;
+            row.addView(new Glyph(glyphs[i], ink), new LinearLayout.LayoutParams(dp(21), dp(21)));
+            TextView word = text(items[i], 16, ink, true);
+            word.setPadding(dp(14), 0, 0, 0);
+            row.addView(word, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            pressable(row);
             String item = items[i];
             row.setOnClickListener(v -> {
                 if ("Share".equals(item)) {
@@ -2092,7 +2479,7 @@ final class GlassGarage {
                     deleteBuild(build);
                 }
             });
-            group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+            group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
         }
         card.addView(group, below(18));
     }
@@ -2161,9 +2548,9 @@ final class GlassGarage {
         LinearLayout words = new LinearLayout(activity);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(dp(12), 0, 0, 0);
-        words.addView(text(title, 18, TEXT, true));
+        words.addView(Fluid.text(activity, title, 18, textColor, Fluid.BOLD));
         if (say != null) {
-            TextView sub = text(say, 13, TEXT2, false);
+            TextView sub = text(say, 13, subColor, false);
             sub.setPadding(0, dp(2), 0, 0);
             words.addView(sub);
         }
@@ -2188,12 +2575,12 @@ final class GlassGarage {
             protected void onDraw(Canvas canvas) {
                 float c = getWidth() / 2f, r = dp(11);
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xFF48484A);
+                paint.setColor(pal.dark ? 0xFF55555E : 0xFFB4B4BE);
                 canvas.drawCircle(c, c, r, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1.8f));
                 paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setColor(SURFACE);
+                paint.setColor(innerBg);
                 float k = dp(4);
                 canvas.drawLine(c - k, c - k, c + k, c + k, paint);
                 canvas.drawLine(c + k, c - k, c - k, c + k, paint);
@@ -2248,18 +2635,18 @@ final class GlassGarage {
 
     /** A full width button for a sheet. */
     private TextView sheetButton(String s, boolean primary) {
-        TextView b = text(s, 16, primary ? Color.WHITE : TEXT, true);
+        TextView b = Fluid.text(activity, s, 16, primary ? Color.WHITE : textColor, Fluid.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(round(primary ? ACCENT : TRACK, dp(25)));
+        b.setBackground(Fluid.pill(primary ? accent : innerBg));
+        b.setClickable(true);
+        b.setFocusable(true);
         pressable(b);
         return b;
     }
 
     /** A button for a sheet with a glyph before its label. */
     private LinearLayout sheetAction(String label, String glyph, boolean primary) {
-        LinearLayout b = actionButton(label, glyph, primary);
-        b.setBackground(round(primary ? ACCENT : TRACK, dp(25)));
-        return b;
+        return actionButton(label, glyph, primary);
     }
 
     /** The sheet to paste a code: Paste reads the clipboard and loads it right away. */
@@ -2275,7 +2662,7 @@ final class GlassGarage {
         field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
         field.setContentDescription("Build code");
         card.addView(field, below(16));
-        TextView error = text("", 13, RED, false);
+        TextView error = text("", 13, bad, false);
         error.setPadding(dp(4), dp(8), dp(4), 0);
         error.setVisibility(View.GONE);
         card.addView(error);
@@ -2346,16 +2733,16 @@ final class GlassGarage {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setBackground(round(CARD, dp(16)));
+        box.setBackground(round(innerBg, dp(20)));
         box.setPadding(dp(10), dp(16), dp(10), dp(14));
-        TextView label = cond("Build code", 11, TEXT3);
+        TextView label = cond("Build code", 11, faintColor);
         box.addView(label);
-        TextView codeText = text(code, 18, TEXT, true);
+        TextView codeText = text(code, 18, textColor, true);
         codeText.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         codeText.setGravity(Gravity.CENTER);
         codeText.setPadding(0, dp(8), 0, 0);
         box.addView(codeText);
-        TextView say = text("Holds every tuning value. Paste it into any garage.", 12, TEXT2, false);
+        TextView say = text("Holds every tuning value. Paste it into any garage.", 12, subColor, false);
         say.setGravity(Gravity.CENTER);
         say.setPadding(0, dp(8), 0, 0);
         box.addView(say);
@@ -2372,7 +2759,7 @@ final class GlassGarage {
                         .shareBuild(activity, name, code), 280);
             });
             LinearLayout.LayoutParams everyoneLp = below(14);
-            everyoneLp.height = dp(50);
+            everyoneLp.height = dp(52);
             card.addView(everyone, everyoneLp);
         }
         LinearLayout copy = sheetAction("Copy", "copy", false);
@@ -2393,281 +2780,22 @@ final class GlassGarage {
 
     // endregion
 
-    // region Builds
+    // region Styles
 
-    // The Builds section: two big buttons, Starter builds and My builds, each opening a shelf of
-    // chips under them. One shelf is open at a time; which one stays while the app runs.
-    private static final int SHELF_NONE = -1, SHELF_STARTER = 0, SHELF_MINE = 1;
-    private static int openShelf = SHELF_NONE;
-    private final LinearLayout[] shelfButtons = new LinearLayout[2];
-    private final TextView[] shelfTitles = new TextView[2];
-    private final ImageView[] shelfChevrons = new ImageView[2];
-    private TextView mineCount;
-    private FrameLayout shelf;
-    private ValueAnimator shelfAnim;
-    /** My builds' shelf: chips two by two, or a note with none saved. */
-    private LinearLayout savedRow;
-    private final List<TextView> savedChips = new ArrayList<>();
+    private PresetTiles presetStrip;
 
+    /** The starter builds, as a row of tiles. */
     private View presets() {
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(4), dp(16), 0);
-        LinearLayout head = new LinearLayout(activity);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(cond("Builds", 12, TEXT2), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(buildsLink());
-        box.addView(head);
-
-        LinearLayout buttons = new LinearLayout(activity);
-        buttons.addView(shelfButton(SHELF_STARTER), new LinearLayout.LayoutParams(0, dp(60), 1f));
-        LinearLayout.LayoutParams mineLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
-        mineLp.leftMargin = dp(8);
-        buttons.addView(shelfButton(SHELF_MINE), mineLp);
-        LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        presetStrip = new PresetTiles();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonsLp.topMargin = dp(2);
-        box.addView(buttons, buttonsLp);
-
-        shelf = new FrameLayout(activity);
-        presetStrip = new PresetStrip();
-        FrameLayout.LayoutParams stripLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78));
-        stripLp.topMargin = dp(8);
-        shelf.addView(presetStrip, stripLp);
-        savedRow = new LinearLayout(activity);
-        savedRow.setOrientation(LinearLayout.VERTICAL);
-        FrameLayout.LayoutParams savedLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        savedLp.topMargin = dp(8);
-        shelf.addView(savedRow, savedLp);
-        box.addView(shelf, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
-        fillSavedRow();
-        showShelf(openShelf, false);
-        return box;
-    }
-
-    /** A big button over a shelf: a picture of what's in it, its name and count, and a chevron. */
-    private LinearLayout shelfButton(int which) {
-        boolean starter = which == SHELF_STARTER;
-        LinearLayout b = new LinearLayout(activity);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(12), 0, dp(10), 0);
-        if (starter) {
-            b.addView(new Swatch(), new LinearLayout.LayoutParams(dp(34), dp(34)));
-        } else {
-            FrameLayout tile = new FrameLayout(activity);
-            tile.setBackground(round(TRACK, dp(17)));
-            tile.addView(new Glyph("save", ACCENT_LIGHT), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-            b.addView(tile, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        }
-        LinearLayout words = new LinearLayout(activity);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(dp(10), 0, dp(4), 0);
-        TextView title = text(starter ? "Starter builds" : "My builds", 15, TEXT, true);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        words.addView(title);
-        TextView count = text(starter ? NavbarStyle.PRESETS.size() + " to start from" : "", 12, TEXT2, false);
-        count.setSingleLine(true);
-        words.addView(count);
-        b.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        ImageView chevron = new ImageView(activity);
-        chevron.setImageDrawable(Icons.chevron(TEXT2, density, false));
-        chevron.setRotation(90);
-        b.addView(chevron, new LinearLayout.LayoutParams(dp(18), dp(18)));
-        b.setOnClickListener(v -> {
-            tick(b);
-            showShelf(openShelf == which ? SHELF_NONE : which, true);
-        });
-        pressable(b);
-        shelfButtons[which] = b;
-        shelfTitles[which] = title;
-        shelfChevrons[which] = chevron;
-        if (!starter) mineCount = count;
-        return b;
+        lp.setMargins(dp(16), 0, dp(16), 0);
+        presetStrip.setLayoutParams(lp);
+        return presetStrip;
     }
 
     private static void tick(View v) {
         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-    }
-
-    /** The starter builds' colors, four dots in a ring: the picture on their button. */
-    private final class Swatch extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        Swatch() {
-            super(activity);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float r = getWidth() / 2f;
-            paint.setColor(TRACK);
-            canvas.drawCircle(r, r, r, paint);
-            String[] names = {"Clear", "Bold", "Minimal", "Neon"};
-            float d = 5.5f * density, off = 5.5f * density;
-            float[][] at = {{-off, -off}, {off, -off}, {-off, off}, {off, off}};
-            for (int i = 0; i < names.length; i++) {
-                Integer c = PRESET_COLORS.get(names[i]);
-                paint.setColor(c != null ? c : TEXT2);
-                canvas.drawCircle(r + at[i][0], r + at[i][1], d / 1.6f + 1.2f * density, paint);
-            }
-        }
-    }
-
-    /** Opens a shelf (or none), sliding it open or shut and popping its chips in. */
-    private void showShelf(int which, boolean animate) {
-        openShelf = which;
-        for (int i = 0; i < 2; i++) {
-            boolean on = i == which;
-            GradientDrawable bg = round(on ? 0x260095F6 : CARD, dp(18));
-            if (on) bg.setStroke(Math.round(1.5f * density), ACCENT);
-            shelfButtons[i].setBackground(bg);
-            shelfTitles[i].setTextColor(on ? ACCENT_LIGHT : TEXT);
-            shelfButtons[i].setContentDescription(shelfTitles[i].getText() + (on ? ", open" : ", closed"));
-            float turn = on ? 270 : 90;
-            if (animate) shelfChevrons[i].animate().rotation(turn).setDuration(280).setInterpolator(EASE).start();
-            else shelfChevrons[i].setRotation(turn);
-        }
-        if (shelfAnim != null) shelfAnim.cancel();
-        ViewGroup.LayoutParams lp = shelf.getLayoutParams();
-        if (which != SHELF_NONE) {
-            presetStrip.setVisibility(which == SHELF_STARTER ? View.VISIBLE : View.GONE);
-            savedRow.setVisibility(which == SHELF_MINE ? View.VISIBLE : View.GONE);
-            presetStrip.setAlpha(1f);
-            savedRow.setAlpha(1f);
-        }
-        if (!animate || shelf.getWidth() == 0) {
-            lp.height = which == SHELF_NONE ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
-            shelf.setLayoutParams(lp);
-            return;
-        }
-        int target = 0;
-        if (which != SHELF_NONE) {
-            shelf.measure(View.MeasureSpec.makeMeasureSpec(shelf.getWidth(), View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            target = shelf.getMeasuredHeight() + dp(2);
-            if (which == SHELF_STARTER) presetStrip.reveal();
-            else revealSaved();
-        } else {
-            presetStrip.animate().alpha(0f).setDuration(140).start();
-            savedRow.animate().alpha(0f).setDuration(140).start();
-        }
-        int from = shelf.getHeight();
-        ValueAnimator anim = ValueAnimator.ofInt(from, target);
-        anim.setDuration(which == SHELF_NONE ? 240 : 360);
-        anim.setInterpolator(EASE);
-        anim.addUpdateListener(a -> {
-            lp.height = (int) a.getAnimatedValue();
-            shelf.setLayoutParams(lp);
-        });
-        anim.addListener(new AnimatorListenerAdapter() {
-            private boolean cancelled;
-
-            @Override
-            public void onAnimationCancel(Animator animation) {
-                cancelled = true;
-            }
-
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (cancelled) return;
-                // Open: as tall as it needs, so a build saved or deleted while open fits.
-                if (openShelf != SHELF_NONE) {
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                    shelf.setLayoutParams(lp);
-                }
-            }
-        });
-        shelfAnim = anim;
-        anim.start();
-    }
-
-    /** My builds' chips pop in one after another. */
-    private void revealSaved() {
-        for (int i = 0; i < savedRow.getChildCount(); i++) {
-            View row = savedRow.getChildAt(i);
-            if (!(row instanceof LinearLayout)) {
-                row.setAlpha(0f);
-                row.animate().alpha(1f).setStartDelay(80).setDuration(240).start();
-            }
-        }
-        for (int i = 0; i < savedChips.size(); i++) {
-            TextView chip = savedChips.get(i);
-            chip.setAlpha(0f);
-            chip.setScaleX(0.8f);
-            chip.setScaleY(0.8f);
-            chip.setTranslationY(-dp(8));
-            chip.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setStartDelay(40L * Math.min(i, 8)).setDuration(340).setInterpolator(SPRING).start();
-        }
-    }
-
-    private void fillSavedRow() {
-        if (savedRow == null) return;
-        savedRow.removeAllViews();
-        savedChips.clear();
-        LinearLayout row = null;
-        for (SavedBuilds.Build build : savedBuilds()) {
-            Map<String, Integer> values;
-            try {
-                values = loadable(BuildCode.decode(build.code));
-            } catch (BuildCode.BadCode e) {
-                continue;
-            }
-            TextView chip = text(build.name, 14, TEXT, false);
-            chip.setSingleLine(true);
-            chip.setEllipsize(TextUtils.TruncateAt.END);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(12), 0, dp(12), 0);
-            chip.setTag(build.code);
-            chip.setContentDescription("Load " + build.name);
-            chip.setOnClickListener(v -> loadBuild(build.name, build.code, values));
-            boolean first = savedChips.size() % 2 == 0;
-            if (first) {
-                row = new LinearLayout(activity);
-                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-                if (!savedChips.isEmpty()) rowLp.topMargin = dp(6);
-                savedRow.addView(row, rowLp);
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (!first) lp.leftMargin = dp(6);
-            row.addView(chip, lp);
-            savedChips.add(chip);
-        }
-        // An odd one out keeps its half width.
-        if (row != null && row.getChildCount() == 1) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1f);
-            lp.leftMargin = dp(6);
-            row.addView(new View(activity), lp);
-        }
-        int n = savedChips.size();
-        if (n == 0) {
-            TextView none = text("Nothing here yet. Save a build in Save and share, or add one from Community.",
-                    13, TEXT2, false);
-            none.setGravity(Gravity.CENTER);
-            none.setPadding(dp(12), dp(10), dp(12), dp(10));
-            none.setBackground(round(CARD, dp(16)));
-            savedRow.addView(none, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        if (mineCount != null) mineCount.setText(n == 0 ? "None yet" : n == 1 ? "1 saved" : n + " saved");
-        markSavedRow();
-    }
-
-    /** Rings the build that's in the garage now, like the starter chips. */
-    private void markSavedRow() {
-        if (savedChips.isEmpty()) return;
-        String code = BuildCode.encode(draft);
-        for (TextView chip : savedChips) {
-            boolean on = code.equals(chip.getTag());
-            GradientDrawable bg = round(on ? 0x330095F6 : CARD, dp(18));
-            if (on) bg.setStroke(Math.round(1.5f * density), ACCENT);
-            chip.setBackground(bg);
-            chip.setTextColor(on ? ACCENT_LIGHT : TEXT);
-            chip.setTypeface(on ? BOLD : Typeface.DEFAULT);
-        }
     }
 
     /** A build's name: the starter build it matches, or "My build". */
@@ -2684,28 +2812,219 @@ final class GlassGarage {
     }
 
     /**
-     * The starter builds as a row of chips. Tap one to load it; slide a finger across them and a
-     * the stage shows each build under it, keeping the one you let go on.
+     * The starter builds as tiles: each its bar on a small still stage over a poster, its name
+     * under it. Tap one to load it; slide a finger across them and the stage shows each build
+     * under it, keeping the one you let go on.
      */
-    private final class PresetStrip extends View {
+    /** What a {@link Scrub} drives: a slide across a row or grid of options, previewing each. */
+    private interface ScrubHost {
+        void scrubStart(float x, float y);
+
+        void scrubMove(float x, float y);
+
+        /** @param keep let go on an option (keep it), or the page took the touch (go back). */
+        void scrubEnd(boolean keep);
+    }
+
+    /**
+     * Tells sliding across options from scrolling the page. A finger that lands on the options
+     * doesn't take the touch yet: moving up or down scrolls the page, moving sideways or holding
+     * still a moment starts the slide (and only then does the page stop scrolling), and a tap
+     * picks the option under it.
+     */
+    private final class Scrub {
+        private static final long HOLD_MS = 220;
+        private final View view;
+        private final ScrubHost host;
+        private final int slop;
+        private boolean on;
+        private float downX, downY, lastX, lastY;
+        private final Runnable hold = this::begin;
+
+        Scrub(View view, ScrubHost host) {
+            this.view = view;
+            this.host = host;
+            this.slop = android.view.ViewConfiguration.get(activity).getScaledTouchSlop();
+        }
+
+        private void begin() {
+            if (on) return;
+            on = true;
+            android.view.ViewParent parent = view.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+            host.scrubStart(lastX, lastY);
+        }
+
+        boolean onTouch(MotionEvent e) {
+            float x = e.getX(), y = e.getY();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    on = false;
+                    downX = lastX = x;
+                    downY = lastY = y;
+                    handler.postDelayed(hold, HOLD_MS);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    lastX = x;
+                    lastY = y;
+                    if (on) {
+                        host.scrubMove(x, y);
+                        return true;
+                    }
+                    float dx = Math.abs(x - downX), dy = Math.abs(y - downY);
+                    if (dx > slop && dx >= dy) {
+                        handler.removeCallbacks(hold);
+                        begin();
+                        host.scrubMove(x, y);
+                    } else if (dy > slop) {
+                        // A scroll: the page takes it from here.
+                        handler.removeCallbacks(hold);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    handler.removeCallbacks(hold);
+                    lastX = x;
+                    lastY = y;
+                    // A tap picks what's under the finger, the same as a slide that ends there.
+                    begin();
+                    host.scrubEnd(true);
+                    on = false;
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    handler.removeCallbacks(hold);
+                    if (on) host.scrubEnd(false);
+                    on = false;
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
+    /** How far the ring around the loaded starter build sits outside its tile, in dp. */
+    private static final float RING_OUT = 4.5f;
+
+    private final class PresetTiles extends FrameLayout {
         private final List<String> names = new ArrayList<>(NavbarStyle.PRESETS.keySet());
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final List<View> tiles = new ArrayList<>();
+        private final List<TextView> labels = new ArrayList<>();
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private int hover = -1;
         private Map<String, Integer> atDown;
         private String wasName;
-        /** When the shelf opened, for the chips' pop in; 0 once they're all in. */
-        private long revealAt;
+        /** The starter build the draft is, as last drawn; "" for none. */
+        private String shown;
 
-        void reveal() {
-            revealAt = android.os.SystemClock.uptimeMillis();
+        PresetTiles() {
+            super(activity);
+            setWillNotDraw(false);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(2.5f * density);
+            ring.setColor(accent);
+            for (int i = 0; i < names.size(); i++) {
+                // A plain tile until the garage has opened: see build().
+                View tile = new View(activity);
+                tile.setBackground(round(0xFF0B0F14, dp(18)));
+                tiles.add(tile);
+                addView(tile);
+                TextView label = Fluid.text(activity, names.get(i), 12, subColor, Fluid.MEDIUM);
+                label.setGravity(Gravity.CENTER);
+                label.setSingleLine(true);
+                labels.add(label);
+                addView(label);
+            }
+            setContentDescription("Starter builds");
+        }
+
+        private boolean built;
+
+        /**
+         * Puts each build's still on its tile. Once the garage has opened, so the stills don't
+         * draw their glass during its opening; they're built one a frame, then kept as pictures.
+         */
+        void build() {
+            if (built) return;
+            built = true;
+            for (int i = 0; i < names.size(); i++) {
+                Builds.Stage still = Builds.stage(activity, BuildCode.encode(presetValues(names.get(i))), 220,
+                        dp(18), false);
+                if (still == null) continue;
+                still.poster(i);
+                View old = tiles.get(i);
+                removeView(old);
+                tiles.set(i, still.view);
+                addView(still.view);
+            }
+            requestLayout();
+        }
+
+        /** Room on each side for the ring around the first and last tiles. */
+        private int edge() {
+            return Math.round(RING_OUT * density + ring.getStrokeWidth());
+        }
+
+        private int tileSize(int width) {
+            int n = names.size();
+            return Math.max(dp(36), Math.min(dp(72), (width - 2 * edge() - (n - 1) * dp(10)) / n));
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int w = MeasureSpec.getSize(widthSpec);
+            int size = tileSize(w);
+            int cell = w / Math.max(1, names.size());
+            for (int i = 0; i < names.size(); i++) {
+                tiles.get(i).measure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY));
+                labels.get(i).measure(MeasureSpec.makeMeasureSpec(cell, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            }
+            int labelH = labels.isEmpty() ? 0 : labels.get(0).getMeasuredHeight();
+            setMeasuredDimension(w, dp(6) + size + dp(8) + labelH + dp(6));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l, n = names.size();
+            int size = tileSize(w);
+            int edge = edge();
+            int gap = n > 1 ? (w - 2 * edge - n * size) / (n - 1) : 0;
+            int cell = w / Math.max(1, n);
+            for (int i = 0; i < n; i++) {
+                int x = edge + i * (size + gap), top = dp(6);
+                tiles.get(i).layout(x, top, x + size, top + size);
+                tiles.get(i).setPivotX(size / 2f);
+                tiles.get(i).setPivotY(size / 2f);
+                int cx = x + size / 2, lt = top + size + dp(8);
+                int lx = Math.max(0, Math.min(w - cell, cx - cell / 2));
+                labels.get(i).layout(lx, lt, lx + cell, lt + labels.get(i).getMeasuredHeight());
+            }
+        }
+
+        /** Rings the starter build the draft is, and names it in the accent. */
+        void update() {
+            String current = NavbarStyle.presetMatching(draft);
+            String now = current != null ? current : "";
+            if (now.equals(shown)) return;
+            shown = now;
+            for (int i = 0; i < names.size(); i++) {
+                boolean on = names.get(i).equals(current);
+                labels.get(i).setTextColor(on ? accentInk : subColor);
+                labels.get(i).setTypeface(on ? Fluid.BOLD : Fluid.MEDIUM);
+            }
             invalidate();
         }
 
-        PresetStrip() {
-            super(activity);
-            paint.setTextAlign(Paint.Align.LEFT);
-            setContentDescription("Starter builds");
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int i = names.indexOf(shown);
+            if (i < 0) return;
+            View tile = tiles.get(i);
+            float out = RING_OUT * density;
+            rect.set(tile.getLeft() - out, tile.getTop() - out, tile.getRight() + out, tile.getBottom() + out);
+            float r = dp(18) + out;
+            canvas.drawRoundRect(rect, r, r, ring);
         }
 
         // To TalkBack: the build loaded, and an action to load each of them.
@@ -2728,135 +3047,70 @@ final class GlassGarage {
 
         /** Ids for the load-a-build actions; any not used by Android's own. */
         private static final int ACTION_BASE = 0x7f5a1000;
-        /** Two rows of three, so each name has room. */
-        private static final int COLUMNS = 3;
 
-        private float gap() {
-            return 6 * density;
-        }
-
-        private float chipWidth() {
-            return (getWidth() - (COLUMNS - 1) * gap()) / COLUMNS;
-        }
-
-        private float chipHeight() {
-            int rows = (names.size() + COLUMNS - 1) / COLUMNS;
-            return (getHeight() - (rows - 1) * gap()) / rows;
-        }
-
-        private void chipRect(int i, RectF out) {
-            float w = chipWidth(), h = chipHeight();
-            float left = (i % COLUMNS) * (w + gap()), top = (i / COLUMNS) * (h + gap());
-            out.set(left, top, left + w, top + h);
-        }
-
-        private int indexAt(float x, float y) {
-            int col = Math.max(0, Math.min(COLUMNS - 1, (int) (x / (chipWidth() + gap()))));
-            int row = Math.max(0, (int) (y / (chipHeight() + gap())));
-            return Math.max(0, Math.min(names.size() - 1, row * COLUMNS + col));
+        private int indexAt(float x) {
+            int n = names.size();
+            return Math.max(0, Math.min(n - 1, (int) (x / Math.max(1f, getWidth() / (float) n))));
         }
 
         @Override
-        protected void onDraw(Canvas canvas) {
-            String current = NavbarStyle.presetMatching(draft);
-            paint.setTextSize(14 * density);
-            long now = android.os.SystemClock.uptimeMillis();
-            for (int i = 0; i < names.size(); i++) {
-                String name = names.get(i);
-                chipRect(i, rect);
-                float h = rect.height();
-                int save = -1;
-                if (revealAt != 0) {
-                    float p = Math.max(0f, Math.min(1f, (now - revealAt - 40L * i) / 340f));
-                    float e = SPRING.getInterpolation(p);
-                    save = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * Math.min(1f, p * 1.8f)));
-                    float s = 0.8f + 0.2f * e;
-                    canvas.translate(0, (1f - e) * -8 * density);
-                    canvas.scale(s, s, rect.centerX(), rect.centerY());
-                }
-                boolean on = name.equals(current);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(i == hover ? 0xFF3A3A3C : on ? 0x330095F6 : CARD);
-                canvas.drawRoundRect(rect, h / 2, h / 2, paint);
-                if (on) {
-                    // Inside the chip's edge: a stroke on it would be half outside the strip, cut off.
-                    float sw = 1.5f * density;
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(sw);
-                    paint.setColor(ACCENT);
-                    rect.inset(sw / 2, sw / 2);
-                    canvas.drawRoundRect(rect, h / 2 - sw / 2, h / 2 - sw / 2, paint);
-                    rect.inset(-sw / 2, -sw / 2);
-                    paint.setStyle(Paint.Style.FILL);
-                }
-                // The typeface first, so the measured width is the drawn one and the pair centers.
-                paint.setTypeface(on ? BOLD : Typeface.DEFAULT);
-                float textW = paint.measureText(name);
-                float dot = 8 * density, space = 7 * density;
-                float start = rect.centerX() - (textW + dot + space) / 2;
-                float cy = rect.centerY();
-                Integer c = PRESET_COLORS.get(name);
-                paint.setColor(c != null ? c : TEXT2);
-                canvas.drawCircle(start + dot / 2, cy, dot / 2, paint);
-                paint.setColor(on ? ACCENT_LIGHT : TEXT);
-                Paint.FontMetrics fm = paint.getFontMetrics();
-                canvas.drawText(name, start + dot + space, cy - (fm.ascent + fm.descent) / 2, paint);
-                if (save != -1) canvas.restoreToCount(save);
-            }
-            if (revealAt != 0) {
-                if (now - revealAt > 340 + 40L * names.size()) revealAt = 0;
-                else postInvalidateOnAnimation();
-            }
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            return true;
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    handler.removeCallbacks(unfocus);
-                    stopSweep();
-                    atDown = new HashMap<>(draft);
-                    wasName = buildLabel(atDown);
-                    syncWipe();
-                    hoverAt(e);
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    hoverAt(e);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    // The build under the finger is already on the stage: letting go keeps it.
-                    hover = -1;
-                    hideChip();
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    invalidate();
-                    releaseFocus();
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    hover = -1;
-                    hideChip();
-                    if (atDown != null) setAll(atDown);
-                    invalidate();
-                    releaseFocus();
-                    return true;
-                default:
-                    return true;
+            return scrub.onTouch(e);
+        }
+
+        private final Scrub scrub = new Scrub(this, new ScrubHost() {
+            @Override
+            public void scrubStart(float x, float y) {
+                handler.removeCallbacks(unfocus);
+                stopSweep();
+                atDown = new HashMap<>(draft);
+                wasName = buildLabel(atDown);
+                syncWipe();
+                hoverAt(x);
             }
+
+            @Override
+            public void scrubMove(float x, float y) {
+                hoverAt(x);
+            }
+
+            @Override
+            public void scrubEnd(boolean keep) {
+                // The build under the finger is already on the stage: letting go keeps it.
+                setHover(-1);
+                hideChip();
+                if (keep) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                else if (atDown != null) setAll(atDown);
+                releaseFocus();
+            }
+        });
+
+        /** The tile under the finger dips a little; the one it left eases back. */
+        private void setHover(int i) {
+            if (i == hover) return;
+            if (hover >= 0) {
+                tiles.get(hover).animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(EASE).start();
+            }
+            hover = i;
+            if (i >= 0) tiles.get(i).animate().scaleX(0.92f).scaleY(0.92f).setDuration(120).setInterpolator(EASE).start();
         }
 
         /** Puts the build under the finger on the stage, with its name above the finger. */
-        private void hoverAt(MotionEvent e) {
-            int i = indexAt(e.getX(), e.getY());
+        private void hoverAt(float x) {
+            int i = indexAt(x);
             String name = names.get(i);
             if (i != hover) {
                 if (hover != -1) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                hover = i;
+                setHover(i);
                 setAll(presetValues(name));
-                invalidate();
             }
-            chipRect(i, rect);
-            float cx = rect.centerX();
-            showChip(this, cx, name, name.equals(wasName) ? "now" : "was " + wasName);
+            View tile = tiles.get(i);
+            showChip(this, (tile.getLeft() + tile.getRight()) / 2f, name, name.equals(wasName) ? "now" : "was " + wasName);
         }
     }
 
@@ -2889,9 +3143,14 @@ final class GlassGarage {
         return v != null ? v : 0;
     }
 
-    /** The four stats as bars: what's on the bar now, with the draft's gain in green or loss in red. */
+    /**
+     * Performance as a bar: what's on the bar now, with the draft's gain in green or loss in red.
+     * (The other stats, Frost, Clarity and Shine, are still worked out but not shown.)
+     */
     private final class Stats extends View {
         private final String[] names = {"Frost", "Clarity", "Shine", "Performance"};
+        /** Which of the stats show. */
+        private final int[] shown = {3};
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final float[] shownNow = new float[4], shownWas = new float[4];
@@ -2940,7 +3199,7 @@ final class GlassGarage {
 
         private String describe() {
             StringBuilder s = new StringBuilder();
-            for (int i = 0; i < 4; i++) s.append(names[i]).append(' ').append(now[i]).append(". ");
+            for (int i : shown) s.append(names[i]).append(' ').append(now[i]).append(". ");
             return s.toString();
         }
 
@@ -2948,41 +3207,37 @@ final class GlassGarage {
         protected void onDraw(Canvas canvas) {
             if (step()) postInvalidateOnAnimation();
             else lastFrame = 0;
-            float colW = (getWidth() - 16 * density) / 2f;
-            float rowH = getHeight() / 2f;
-            for (int i = 0; i < 4; i++) {
-                float x = (i % 2) * (colW + 16 * density);
-                float y = (i / 2) * rowH;
-                paint.setTypeface(COND);
-                paint.setTextSize(11 * density);
-                paint.setLetterSpacing(0.04f);
+            float colW = getWidth();
+            for (int i : shown) {
+                float x = 0f, y = 0f;
+                paint.setTypeface(Fluid.MEDIUM);
+                paint.setTextSize(12.5f * density);
                 paint.setTextAlign(Paint.Align.LEFT);
-                paint.setColor(TEXT2);
-                canvas.drawText(names[i].toUpperCase(java.util.Locale.ROOT), x, y + 12 * density, paint);
-                paint.setLetterSpacing(0f);
-                paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                paint.setColor(subColor);
+                canvas.drawText(names[i], x, y + 12 * density, paint);
+                paint.setTypeface(Fluid.BOLD);
                 paint.setTextSize(12 * density);
                 paint.setTextAlign(Paint.Align.RIGHT);
-                paint.setColor(TEXT);
+                paint.setColor(textColor);
                 String value = String.valueOf(now[i]);
                 canvas.drawText(value, x + colW, y + 12 * density, paint);
                 int d = now[i] - was[i];
                 if (d != 0) {
-                    paint.setColor(d > 0 ? GREEN : RED);
+                    paint.setColor(d > 0 ? good : bad);
                     canvas.drawText((d > 0 ? "+" : "") + d + "  ", x + colW - paint.measureText(value), y + 12 * density, paint);
                 }
                 float barY = y + 18 * density, barH = 5 * density;
                 rect.set(x, barY, x + colW, barY + barH);
-                paint.setColor(TRACK);
+                paint.setColor(trackColor);
                 canvas.drawRoundRect(rect, barH / 2, barH / 2, paint);
                 float a = shownWas[i], b = shownNow[i];
                 float lo = Math.min(a, b), hi = Math.max(a, b);
                 rect.set(x, barY, x + colW * lo / 100f, barY + barH);
-                paint.setColor(0xFFE5E5EA);
+                paint.setColor(pal.dark ? 0xFFE5E5EA : 0xFF6A6A74);
                 canvas.drawRoundRect(rect, barH / 2, barH / 2, paint);
                 if (hi - lo > 0.3f) {
                     rect.set(x + colW * lo / 100f, barY, x + colW * hi / 100f, barY + barH);
-                    paint.setColor(b > a ? GREEN : 0xB3FF453A);
+                    paint.setColor(b > a ? good : (bad & 0x00FFFFFF) | 0xB3000000);
                     canvas.drawRoundRect(rect, barH / 2, barH / 2, paint);
                 }
             }
@@ -2993,57 +3248,53 @@ final class GlassGarage {
 
     // region Categories and parts
 
+    private Fluid.Segmented categorySeg;
+    /** Under the Tune card: what to know about the category's settings. */
+    private TextView footnote;
+    /** The setting whose value is being typed, or null. */
+    private Part typing;
+
+    private static final String SLIDERS_NOTE = " The mark on each slider is stock. Tap a value to type one.";
+    private static final String[] NOTES = {
+            "Blur needs Android 12, refraction Android 13." + SLIDERS_NOTE,
+            "Clear edge shows in dark mode and end glare in light: touching one switches the stage."
+                    + SLIDERS_NOTE,
+            "Slide across the colors to preview each, and let go on the one you want. Custom opens a color wheel.",
+            "Sizes are in dp, like the rest of Android." + SLIDERS_NOTE,
+            "Tap the tabs on the stage to move the selection." + SLIDERS_NOTE,
+            "Press and hold a tab on the stage to feel it." + SLIDERS_NOTE,
+    };
+
     private View categories() {
-        LinearLayout row = new LinearLayout(activity);
-        row.setPadding(dp(8), dp(10), dp(8), 0);
-        for (int i = 0; i < CATEGORIES.length; i++) {
-            int index = i;
-            LinearLayout tab = new LinearLayout(activity);
-            tab.setOrientation(LinearLayout.VERTICAL);
-            tab.setGravity(Gravity.CENTER_HORIZONTAL);
-            tab.addView(new CategoryIcon(i), new LinearLayout.LayoutParams(dp(22), dp(22)));
-            TextView name = cond(CATEGORIES[i], 12, TEXT2);
-            name.setLetterSpacing(0.04f);
-            name.setSingleLine(true);
-            name.setGravity(Gravity.CENTER);
-            name.setIncludeFontPadding(false);
-            name.setPadding(0, dp(5), 0, dp(6));
-            tab.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            View underline = new View(activity);
-            underline.setBackground(round(ACCENT, dp(1.5f)));
-            tab.addView(underline, new LinearLayout.LayoutParams(dp(22), dp(3)));
-            tab.setContentDescription(CATEGORIES[i]);
-            tab.setOnClickListener(v -> showCategory(index));
-            categoryTabs.add(name);
-            row.addView(tab, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
-        return row;
+        FrameLayout box = new FrameLayout(activity);
+        box.setPadding(dp(16), 0, dp(16), 0);
+        categorySeg = new Fluid.Segmented(activity, pal, CATEGORIES, 0, 40, 12);
+        categorySeg.setListener(this::showCategory);
+        box.addView(categorySeg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        return box;
     }
 
     private void showCategory(int index) {
         category = index;
-        for (int i = 0; i < categoryTabs.size(); i++) {
-            TextView name = categoryTabs.get(i);
-            boolean on = i == index;
-            name.setTextColor(on ? TEXT : TEXT2);
-            LinearLayout tab = (LinearLayout) name.getParent();
-            tab.getChildAt(0).setAlpha(on ? 1f : 0.55f);
-            tab.getChildAt(2).setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        // A shorter category would end the page above where it's scrolled to, and the page
+        // would drop in one jump: the room at the end takes over the old settings' height
+        // first, and gives it up only as far as it's out of sight (see fitTail).
+        if (tail != null) {
+            ViewGroup.LayoutParams lp = tail.getLayoutParams();
+            lp.height += partsList.getHeight();
+            tail.setLayoutParams(lp);
         }
         partsList.removeAllViews();
         refreshers.clear();
         for (Part part : parts.get(index)) partsList.addView(partView(part));
-        // The new cards' texts and warnings come from the draft as it is now.
+        // The new settings' texts and warnings come from the draft as it is now.
         for (Runnable r : refreshers) r.run();
-        TextView hint = text("Touch any setting and the stage points at what it changes. Once your build differs "
-                + "from your bar, a line splits the stage: your bar on the left, the new look on the right. Drag it "
-                + "across to compare. Play runs a setting from end to end.", 12, TEXT3, false);
-        hint.setPadding(dp(2), dp(12), dp(2), 0);
-        partsList.addView(hint);
+        footnote.setText(NOTES[Math.min(index, NOTES.length - 1)]);
         // Keep the category row in view: back up to it if the old category was scrolled past it.
-        if (partsScroll.getScrollY() > categoryRow.getTop()) partsScroll.scrollTo(0, categoryRow.getTop());
-        // The new parts rise in one after another.
+        int top = categoryRow.getTop() - stageCover();
+        if (partsScroll.getScrollY() > top) partsScroll.smoothScrollTo(0, Math.max(0, top));
+        partsScroll.post(this::fitTail);
+        // The new settings rise in one after another.
         for (int i = 0; i < partsList.getChildCount(); i++) {
             View child = partsList.getChildAt(i);
             child.setAlpha(0f);
@@ -3052,91 +3303,26 @@ final class GlassGarage {
         }
     }
 
-    /** The sign by each category's name. */
-    private final class CategoryIcon extends View {
-        private final int kind;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-
-        CategoryIcon(int kind) {
-            super(activity);
-            this.kind = kind;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.8f * density);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setColor(TEXT);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float s = getWidth() / 24f;
-            canvas.save();
-            canvas.scale(s, s);
-            paint.setStrokeWidth(1.8f);
-            path.reset();
-            switch (kind) {
-                case 0: // a drop
-                    path.moveTo(12, 3.5f);
-                    path.cubicTo(15, 7.5f, 18, 10.5f, 18, 14);
-                    path.cubicTo(18, 17.3f, 15.3f, 20, 12, 20);
-                    path.cubicTo(8.7f, 20, 6, 17.3f, 6, 14);
-                    path.cubicTo(6, 10.5f, 9, 7.5f, 12, 3.5f);
-                    canvas.drawPath(path, paint);
-                    break;
-                case 1: // a sun
-                    canvas.drawCircle(12, 12, 3.2f, paint);
-                    for (int i = 0; i < 8; i++) {
-                        double a = i * Math.PI / 4;
-                        canvas.drawLine((float) (12 + 6 * Math.cos(a)), (float) (12 + 6 * Math.sin(a)),
-                                (float) (12 + 8.5 * Math.cos(a)), (float) (12 + 8.5 * Math.sin(a)), paint);
-                    }
-                    break;
-                case 2: // a palette
-                    canvas.drawCircle(12, 12, 8.5f, paint);
-                    paint.setStyle(Paint.Style.FILL);
-                    canvas.drawCircle(8.5f, 10.5f, 1.3f, paint);
-                    canvas.drawCircle(12, 7.5f, 1.3f, paint);
-                    canvas.drawCircle(15.5f, 10, 1.3f, paint);
-                    paint.setStyle(Paint.Style.STROKE);
-                    break;
-                case 3: // a pill
-                    canvas.drawRoundRect(3, 10, 21, 18, 4, 4, paint);
-                    canvas.drawLine(7, 6, 17, 6, paint);
-                    break;
-                case 4: // a capsule in a bar
-                    canvas.drawRoundRect(3, 9, 13, 15, 3, 3, paint);
-                    canvas.drawLine(15, 12, 21, 12, paint);
-                    break;
-                default: // a wave
-                    path.moveTo(4, 16);
-                    path.cubicTo(7, 16, 7, 8, 10, 8);
-                    path.cubicTo(13, 8, 13, 16, 16, 16);
-                    path.cubicTo(19, 16, 19, 12, 20, 12);
-                    canvas.drawPath(path, paint);
-                    break;
-            }
-            canvas.restore();
-        }
-    }
-
     private View partView(Part part) {
         Setting s = part.setting;
-        LinearLayout box = new LinearLayout(activity);
+        // Touching a setting anywhere points the stage at it, for as long as it's touched.
+        LinearLayout box = new LinearLayout(activity) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) setFocus(part);
+                boolean handled = super.dispatchTouchEvent(e);
+                // A touch nothing in here takes (between two cards) gets no up or cancel: let go now.
+                boolean ends = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL
+                        || a == MotionEvent.ACTION_DOWN && !handled;
+                if (ends && typing != part) releaseFocus();
+                return handled;
+            }
+        };
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(SURFACE, dp(16)));
-        box.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
-        box.setLayoutParams(lp);
-        // Touching a part anywhere points the stage at it.
-        box.setOnTouchListener((v, e) -> {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) setFocus(part);
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) releaseFocus();
-            return false;
-        });
+        box.setPadding(dp(16), dp(6), dp(16), dp(6));
+        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (s == LiquidGlassNavBarPatch.SOUTHSTAR21_STYLE) return styleCards(box, part);
         if (s instanceof IntSetting) return sliderPart(box, part, (IntSetting) s);
@@ -3146,10 +3332,10 @@ final class GlassGarage {
 
     private TextView badge(Part part) {
         if (part.minSdk == 0 || Build.VERSION.SDK_INT >= part.minSdk) return null;
-        TextView b = text("Android " + (part.minSdk == 31 ? "12" : part.minSdk == 33 ? "13" : String.valueOf(part.minSdk)) + "+",
-                10, Color.BLACK, true);
-        b.setBackground(round(ORANGE, dp(6)));
-        b.setPadding(dp(6), dp(1), dp(6), dp(1));
+        TextView b = Fluid.text(activity, "Android " + (part.minSdk == 31 ? "12"
+                : part.minSdk == 33 ? "13" : String.valueOf(part.minSdk)) + "+", 10, Color.WHITE, Fluid.BOLD);
+        b.setBackground(Fluid.pill(warn));
+        b.setPadding(dp(7), dp(2), dp(7), dp(2));
         b.setContentDescription("Needs a newer Android, so it won't show on this phone");
         return b;
     }
@@ -3159,26 +3345,32 @@ final class GlassGarage {
         View play = new View(activity) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path tri = new Path();
+            private final RectF square = new RectF();
 
             @Override
             protected void onDraw(Canvas canvas) {
                 boolean on = sweeping == part;
-                p.setColor(on ? ORANGE : TRACK);
-                float c = getWidth() / 2f;
+                p.setColor(on ? accent : trackColor);
+                float c = getWidth() / 2f, d = density;
                 canvas.drawCircle(c, c, c, p);
-                p.setColor(on ? Color.BLACK : TEXT);
+                p.setColor(on ? Color.WHITE : textColor);
+                if (on) {
+                    // Playing: a stop, which a tap is.
+                    square.set(c - 4.5f * d, c - 4.5f * d, c + 4.5f * d, c + 4.5f * d);
+                    canvas.drawRoundRect(square, 1.5f * d, 1.5f * d, p);
+                    return;
+                }
                 tri.reset();
-                float d = density;
-                tri.moveTo(c - 3 * d, c - 4.5f * d);
-                tri.lineTo(c + 4.5f * d, c);
-                tri.lineTo(c - 3 * d, c + 4.5f * d);
+                tri.moveTo(c - 3.5f * d, c - 5.5f * d);
+                tri.lineTo(c + 5.5f * d, c);
+                tri.lineTo(c - 3.5f * d, c + 5.5f * d);
                 tri.close();
                 canvas.drawPath(tri, p);
             }
         };
         play.setContentDescription("Show what " + s.title + " does");
         play.setOnClickListener(v -> startSweep(part, s));
-        pressable(play);
+        Fluid.press(play, 0.9f, 0.84f);
         refreshers.add(play::invalidate);
         return play;
     }
@@ -3198,90 +3390,37 @@ final class GlassGarage {
         if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
     }
 
+    /**
+     * A slider setting: a thick pill with its name inside and its value at the end (tap the value
+     * to type one), Play beside it, and under it its two ends with the stock value between them,
+     * which a tap goes back to.
+     */
     private View sliderPart(LinearLayout box, Part part, IntSetting s) {
-        LinearLayout top = new LinearLayout(activity);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(text(s.title, 16, TEXT, false));
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        SliderBox slider = new SliderBox(part, s);
+        row.addView(slider, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        playLp.leftMargin = dp(8);
+        row.addView(playButton(part, s), playLp);
+        box.addView(row);
+
+        LinearLayout ends = new LinearLayout(activity);
+        ends.setGravity(Gravity.CENTER_VERTICAL);
+        ends.setPadding(dp(14), dp(3), dp(14 + 52), 0);
+        TextView lo = Fluid.text(activity, part.lo, 11, subColor, Fluid.MEDIUM);
+        lo.setSingleLine(true);
+        ends.addView(lo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView badge = badge(part);
         if (badge != null) {
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
-            blp.leftMargin = dp(6);
-            top.addView(badge, blp);
+            blp.rightMargin = dp(4);
+            ends.addView(badge, blp);
         }
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(26), dp(26));
-        playLp.leftMargin = dp(8);
-        top.addView(playButton(part, s), playLp);
-        View spacer = new View(activity);
-        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        // The value, in a pill: tap it to type a number.
-        LinearLayout pill = new LinearLayout(activity);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(round(0x1F0095F6, dp(14)));
-        pill.setPadding(dp(10), 0, dp(10), 0);
-        android.widget.EditText field = new android.widget.EditText(activity);
-        field.setBackground(null);
-        field.setPadding(0, 0, 0, 0);
-        field.setIncludeFontPadding(false);
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        field.setTextColor(ACCENT_LIGHT);
-        field.setTypeface(BOLD);
-        field.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        field.setSingleLine(true);
-        field.setSelectAllOnFocus(true);
-        field.setHighlightColor(0x660095F6);
-        field.setMinWidth(dp(14));
-        field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
-                | (s.min < 0 ? android.text.InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
-        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        // Only numbers in the setting's range can be typed: a key that would go over the top
-        // (or under 0) does nothing. One still on its way up to a higher minimum, like the 4 of
-        // 48, is let through and lifted to the minimum when typing ends.
-        field.setFilters(new android.text.InputFilter[]{(source, start, end, dest, dstart, dend) -> {
-            String next = dest.subSequence(0, dstart) + source.subSequence(start, end).toString()
-                    + dest.subSequence(dend, dest.length());
-            if (next.isEmpty() || (s.min < 0 && next.equals("-"))) return null;
-            try {
-                long v = Long.parseLong(next);
-                if (v > s.max || v < Math.min(0, s.min) || next.length() > String.valueOf(s.max).length() + 1) return "";
-                return null;
-            } catch (NumberFormatException e) {
-                return "";
-            }
-        }});
-        field.setContentDescription(s.title + ", type a value from " + s.min + " to " + s.max);
-        pill.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)));
-        TextView unit = text("%".equals(s.unit) ? "%" : " " + s.unit, 15, ACCENT_LIGHT, true);
-        unit.setIncludeFontPadding(false);
-        pill.addView(unit);
-        pill.setOnClickListener(v -> editValue(field));
-        top.addView(pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)));
-        TextView valueText = field;
-        box.addView(top);
-
-        LinearLayout row = new LinearLayout(activity);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(10), 0, 0);
-        int step = Math.max(1, Math.round((s.max - s.min) / 20f));
-        TextView minus = stepButton("−", "Less " + s.title, () -> set(s, Math.max(s.min, value(s) - step)));
-        row.addView(minus, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        SegSlider slider = new SegSlider(part, s);
-        LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        sliderLp.setMargins(dp(10), 0, dp(10), 0);
-        row.addView(slider, sliderLp);
-        TextView plus = stepButton("+", "More " + s.title, () -> set(s, Math.min(s.max, value(s) + step)));
-        row.addView(plus, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        box.addView(row);
-
-        // Under the slider: its two ends, and in the middle the stock value, which a tap goes back to.
-        LinearLayout ends = new LinearLayout(activity);
-        ends.setGravity(Gravity.CENTER_VERTICAL);
-        ends.setPadding(dp(44), dp(4), dp(44), 0);
-        TextView lo = text(part.lo, 11, TEXT3, false);
-        ends.addView(lo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView stockText = text("Stock " + format(s, s.getDefault()), 11, TEXT3, false);
+        TextView stockText = Fluid.text(activity, "Stock " + format(s, s.getDefault()), 11, faintColor, Fluid.MEDIUM);
         stockText.setGravity(Gravity.CENTER);
-        stockText.setPadding(dp(6), dp(2), dp(6), dp(2));
+        stockText.setPadding(dp(6), dp(3), dp(6), dp(3));
         stockText.setContentDescription("Back to stock, " + format(s, s.getDefault()));
         stockText.setOnClickListener(v -> {
             if (value(s) == s.getDefault()) return;
@@ -3291,111 +3430,301 @@ final class GlassGarage {
             releaseFocus();
         });
         ends.addView(stockText);
-        TextView hi = text(part.hi, 11, TEXT3, false);
+        TextView hi = Fluid.text(activity, part.hi, 11, subColor, Fluid.MEDIUM);
+        hi.setSingleLine(true);
         hi.setGravity(Gravity.END);
         ends.addView(hi, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(ends);
 
-        Runnable commit = () -> {
-            String typed = field.getText().toString().trim();
-            int v = value(s);
-            try {
-                v = Math.max(s.min, Math.min(s.max, Integer.parseInt(typed)));
-            } catch (NumberFormatException ignored) {
-            }
-            field.setText(String.valueOf(v));
-            if (v != value(s)) {
-                setFocus(part);
-                set(s, v);
-            }
-            if (focus == part) releaseFocus();
-        };
-        // The stage follows as you type, once the number is in range.
-        field.addTextChangedListener(new android.text.TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence c, int a, int b, int n) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence c, int a, int b, int n) {
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable e) {
-                // A digit typed after a lone 0 replaces it: 0 then 5 is 5, not 05.
-                int zeros = 0;
-                while (zeros < e.length() - 1 && e.charAt(zeros) == '0') zeros++;
-                if (zeros > 0) {
-                    e.delete(0, zeros);
-                    return;
-                }
-                if (!field.hasFocus()) return;
-                try {
-                    int v = Integer.parseInt(e.toString().trim());
-                    if (v >= s.min && v <= s.max && v != value(s)) {
-                        setFocus(part);
-                        set(s, v);
-                    }
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        });
-        field.setOnEditorActionListener((v, action, event) -> {
-            field.clearFocus();
-            return true;
-        });
-        field.setOnFocusChangeListener((v, has) -> {
-            if (has) {
-                pill.setBackground(round(0x400095F6, dp(14)));
-                return;
-            }
-            pill.setBackground(round(0x1F0095F6, dp(14)));
-            commit.run();
-            hideKeyboard(field);
-        });
         View hint = maskHint(part);
         if (hint != null) box.addView(hint);
 
         int[] last = {Integer.MIN_VALUE};
         refreshers.add(() -> {
             int v = value(s);
-            if (v != last[0]) {
-                if (last[0] != Integer.MIN_VALUE) bump(valueText);
-                last[0] = v;
-                if (!field.hasFocus()) valueText.setText(String.valueOf(v));
-                stockText.setTextColor(v == s.getDefault() ? TEXT2 : TEXT3);
-                slider.invalidate();
-                if (Build.VERSION.SDK_INT >= 30) slider.setStateDescription(format(s, v));
-            }
+            if (v == last[0]) return;
+            last[0] = v;
+            slider.slider.setValue(v);
+            if (!slider.field.hasFocus()) slider.field.setText(String.valueOf(v));
+            stockText.setTextColor(v == s.getDefault() ? faintColor : accentInk);
         });
         return box;
     }
 
     /**
-     * Under a setting another one hides: why it barely shows, and a button that changes the other
-     * setting so it does. Only there while it's hidden.
+     * A setting's pill slider, with its value typed in place: a tap on the value at its end opens
+     * a field there; a tap anywhere else, or a drag, sets it as usual. Dragging shows the value and
+     * what it was over the finger, and snaps to stock close to it.
      */
+    private final class SliderBox extends FrameLayout {
+        final Fluid.PillSlider slider;
+        final android.widget.EditText field;
+        private final LinearLayout editor;
+        private final Part part;
+        private final IntSetting s;
+        private final int slop;
+        private float downX, downY;
+        private long downAt;
+        private boolean touching;
+        private int atDown;
+
+        SliderBox(Part part, IntSetting s) {
+            super(activity);
+            this.part = part;
+            this.s = s;
+            slop = android.view.ViewConfiguration.get(activity).getScaledTouchSlop();
+            slider = new Fluid.PillSlider(activity, pal, s.title, s.min, s.max, value(s));
+            slider.setFormat(v -> format(s, v));
+            slider.setStock(s.getDefault());
+            int snap = Math.max(1, Math.round((s.max - s.min) * 0.03f));
+            slider.setListener((v, fromUser) -> {
+                if (!fromUser) return;
+                // Keeps the stage on it for as long as it moves.
+                setFocus(part);
+                if (v != s.getDefault() && Math.abs(v - s.getDefault()) <= snap) {
+                    v = s.getDefault();
+                    slider.setValue(v);
+                }
+                set(s, v);
+                if (touching) {
+                    showChip(slider, chipX(v), format(s, v), v == atDown ? "no change" : "was " + format(s, atDown));
+                }
+            });
+            slider.setOnRelease(() -> {
+                hideChip();
+                // Without a touch, from TalkBack: the box isn't there to let go of the focus.
+                if (!touching) releaseFocus();
+            });
+            slider.setAccessibilityDelegate(new AccessibilityDelegate() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(TYPE_ACTION, "Type a value"));
+                    if (Build.VERSION.SDK_INT >= 24) {
+                        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+                    }
+                }
+
+                @Override
+                public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                    if (action == TYPE_ACTION) {
+                        openEditor();
+                        return true;
+                    }
+                    if (Build.VERSION.SDK_INT >= 24 && action == android.R.id.accessibilityActionSetProgress
+                            && args != null) {
+                        int to = Math.round(args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE));
+                        setFocus(part);
+                        set(s, Math.max(s.min, Math.min(s.max, to)));
+                        releaseFocus();
+                        return true;
+                    }
+                    return super.performAccessibilityAction(host, action, args);
+                }
+            });
+            addView(slider, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+
+            // The value being typed: an accent pill over the slider's value.
+            editor = new LinearLayout(activity);
+            editor.setGravity(Gravity.CENTER_VERTICAL);
+            editor.setBackground(Fluid.pill(accent));
+            editor.setPadding(dp(12), 0, dp(12), 0);
+            field = new android.widget.EditText(activity);
+            field.setBackground(null);
+            field.setPadding(0, 0, 0, 0);
+            field.setIncludeFontPadding(false);
+            field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            field.setTextColor(Color.WHITE);
+            field.setTypeface(Fluid.BOLD);
+            field.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            field.setSingleLine(true);
+            field.setSelectAllOnFocus(true);
+            field.setHighlightColor(0x66FFFFFF);
+            field.setMinWidth(dp(14));
+            if (Build.VERSION.SDK_INT >= 29) {
+                GradientDrawable cursor = new GradientDrawable();
+                cursor.setColor(Color.WHITE);
+                cursor.setSize(dp(2), dp(18));
+                field.setTextCursorDrawable(cursor);
+            }
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                    | (s.min < 0 ? android.text.InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            // Only numbers in the setting's range can be typed: a key that would go over the top
+            // (or under 0) does nothing. One still on its way up to a higher minimum, like the 4 of
+            // 48, is let through and lifted to the minimum when typing ends.
+            field.setFilters(new android.text.InputFilter[]{(source, start, end, dest, dstart, dend) -> {
+                String next = dest.subSequence(0, dstart) + source.subSequence(start, end).toString()
+                        + dest.subSequence(dend, dest.length());
+                if (next.isEmpty() || (s.min < 0 && next.equals("-"))) return null;
+                try {
+                    long v = Long.parseLong(next);
+                    if (v > s.max || v < Math.min(0, s.min) || next.length() > String.valueOf(s.max).length() + 1) return "";
+                    return null;
+                } catch (NumberFormatException e) {
+                    return "";
+                }
+            }});
+            field.setContentDescription(s.title + ", type a value from " + s.min + " to " + s.max);
+            field.setText(String.valueOf(value(s)));
+            editor.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            TextView unit = Fluid.text(activity, "%".equals(s.unit) ? "%" : " " + s.unit, 15, Color.WHITE, Fluid.BOLD);
+            editor.addView(unit);
+            editor.setVisibility(View.GONE);
+            FrameLayout.LayoutParams editorLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34),
+                    Gravity.END | Gravity.CENTER_VERTICAL);
+            editorLp.rightMargin = dp(5);
+            addView(editor, editorLp);
+
+            Runnable commit = () -> {
+                String typed = field.getText().toString().trim();
+                int v = value(s);
+                try {
+                    v = Math.max(s.min, Math.min(s.max, Integer.parseInt(typed)));
+                } catch (NumberFormatException ignored) {
+                }
+                field.setText(String.valueOf(v));
+                if (v != value(s)) {
+                    setFocus(part);
+                    set(s, v);
+                }
+                if (typing == part) typing = null;
+                if (focus == part) releaseFocus();
+            };
+            // The stage follows as you type, once the number is in range.
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence c, int a, int b, int n) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence c, int a, int b, int n) {
+                }
+
+                @Override
+                public void afterTextChanged(android.text.Editable e) {
+                    // A digit typed after a lone 0 replaces it: 0 then 5 is 5, not 05.
+                    int zeros = 0;
+                    while (zeros < e.length() - 1 && e.charAt(zeros) == '0') zeros++;
+                    if (zeros > 0) {
+                        e.delete(0, zeros);
+                        return;
+                    }
+                    if (!field.hasFocus()) return;
+                    try {
+                        int v = Integer.parseInt(e.toString().trim());
+                        if (v >= s.min && v <= s.max && v != value(s)) {
+                            setFocus(part);
+                            set(s, v);
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            });
+            field.setOnEditorActionListener((v, action, event) -> {
+                field.clearFocus();
+                return true;
+            });
+            field.setOnFocusChangeListener((v, has) -> {
+                if (has) return;
+                commit.run();
+                hideKeyboard(field);
+                editor.animate().cancel();
+                editor.setVisibility(View.GONE);
+            });
+        }
+
+        /** Where value {@code v} sits along the slider, for the chip over it. */
+        private float chipX(int v) {
+            float h = slider.getHeight();
+            float f = s.max == s.min ? 0f : (v - s.min) / (float) (s.max - s.min);
+            return h / 2f + f * (slider.getWidth() - h);
+        }
+
+        void openEditor() {
+            typing = part;
+            setFocus(part);
+            field.setText(String.valueOf(value(s)));
+            editor.setVisibility(View.VISIBLE);
+            editor.setScaleX(0.8f);
+            editor.setScaleY(0.8f);
+            editor.setAlpha(0f);
+            editor.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260).setInterpolator(SPRING).start();
+            editValue(field);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent e) {
+            if (editor.getVisibility() == View.VISIBLE) return super.dispatchTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getX();
+                    downY = e.getY();
+                    downAt = e.getEventTime();
+                    touching = true;
+                    stopSweep();
+                    setFocus(part);
+                    atDown = value(s);
+                    if (super.dispatchTouchEvent(e)) return true;
+                    // Not taken (a disabled slider): no up will come to let go.
+                    touching = false;
+                    releaseFocus();
+                    return false;
+                case MotionEvent.ACTION_UP: {
+                    boolean tap = Math.abs(e.getX() - downX) < slop && Math.abs(e.getY() - downY) < slop
+                            && e.getEventTime() - downAt < android.view.ViewConfiguration.getLongPressTimeout();
+                    if (tap && e.getX() > getWidth() - dp(76)) {
+                        // On the value: type one, instead of setting the slider to the far end.
+                        MotionEvent cancel = MotionEvent.obtain(e);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        touching = false;
+                        openEditor();
+                        return true;
+                    }
+                    boolean handled = super.dispatchTouchEvent(e);
+                    touching = false;
+                    return handled;
+                }
+                case MotionEvent.ACTION_CANCEL: {
+                    boolean handled = super.dispatchTouchEvent(e);
+                    touching = false;
+                    return handled;
+                }
+                default:
+                    return super.dispatchTouchEvent(e);
+            }
+        }
+    }
+
+    /** The id of a slider's "Type a value" action for TalkBack; any not used by Android's own. */
+    private static final int TYPE_ACTION = 0x7f5a2000;
+
     /**
      * One slim line under a setting that another one can hide, the same height either way so
-     * dragging the other setting never moves the page: an orange mark, why it's hidden and a fix
-     * while it is; a green check and a quiet note while it shows.
+     * dragging the other setting never moves the page: a mark, why it's hidden and a fix while
+     * it is; a check and a quiet note while it shows.
      */
     private View maskHint(Part part) {
         if (part.maskedBy == null) return null;
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), 0, 0, 0);
         StatusMark mark = new StatusMark();
         row.addView(mark, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        TextView why = text("", 13, TEXT2, false);
-        why.setSingleLine(true);
+        TextView why = text("", 13, subColor, false);
+        // Two lines, so the warning reads whole next to its fix button.
+        why.setMaxLines(2);
         why.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams whyLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         whyLp.leftMargin = dp(8);
         row.addView(why, whyLp);
-        TextView fix = text(part.fixLabel, 12, Color.BLACK, true);
+        TextView fix = Fluid.text(activity, part.fixLabel, 12, Color.WHITE, Fluid.BOLD);
         fix.setGravity(Gravity.CENTER);
-        fix.setBackground(round(ORANGE, dp(13)));
-        fix.setPadding(dp(11), 0, dp(11), 0);
+        fix.setBackground(Fluid.pill(warn));
+        fix.setPadding(dp(12), 0, dp(12), 0);
         fix.setOnClickListener(v -> {
             if (masked(part) == null) return;
             setFocus(part);
@@ -3404,18 +3733,18 @@ final class GlassGarage {
             releaseFocus();
         });
         pressable(fix);
-        LinearLayout.LayoutParams fixLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26));
+        LinearLayout.LayoutParams fixLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
         fixLp.leftMargin = dp(8);
         row.addView(fix, fixLp);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
-        lp.topMargin = dp(8);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
+        lp.topMargin = dp(6);
         row.setLayoutParams(lp);
 
         boolean[] warned = {masked(part) != null};
         Runnable look = () -> {
-            boolean warn = warned[0];
-            why.setTextColor(warn ? 0xFFFFD60A : TEXT2);
-            fix.setVisibility(warn ? View.VISIBLE : View.GONE);
+            boolean warnNow = warned[0];
+            why.setTextColor(warnNow ? warn : subColor);
+            fix.setVisibility(warnNow ? View.VISIBLE : View.GONE);
         };
         Runnable update = () -> {
             String hidden = masked(part);
@@ -3423,12 +3752,12 @@ final class GlassGarage {
                     : part.maskOk != null ? part.maskOk
                     : "Shows: nothing covers it at " + part.maskedBy.title + " " + format(part.maskedBy, value(part.maskedBy)) + ".";
             if (!text.contentEquals(why.getText())) why.setText(text);
-            boolean warn = hidden != null;
-            if (warn == warned[0]) return;
-            warned[0] = warn;
-            mark.set(warn, true);
+            boolean warnNow = hidden != null;
+            if (warnNow == warned[0]) return;
+            warned[0] = warnNow;
+            mark.set(warnNow, true);
             look.run();
-            if (warn) {
+            if (warnNow) {
                 fix.setAlpha(0f);
                 fix.setScaleX(0.8f);
                 fix.setScaleY(0.8f);
@@ -3442,20 +3771,19 @@ final class GlassGarage {
         return row;
     }
 
-    /** A small round mark: an orange "!" or a green check, turning from one to the other. */
+    /** A small round mark: a "!" or a check, turning from one to the other. */
     private final class StatusMark extends View {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private boolean warn;
-        private float turn = 1f;
 
         StatusMark() {
             super(activity);
             ink.setStyle(Paint.Style.STROKE);
             ink.setStrokeCap(Paint.Cap.ROUND);
             ink.setStrokeJoin(Paint.Join.ROUND);
-            ink.setColor(Color.BLACK);
+            ink.setColor(Color.WHITE);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -3477,7 +3805,7 @@ final class GlassGarage {
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight(), c = w / 2f, d = density;
-            fill.setColor(warn ? ORANGE : GREEN);
+            fill.setColor(warn ? GlassGarage.this.warn : good);
             canvas.drawCircle(c, h / 2f, Math.min(w, h) / 2f, fill);
             ink.setStrokeWidth(1.8f * d);
             path.reset();
@@ -3493,174 +3821,16 @@ final class GlassGarage {
         }
     }
 
-    private TextView stepButton(String label, String description, Runnable action) {
-        TextView b = text(label, 18, TEXT, false);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(round(TRACK, dp(10)));
-        b.setContentDescription(description);
-        b.setOnClickListener(v -> {
-            action.run();
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-        });
-        pressable(b);
-        return b;
-    }
-
     private static void bump(View view) {
         view.animate().cancel();
-        view.setScaleX(1.12f);
-        view.setScaleY(1.12f);
+        view.setScaleX(0.9f);
+        view.setScaleY(0.9f);
         view.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(SPRING).start();
     }
 
-    /**
-     * A slider in segments, like a car game's tuning bar, with a white mark at the stock value.
-     * Dragging along it shows the value above the finger; it snaps to stock nearby and
-     * ticks at every segment it crosses.
-     */
-    private final class SegSlider extends View {
-        private static final int SEGMENTS = 14;
-        private final Part part;
-        private final IntSetting s;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF rect = new RectF();
-        private int lastSegment = -1;
-        private int atDown;
-        /** Where the finger is, as a fraction of the width, while dragging; -1 otherwise. */
-        private float finger = -1f;
-
-        SegSlider(Part part, IntSetting s) {
-            super(activity);
-            this.part = part;
-            this.s = s;
-            setContentDescription(s.title);
-        }
-
-        private float fraction(int v) {
-            return s.max == s.min ? 0f : (v - s.min) / (float) (s.max - s.min);
-        }
-
-        // A slider to TalkBack: its range and value, and swipes up or down (or volume keys) move it.
-        @Override
-        public CharSequence getAccessibilityClassName() {
-            return android.widget.SeekBar.class.getName();
-        }
-
-        @Override
-        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
-            super.onInitializeAccessibilityNodeInfo(info);
-            info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
-                    AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, s.min, s.max, value(s)));
-            if (Build.VERSION.SDK_INT >= 30) info.setStateDescription(format(s, value(s)));
-            if (value(s) < s.max) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
-            if (value(s) > s.min) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
-            if (Build.VERSION.SDK_INT >= 24) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
-        }
-
-        @Override
-        public boolean performAccessibilityAction(int action, Bundle arguments) {
-            int step = Math.max(1, Math.round((s.max - s.min) / 20f));
-            int v = value(s), to;
-            if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) to = v + step;
-            else if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) to = v - step;
-            else if (Build.VERSION.SDK_INT >= 24 && action == android.R.id.accessibilityActionSetProgress
-                    && arguments != null) {
-                to = Math.round(arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE));
-            } else {
-                return super.performAccessibilityAction(action, arguments);
-            }
-            setFocus(part);
-            set(s, Math.max(s.min, Math.min(s.max, to)));
-            releaseFocus();
-            return true;
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight();
-            float gap = 3 * density, segH = 14 * density;
-            float segW = (w - gap * (SEGMENTS - 1)) / SEGMENTS;
-            // Under the finger while dragging, so the fill keeps up with it between values.
-            float f = finger >= 0 ? finger : fraction(value(s));
-            float end = f * w;
-            float top = (h - segH) / 2;
-            float r = 3 * density;
-            for (int i = 0; i < SEGMENTS; i++) {
-                float left = i * (segW + gap);
-                rect.set(left, top, left + segW, top + segH);
-                paint.setColor(TRACK);
-                canvas.drawRoundRect(rect, r, r, paint);
-                // Segments fill smoothly, the one under the finger partly.
-                if (end > left) {
-                    rect.right = Math.min(left + segW, end);
-                    paint.setColor(i / (float) SEGMENTS > 0.75f ? ACCENT_LIGHT : ACCENT);
-                    canvas.drawRoundRect(rect, r, r, paint);
-                }
-            }
-            float sx = fraction(s.getDefault()) * w;
-            paint.setColor(0x99FFFFFF);
-            rect.set(sx - 1 * density, top - 5 * density, sx + 1 * density, top + segH + 5 * density);
-            canvas.drawRoundRect(rect, density, density, paint);
-            // The knob.
-            float kx = Math.max(3 * density, Math.min(w - 3 * density, end));
-            paint.setColor(Color.WHITE);
-            rect.set(kx - 3 * density, top - 6 * density, kx + 3 * density, top + segH + 6 * density);
-            canvas.drawRoundRect(rect, 3 * density, 3 * density, paint);
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    stopSweep();
-                    atDown = value(s);
-                    setFocus(part);
-                    scrub(e);
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    scrub(e);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    hideChip();
-                    lastSegment = -1;
-                    finger = -1f;
-                    invalidate();
-                    releaseFocus();
-                    return true;
-                default:
-                    return true;
-            }
-        }
-
-        private void scrub(MotionEvent e) {
-            float f = Math.max(0f, Math.min(1f, e.getX() / Math.max(1, getWidth())));
-            int v = Math.round(s.min + f * (s.max - s.min));
-            int snap = Math.max(1, Math.round((s.max - s.min) * 0.03f));
-            boolean snapped = Math.abs(v - s.getDefault()) <= snap;
-            if (snapped) v = s.getDefault();
-            finger = snapped ? fraction(v) : f;
-            invalidate();
-            int segment = Math.min(SEGMENTS - 1, (int) (fraction(v) * SEGMENTS));
-            if (lastSegment != -1 && segment != lastSegment) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            lastSegment = segment;
-            set(s, v);
-            showChip(this, fraction(v) * getWidth(), format(s, v), v == atDown ? "no change" : "was " + format(s, atDown));
-        }
-    }
-
     private View switchPart(LinearLayout box, Part part, BooleanSetting s) {
-        LinearLayout row = new LinearLayout(activity);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout labels = new LinearLayout(activity);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(s.title, 16, TEXT, false));
-        TextView summary = text(s.summary, 12, TEXT2, false);
-        summary.setPadding(0, dp(2), dp(8), 0);
-        labels.addView(summary);
-        row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        SpringSwitch toggle = new SpringSwitch(activity, true, 0xFF34C759);
+        box.setPadding(0, 0, 0, 0);
+        SpringSwitch toggle = new SpringSwitch(activity, pal.dark, accent);
         toggle.setChecked(value(s) != 0, false);
         toggle.setContentDescription(s.title);
         toggle.setListener(checked -> {
@@ -3668,9 +3838,9 @@ final class GlassGarage {
             set(s, checked ? 1 : 0);
             releaseFocus();
         });
-        row.addView(toggle);
-        box.addView(row);
-        box.setOnClickListener(v -> toggle.toggle());
+        LinearLayout row = Fluid.switchRow(activity, pal, s.title, s.summary, toggle);
+        box.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         refreshers.add(() -> {
             boolean on = value(s) != 0;
             if (toggle.isChecked() != on) toggle.setChecked(on, true);
@@ -3679,24 +3849,13 @@ final class GlassGarage {
     }
 
     private View swatchPart(LinearLayout box, Part part, ChoiceSetting s) {
-        LinearLayout top = new LinearLayout(activity);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(text(s.title, 16, TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView name = text("", 15, ACCENT_LIGHT, true);
-        top.addView(name);
-        box.addView(top);
+        box.setPadding(dp(6), dp(4), dp(6), dp(6));
         Swatches swatches = new Swatches(part, s);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        lp.topMargin = dp(10);
-        box.addView(swatches, lp);
-        TextView note = text("Slide across the colors to preview each, and let go on the one you want. "
-                + "Custom opens a color wheel.", 12, TEXT3, false);
-        note.setPadding(0, dp(6), 0, 0);
-        box.addView(note);
+        box.addView(swatches, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         View wheel = customWheel(part, s);
         box.addView(wheel);
         refreshers.add(() -> {
-            name.setText(format(s, value(s)));
             swatches.invalidate();
             if (Build.VERSION.SDK_INT >= 30) swatches.setStateDescription(format(s, value(s)));
             boolean custom = s.isCustom(value(s));
@@ -3726,6 +3885,7 @@ final class GlassGarage {
     private View customWheel(Part part, ChoiceSetting s) {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(10), 0, dp(10), 0);
         ColorWheelView wheel = new ColorWheelView(activity);
         LinearLayout.LayoutParams wheelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3744,25 +3904,24 @@ final class GlassGarage {
             if (custom >= 0 && value(s) != custom) draft.put(s.key, custom);
             changed();
         });
-        View.OnTouchListener focusWhileTouched = (v, e) -> {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) setFocus(part);
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) releaseFocus();
-            return false;
-        };
-        wheel.setOnTouchListener(focusWhileTouched);
-        brightness.setOnTouchListener(focusWhileTouched);
         wheel.setContentDescription("Custom tint color wheel");
         panel.setVisibility(s.isCustom(value(s)) ? View.VISIBLE : View.GONE);
         return panel;
     }
 
-    /** The tints as a row of circles: slide across to put each on the stage, let go to keep it. */
+    /**
+     * The tints as a grid of circles, five to a row, each named under it and the chosen one ringed
+     * with a check. Slide across them to put each on the stage, let go to keep it.
+     */
     private final class Swatches extends View {
+        private static final int COLUMNS = 5;
         private final Part part;
         private final ChoiceSetting s;
-        private final List<Integer> options = new ArrayList<>();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path check = new Path();
+        /** The Custom circle's rainbow rim, made once its place is known. */
+        private android.graphics.Shader rainbow;
         private int hover = -1;
         private int atDown;
 
@@ -3770,8 +3929,39 @@ final class GlassGarage {
             super(activity);
             this.part = part;
             this.s = s;
-            for (int i = 0; i < s.labels.length; i++) options.add(i);
+            label.setTextAlign(Paint.Align.CENTER);
+            label.setTextSize(12 * density);
+            float d = density;
+            check.moveTo(-4.2f * d, 0.3f * d);
+            check.lineTo(-1.3f * d, 3.2f * d);
+            check.lineTo(4.4f * d, -2.8f * d);
             setContentDescription("Tint");
+        }
+
+        private float rowHeight() {
+            return 74 * density;
+        }
+
+        private float centerX(int k) {
+            return (k % COLUMNS + 0.5f) * getWidth() / (float) COLUMNS;
+        }
+
+        private float centerY(int k) {
+            return 14 * density + (k / COLUMNS) * rowHeight() + 20 * density;
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int rows = (s.labels.length + COLUMNS - 1) / COLUMNS;
+            setMeasuredDimension(MeasureSpec.getSize(widthSpec), Math.round(14 * density + rows * rowHeight()));
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            int custom = customIndex(s);
+            rainbow = custom < 0 ? null : new android.graphics.SweepGradient(centerX(custom), centerY(custom),
+                    new int[]{0xFFFF375F, 0xFFFFD60A, 0xFF30D158, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF375F}, null);
         }
 
         // To TalkBack: the tint chosen, and swipes up or down step through the others.
@@ -3785,134 +3975,158 @@ final class GlassGarage {
 
         @Override
         public boolean performAccessibilityAction(int action, Bundle arguments) {
-            int k = options.indexOf(value(s));
+            int k = value(s);
             if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) k++;
             else if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) k--;
             else return super.performAccessibilityAction(action, arguments);
-            k = Math.floorMod(k, options.size());
+            k = Math.floorMod(k, s.labels.length);
             setFocus(part);
-            set(s, options.get(k));
+            set(s, k);
             releaseFocus();
             return true;
         }
 
-        private float step() {
-            return getWidth() / (float) options.size();
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
-            // Room for the biggest circle (pressed, 1.12x) and the ring around the chosen one, so
-            // neither is cut off at the strip's ends or its top and bottom.
-            float step = step(), room = Math.min(step, getHeight()) / 2f - 6 * density;
-            float r = Math.min(19 * density, room / 1.12f), cy = getHeight() / 2f;
+            float d = density, r0 = 20 * d;
             int chosen = value(s);
-            for (int k = 0; k < options.size(); k++) {
-                int i = options.get(k);
-                float cx = step * (k + 0.5f);
-                float scale = i == chosen ? 1.08f : k == hover ? 1.12f : 1f;
-                float rr = r * scale;
-                int color = s.isCustom(i) ? customColor(s) : s.colorAt(i);
-                paint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < s.labels.length; i++) {
+                float cx = centerX(i), cy = centerY(i);
+                float r = r0 * (i == hover ? 1.12f : 1f);
+                boolean on = i == chosen;
+                if (on) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(2 * d);
+                    paint.setColor(accent);
+                    canvas.drawCircle(cx, cy, r + 4.5f * d, paint);
+                }
                 if (i == 0) {
-                    paint.setColor(0xFF3A3A3C);
-                    canvas.drawCircle(cx, cy, rr, paint);
-                    paint.setColor(0xFF2C2C2E);
-                    paint.setStrokeWidth(3 * density);
-                    canvas.save();
-                    Path clip = new Path();
-                    clip.addCircle(cx, cy, rr, Path.Direction.CW);
-                    canvas.clipPath(clip);
-                    for (float x = -rr * 2; x < rr * 2; x += 8 * density) {
-                        canvas.drawLine(cx + x, cy + rr, cx + x + rr * 2, cy - rr, paint);
-                    }
-                    canvas.restore();
+                    // None: an empty ring, struck through.
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(1.5f * d);
+                    paint.setColor(pal.off);
+                    canvas.drawCircle(cx, cy, r - 0.75f * d, paint);
+                    paint.setStrokeWidth(2 * d);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setColor(bad);
+                    float k = 9.2f * d * (r / r0);
+                    canvas.drawLine(cx - k, cy + k, cx + k, cy - k, paint);
+                    paint.setStrokeCap(Paint.Cap.BUTT);
                 } else {
+                    int color = s.isCustom(i) ? customColor(s) : s.colorAt(i);
+                    paint.setStyle(Paint.Style.FILL);
                     paint.setColor(color);
-                    canvas.drawCircle(cx, cy, rr, paint);
+                    canvas.drawCircle(cx, cy, r, paint);
+                    if (s.isCustom(i) && rainbow != null) {
+                        // A rainbow rim: this one is any color, picked on a wheel.
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(3 * d);
+                        paint.setShader(rainbow);
+                        canvas.drawCircle(cx, cy, r - 1.5f * d, paint);
+                        paint.setShader(null);
+                    } else if (Color.red(color) > 225 && Color.green(color) > 225 && Color.blue(color) > 225) {
+                        // White on a light card: a thin edge so it shows.
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(1.5f * d);
+                        paint.setColor(pal.off);
+                        canvas.drawCircle(cx, cy, r - 0.75f * d, paint);
+                    }
                 }
-                if (s.isCustom(i)) {
-                    // A rainbow rim: this one is any color, picked on a wheel.
+                if (on) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(0x59000000);
+                    canvas.drawCircle(cx, cy, 9 * d, paint);
                     paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(3 * density);
-                    paint.setShader(new android.graphics.SweepGradient(cx, cy, new int[]{0xFFFF375F, 0xFFFFD60A,
-                            0xFF30D158, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF375F}, null));
-                    canvas.drawCircle(cx, cy, rr - 1.5f * density, paint);
-                    paint.setShader(null);
+                    paint.setStrokeWidth(2.2f * d);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeJoin(Paint.Join.ROUND);
+                    paint.setColor(Color.WHITE);
+                    canvas.save();
+                    canvas.translate(cx, cy);
+                    canvas.drawPath(check, paint);
+                    canvas.restore();
+                    paint.setStrokeCap(Paint.Cap.BUTT);
                 }
-                if (i == chosen) {
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(2 * density);
-                    paint.setColor(ACCENT);
-                    canvas.drawCircle(cx, cy, rr + 4 * density, paint);
-                }
+                label.setTypeface(on ? Fluid.BOLD : Fluid.MEDIUM);
+                label.setColor(on ? accentInk : subColor);
+                canvas.drawText(s.labels[i], cx, cy + r0 + 8 * d - label.ascent(), label);
             }
         }
 
-        private int optionAt(float x) {
-            return Math.max(0, Math.min(options.size() - 1, (int) (x / Math.max(1f, step()))));
+        private int optionAt(float x, float y) {
+            int col = Math.max(0, Math.min(COLUMNS - 1, (int) (x / Math.max(1f, getWidth() / (float) COLUMNS))));
+            int row = Math.max(0, (int) ((y - 4 * density) / rowHeight()));
+            return Math.max(0, Math.min(s.labels.length - 1, row * COLUMNS + col));
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            int k = optionAt(e.getX());
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    atDown = value(s);
-                    setFocus(part);
-                    hoverOn(k);
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    hoverOn(k);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    // The tint under the finger is already on the stage: letting go keeps it.
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    hover = -1;
-                    hideChip();
-                    releaseFocus();
-                    invalidate();
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    hover = -1;
-                    hideChip();
-                    set(s, atDown);
-                    releaseFocus();
-                    invalidate();
-                    return true;
-                default:
-                    return true;
-            }
+            return scrub.onTouch(e);
         }
+
+        private final Scrub scrub = new Scrub(this, new ScrubHost() {
+            @Override
+            public void scrubStart(float x, float y) {
+                atDown = value(s);
+                setFocus(part);
+                hoverOn(optionAt(x, y));
+            }
+
+            @Override
+            public void scrubMove(float x, float y) {
+                hoverOn(optionAt(x, y));
+            }
+
+            @Override
+            public void scrubEnd(boolean keep) {
+                // The tint under the finger is already on the stage: letting go keeps it.
+                if (keep) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                else set(s, atDown);
+                hover = -1;
+                hideChip();
+                releaseFocus();
+                invalidate();
+            }
+        });
 
         /** Puts the tint under the finger on the stage, with its name above the finger. */
         private void hoverOn(int k) {
-            int i = options.get(k);
             if (k != hover) {
                 if (hover != -1) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 hover = k;
-                set(s, i);
+                set(s, k);
                 invalidate();
             }
-            showChip(this, step() * (k + 0.5f), s.labels[i], i == atDown ? "now" : "was " + s.labels[atDown]);
+            showChip(this, centerX(k), s.labels[k], k == atDown ? "now" : "was " + s.labels[atDown]);
         }
     }
 
+    /** Two cards to pick how a pressed tab moves, each with a radio dot. */
     private View styleCards(LinearLayout box, Part part) {
-        box.setBackground(null);
-        box.setPadding(0, 0, 0, 0);
+        box.setPadding(dp(16), dp(10), dp(16), dp(6));
         LinearLayout row = new LinearLayout(activity);
+        row.setBaselineAligned(false);
         String[][] cards = {{"iOS", "Grey capsule, glides along the bar"}, {"southstar21", "Swells into a drop, bar leans in"}};
         List<View> views = new ArrayList<>();
+        List<RadioDot> dots = new ArrayList<>();
         for (int i = 0; i < 2; i++) {
             int on = i;
             LinearLayout card = new LinearLayout(activity);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12), dp(12), dp(12), dp(12));
-            card.addView(text(cards[i][0], 16, TEXT, true));
-            TextView sub = text(cards[i][1], 12, TEXT2, false);
-            sub.setPadding(0, dp(3), 0, 0);
+            LinearLayout top = new LinearLayout(activity);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            RadioDot dot = new RadioDot();
+            top.addView(dot, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView name = Fluid.text(activity, cards[i][0], 15, textColor, Fluid.BOLD);
+            name.setPadding(dp(8), 0, 0, 0);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            top.addView(name);
+            card.addView(top);
+            TextView sub = Fluid.text(activity, cards[i][1], 12, subColor, Typeface.DEFAULT);
+            sub.setLineSpacing(0, 1.2f);
+            sub.setPadding(0, dp(6), 0, 0);
             card.addView(sub);
             card.setContentDescription(cards[i][0] + " style: " + cards[i][1]);
             card.setOnClickListener(v -> {
@@ -3922,21 +4136,63 @@ final class GlassGarage {
                 releaseFocus();
             });
             pressable(card);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i == 1) lp.leftMargin = dp(10);
             row.addView(card, lp);
             views.add(card);
+            dots.add(dot);
         }
         box.addView(row);
+        int[] last = {-1};
         refreshers.add(() -> {
             int v = value(part.setting);
+            if (v == last[0]) return;
+            last[0] = v;
             for (int i = 0; i < views.size(); i++) {
-                GradientDrawable d = round(CARD, dp(14));
-                if (i == v) d.setStroke(dp(2), ACCENT);
+                boolean on = i == v;
+                GradientDrawable d = new GradientDrawable();
+                d.setCornerRadius(dp(18));
+                d.setStroke(on ? dp(2) : Math.max(1, dp(1)), on ? accent : pal.off);
                 views.get(i).setBackground(d);
+                views.get(i).setSelected(on);
+                dots.get(i).set(on);
             }
         });
         return box;
+    }
+
+    /** A radio button's dot: a ring, filled in the middle while chosen. */
+    private final class RadioDot extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean on;
+
+        RadioDot() {
+            super(activity);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void set(boolean on) {
+            if (this.on == on) return;
+            this.on = on;
+            if (on) {
+                setScaleX(0.7f);
+                setScaleY(0.7f);
+                animate().scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(SPRING).start();
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float c = getWidth() / 2f, d = density;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2 * d);
+            paint.setColor(on ? accent : pal.off);
+            canvas.drawCircle(c, c, c - d, paint);
+            if (!on) return;
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(c, c, 5 * d, paint);
+        }
     }
 
     // endregion
@@ -3959,17 +4215,27 @@ final class GlassGarage {
         }
         // The grid while a setting that bends the backdrop is touched; the picked backdrop after.
         boolean grid = part != null && part.grid;
-        if (grid != gridOn) {
+        boolean backdropChanged = grid != gridOn;
+        if (backdropChanged) {
             gridOn = grid;
             preview.garageBackdrop(grid ? 4 : backdrop);
-            markSegments(backdropSegments, grid ? -1 : backdrop);
         }
         // Pressed looks show on a press and glide the stage acts out while the setting is touched.
         preview.garageGlide(part != null && part.press);
-        zoomEnd(part != null && part.loupe);
+        zoomEnd(part == null || !part.loupe ? 0 : "leftEnd".equals(part.at) ? -1 : 1);
         updateCaption();
         annotations.invalidate();
-        syncWipe();
+        if (backdropChanged) wipeAfterFade();
+        else syncWipe();
+    }
+
+    /**
+     * Retakes the picture of your bar once the stage's backdrop has faded over to the new one:
+     * taken at once, it would still show the old backdrop on your bar's side.
+     */
+    private void wipeAfterFade() {
+        handler.removeCallbacks(syncWipe);
+        handler.postDelayed(syncWipe, 320);
     }
 
     private void releaseFocus() {
@@ -3984,10 +4250,12 @@ final class GlassGarage {
             if (caption.getVisibility() == View.VISIBLE) {
                 caption.animate().alpha(0f).translationY(-dp(6)).setDuration(160)
                         .withEndAction(() -> caption.setVisibility(View.GONE)).start();
-                headerTitles.animate().alpha(1f).setDuration(200).start();
-                headerShare.animate().alpha(1f).setDuration(200).start();
-                headerShare.setClickable(true);
-                backLabel.animate().alpha(1f).setDuration(200).start();
+                // Visible once this starts: the hiding's end, cut short, would hide them again.
+                for (View b : new View[]{headerShare, headerBack}) {
+                    b.setVisibility(View.VISIBLE);
+                    b.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(SPRING)
+                            .withStartAction(() -> b.setVisibility(View.VISIBLE)).start();
+                }
             }
             return;
         }
@@ -4007,11 +4275,11 @@ final class GlassGarage {
             caption.setAlpha(0f);
             caption.setTranslationY(-dp(6));
             caption.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(EASE).start();
-            headerTitles.animate().alpha(0f).setDuration(140).start();
-            headerShare.animate().alpha(0f).setDuration(140).start();
-            headerShare.setClickable(false);
-            // The caption is wider than the title: the page's name makes way, the chevron stays.
-            backLabel.animate().alpha(0f).setDuration(140).start();
+            // The caption takes the top: its buttons make way (a finger is on a setting meanwhile).
+            for (View b : new View[]{headerShare, headerBack}) {
+                b.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(140).setInterpolator(EASE)
+                        .withEndAction(() -> b.setVisibility(View.INVISIBLE)).start();
+            }
         }
         caption.setContentDescription(part.title() + ", " + format(part.setting, v) + ". " + say);
     }
@@ -4022,6 +4290,11 @@ final class GlassGarage {
         float tabW, inner, radius;
 
         Geometry() {
+            update();
+        }
+
+        /** Measures again, for the stage as it is now. */
+        Geometry update() {
             NavbarStyle st = stageStyle();
             float w = preview.getWidth(), h = preview.getHeight();
             float side = st.sideMarginDp * density;
@@ -4037,6 +4310,7 @@ final class GlassGarage {
             float cw = Math.min(tabW + st.selectionWidthDp * density, pill.width());
             float inset = st.selectionInsetDp * density;
             capsule.set(cx - cw / 2, pill.top + inset, cx + cw / 2, pill.bottom - inset);
+            return this;
         }
     }
 
@@ -4052,6 +4326,7 @@ final class GlassGarage {
         private final Path path = new Path();
         private final RectF rect = new RectF();
         private final DashPathEffect dash;
+        private Geometry geometry;
 
         Annotations() {
             super(activity);
@@ -4065,8 +4340,9 @@ final class GlassGarage {
         @Override
         protected void onDraw(Canvas canvas) {
             Part part = focus;
-            if (part == null || comparing || capturing || preview.getWidth() == 0) return;
-            Geometry g = new Geometry();
+            if (part == null || comparing || preview.getWidth() == 0) return;
+            // Measured again every frame while it shows, in the same object.
+            Geometry g = geometry == null ? (geometry = new Geometry()) : geometry.update();
             float d = density;
             boolean split = compare.showing();
 
@@ -4167,34 +4443,35 @@ final class GlassGarage {
     // region Close-up
 
     private FrameLayout zoomLayer;
-    /** Whether the stage is zoomed on the bar's end, and while it's getting there or back. */
-    private boolean zoomOn, zooming;
+    /** Which end of the bar the stage is zoomed on (-1 left, 1 right, 0 none), and while it's getting there or back. */
+    private int zoomOn;
+    private boolean zooming;
 
     /**
-     * Zooms the stage in on the bar's right end, for settings that act on its edge: the line
-     * splits the close-up, the bar as it is on the left and the new look on the right.
+     * Zooms the stage in on one end of the bar ({@code side} -1 left, 1 right, 0 back out), for
+     * settings that act on its edge: the line splits the close-up, the bar as it is on the left
+     * and the new look on the right.
      */
-    private void zoomEnd(boolean on) {
-        if (zoomLayer == null || on == zoomOn) return;
-        zoomOn = on;
+    private void zoomEnd(int side) {
+        if (zoomLayer == null || side == zoomOn) return;
+        zoomOn = side;
         float s = 1f, tx = 0f, ty = 0f;
-        if (on && preview.getWidth() > 0) {
+        if (side != 0 && preview.getWidth() > 0) {
             Geometry g = new Geometry();
             float w = preview.getWidth(), h = preview.getHeight();
             s = Math.max(1.3f, Math.min(2.6f, (h - 12 * density) / g.pill.height()));
-            // The end's tip a little in from the stage's right edge, the bar centered top to bottom.
-            tx = (w - 14 * density) - g.pill.right * s;
+            // The end's tip a little in from the stage's edge, the bar centered top to bottom.
+            tx = side > 0 ? (w - 14 * density) - g.pill.right * s : 14 * density - g.pill.left * s;
             ty = h / 2f - g.pill.centerY() * s;
         }
         zooming = true;
-        // The line goes at once: a picture of the bar at the old zoom has no place on a moving
-        // stage. It comes back, fading in, once the close-up has settled.
-        endCompare(0);
         zoomLayer.setPivotX(0f);
         zoomLayer.setPivotY(0f);
         zoomLayer.animate().cancel();
         zoomLayer.animate().scaleX(s).scaleY(s).translationX(tx).translationY(ty)
                 .setDuration(320).setInterpolator(EASE)
+                // Your bar's side follows the line through the zoom.
+                .setUpdateListener(an -> yourBarClip.invalidate())
                 .withEndAction(() -> {
                     zooming = false;
                     syncWipe();
@@ -4209,12 +4486,12 @@ final class GlassGarage {
         LinearLayout c = new LinearLayout(activity);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.setBackground(round(0xF22C2C2E, dp(14)));
+        c.setBackground(Fluid.card(activity, pal, 16));
         c.setPadding(dp(12), dp(6), dp(12), dp(7));
         c.setElevation(dp(8));
-        chipValue = text("", 17, TEXT, true);
+        chipValue = text("", 17, textColor, true);
         c.addView(chipValue);
-        chipWas = text("", 11, TEXT2, false);
+        chipWas = text("", 11, subColor, false);
         c.addView(chipWas);
         return c;
     }
@@ -4238,12 +4515,24 @@ final class GlassGarage {
         float left = a[0] - r[0] + x - cw / 2f;
         left = Math.max(dp(6), Math.min(root.getWidth() - cw - dp(6), left));
         chip.setTranslationX(left);
-        chip.setTranslationY(a[1] - r[1] - ch - dp(8));
-        if (capturing) {
-            // Out of the picture being taken of the stage; it shows once that's done.
-            if (chip.getVisibility() == View.GONE) chip.setVisibility(View.INVISIBLE);
+        // Above the setting, but never over the category tabs or the stage.
+        float top = a[1] - r[1] - ch - dp(8);
+        float clear = 0f;
+        int[] c = new int[2];
+        if (stageHolder != null && stageHolder.isShown()) {
+            stageHolder.getLocationInWindow(c);
+            if (c[1] < a[1]) clear = c[1] - r[1] + stageHolder.getHeight();
+        }
+        if (categoryRow != null && categoryRow.isShown()) {
+            categoryRow.getLocationInWindow(c);
+            if (c[1] < a[1]) clear = Math.max(clear, c[1] - r[1] + categoryRow.getHeight());
+        }
+        if (top < clear) {
+            // No room: the caption at the top shows the value meanwhile.
+            hideChip();
             return;
         }
+        chip.setTranslationY(top);
         if (chip.getVisibility() != View.VISIBLE) {
             chip.setVisibility(View.VISIBLE);
             chip.setPivotX(cw / 2f);
@@ -4284,16 +4573,19 @@ final class GlassGarage {
     private void fitStage() {
         if (stageHolder == null || closing) return;
         ViewGroup.LayoutParams lp = stageHolder.getLayoutParams();
-        int target = stageHeight();
-        if (lp == null || (lp.height == target && stageResize == null)) return;
+        ViewGroup.LayoutParams slotLp = stageSlot.getLayoutParams();
+        int target = dockHeight();
+        if (lp == null || slotLp == null || (lp.height == target && stageResize == null)) return;
         if (stageResize != null) stageResize.cancel();
-        endCompare();
         ValueAnimator a = ValueAnimator.ofInt(lp.height, target);
         a.setDuration(280);
         a.setInterpolator(EASE);
+        // The stage and its place in the list grow together, so what's under it moves along.
         a.addUpdateListener(v -> {
             lp.height = (int) v.getAnimatedValue();
+            slotLp.height = lp.height;
             stageHolder.requestLayout();
+            stageSlot.requestLayout();
         });
         a.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -4309,180 +4601,29 @@ final class GlassGarage {
 
     /** Whether the stage should show the line: the draft differs from the bar and nothing else is playing. */
     private boolean wipeWanted() {
-        return !closing && !driving && !zooming && stageResize == null && Build.VERSION.SDK_INT >= 26
-                && !(focus != null && focus.press) && stageView != null && stageView.getWidth() > 0
-                && changes() > 0;
-    }
-
-    private int wipeKey() {
-        int h = System.identityHashCode(saved);
-        h = 31 * h + (preview.isDark() ? 1 : 0);
-        h = 31 * h + (gridOn ? 4 : backdrop);
-        h = 31 * h + preview.selectedTab();
-        h = 31 * h + (zoomOn ? 1 : 0);
-        h = 31 * h + stageView.getWidth();
-        return 31 * h + stageView.getHeight();
+        return !closing && !driving && stageView != null && stageView.getWidth() > 0 && changes() > 0;
     }
 
     private final Runnable syncWipe = this::syncWipe;
 
-    /**
-     * Shows or hides the line, and retakes the picture of the bar as it is whenever what's on the
-     * stage around the bar changed: the theme, the backdrop, the selected tab or the stage's size.
-     * The picture is the stage drawn once more with the stored look while the feed stands still.
-     */
+    /** Shows the line while the draft differs from the bar, hides it otherwise. */
     private void syncWipe() {
-        syncWipe(true);
-    }
-
-    /**
-     * @param cover whether the stage may show something else than the stored look right now: then
-     *              a still of it covers the stage while the picture is taken, so the stored look
-     *              doesn't flash up. Not for the first change, when the stage still shows it.
-     */
-    private void syncWipe(boolean cover) {
+        stir();
         if (stageView == null || comparing) return;
-        // The pictures are copies of the window: not while the builds page is over the stage.
-        if (buildsPage != null || leavingPage != null) {
-            wipeAfterPage = true;
-            return;
-        }
         if (!wipeWanted()) {
             endCompare();
             return;
         }
-        int key = wipeKey();
-        if (compareOn && key == beforeKey) {
-            compare.invalidate();
-            return;
+        if (!compareOn) {
+            compareOn = true;
+            compare.reveal(180);
+            stir();
         }
-        compareOn = true;
-        beforeKey = key;
-        int token = ++compareToken;
-        preview.feedSpeed(0f);
-        if (cover) coverStage(token, () -> startCapture(token));
-        else startCapture(token);
-    }
-
-    private void startCapture(int token) {
-        if (token != compareToken || !compareOn) return;
-        capturing = true;
-        preview.feedSpeed(0f);
-        // The value chip may hang over the stage: out of the picture.
-        if (chip.getVisibility() == View.VISIBLE) chip.setVisibility(View.INVISIBLE);
-        annotations.invalidate();
         compare.invalidate();
-        // A few frames for the frozen feed, a theme switch and the glass to settle into the window.
-        Choreographer c = Choreographer.getInstance();
-        c.postFrameCallback(t1 -> c.postFrameCallback(t2 -> c.postFrameCallback(t3 -> copyStage(token))));
+        yourBarClip.invalidate();
     }
 
-    private void copyStage(int token) {
-        if (token == compareToken && (buildsPage != null || leavingPage != null)) {
-            // The page came over the stage meanwhile: retaken once it's gone.
-            beforeKey = 0;
-            wipeAfterPage = true;
-            endCapture();
-            hideCover();
-            return;
-        }
-        Window window = dialog.getWindow();
-        if (token != compareToken || !compareOn || window == null || Build.VERSION.SDK_INT < 26) {
-            if (token == compareToken) endCapture();
-            return;
-        }
-        int w = stageView.getWidth(), h = stageView.getHeight();
-        int[] at = new int[2];
-        stageView.getLocationInWindow(at);
-        if (before == null || before.getWidth() != w || before.getHeight() != h) {
-            before = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        }
-        try {
-            PixelCopy.request(window, new Rect(at[0], at[1], at[0] + w, at[1] + h), before, result -> {
-                if (token != compareToken) return;
-                endCapture();
-                if (result == PixelCopy.SUCCESS && compareOn) compare.reveal(180);
-                // A frame or two for the line to be on screen under the still, then the still goes.
-                Choreographer c = Choreographer.getInstance();
-                c.postFrameCallback(t1 -> c.postFrameCallback(t2 -> hideCover()));
-            }, handler);
-        } catch (Throwable t) {
-            endCapture();
-            hideCover();
-        }
-    }
-
-    private android.widget.PopupWindow stageCover;
-    private Bitmap coverShot;
-
-    /**
-     * Copies the stage as it shows now and lays the copy over it in a window of its own, which
-     * the picture of the stored look leaves out, then runs {@code next} once it's on screen.
-     */
-    private void coverStage(int token, Runnable next) {
-        Window window = dialog.getWindow();
-        int w = stageView.getWidth(), h = stageView.getHeight();
-        if (window == null || Build.VERSION.SDK_INT < 26 || w == 0 || h == 0) {
-            next.run();
-            return;
-        }
-        int[] at = new int[2];
-        stageView.getLocationInWindow(at);
-        if (coverShot == null || coverShot.getWidth() != w || coverShot.getHeight() != h) {
-            coverShot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        }
-        Bitmap shot = coverShot;
-        try {
-            PixelCopy.request(window, new Rect(at[0], at[1], at[0] + w, at[1] + h), shot, result -> {
-                if (token != compareToken) return;
-                if (result != PixelCopy.SUCCESS || !stageView.isAttachedToWindow()) {
-                    next.run();
-                    return;
-                }
-                hideCover();
-                android.widget.ImageView still = new android.widget.ImageView(activity);
-                still.setImageBitmap(shot);
-                android.widget.PopupWindow popup = new android.widget.PopupWindow(still, w, h, false);
-                popup.setTouchable(false);
-                popup.setClippingEnabled(false);
-                popup.setAnimationStyle(0);
-                popup.setElevation(0f);
-                popup.setBackgroundDrawable(null);
-                int[] in = new int[2];
-                stageView.getLocationInWindow(in);
-                popup.showAtLocation(stageView, Gravity.TOP | Gravity.START, in[0], in[1]);
-                stageCover = popup;
-                // Once the still has been drawn and shown.
-                Choreographer c = Choreographer.getInstance();
-                c.postFrameCallback(t1 -> c.postFrameCallback(t2 -> c.postFrameCallback(t3 -> next.run())));
-            }, handler);
-        } catch (Throwable t) {
-            next.run();
-        }
-    }
-
-    private void hideCover() {
-        if (stageCover == null) return;
-        try {
-            stageCover.dismiss();
-        } catch (Throwable ignored) {
-        }
-        stageCover = null;
-    }
-
-    private void endCapture() {
-        capturing = false;
-        if (chip.getVisibility() == View.INVISIBLE) {
-            chip.animate().cancel();
-            chip.setScaleX(1f);
-            chip.setScaleY(1f);
-            chip.setAlpha(1f);
-            chip.setVisibility(View.VISIBLE);
-        }
-        annotations.invalidate();
-    }
-
-    /** Hides the line and lets the feed run again. */
+    /** Hides the line. */
     private void endCompare() {
         endCompare(200);
     }
@@ -4490,9 +4631,6 @@ final class GlassGarage {
     private void endCompare(long fadeMs) {
         if (!compareOn) return;
         compareOn = false;
-        compareToken++;
-        endCapture();
-        hideCover();
         if (compare != null) compare.conceal(fadeMs);
     }
 
@@ -4513,7 +4651,6 @@ final class GlassGarage {
             super(activity);
             label.setTypeface(COND);
             label.setTextAlign(Paint.Align.CENTER);
-            label.setLetterSpacing(0.04f);
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
@@ -4522,7 +4659,7 @@ final class GlassGarage {
         }
 
         boolean showing() {
-            return shown && !capturing && !comparing;
+            return shown && !comparing;
         }
 
         float lineX() {
@@ -4531,19 +4668,42 @@ final class GlassGarage {
 
         void reveal(long fadeMs) {
             animate().cancel();
+            yourBarClip.animate().cancel();
+            yourBar.letGo();
+            yourBarClip.setVisibility(View.VISIBLE);
             shown = true;
             if (fadeMs <= 0) {
                 setAlpha(1f);
+                yourBarClip.setAlpha(1f);
             } else {
                 setAlpha(0f);
                 animate().alpha(1f).setDuration(fadeMs).setInterpolator(EASE).start();
+                yourBarClip.animate().alpha(1f).setDuration(fadeMs).setInterpolator(EASE).start();
             }
             invalidate();
+        }
+
+        /** Your bar's side goes: out of sight, it stops drawing. */
+        private void hideYourBar(long fadeMs) {
+            yourBarClip.animate().cancel();
+            if (fadeMs <= 0) {
+                yourBarClip.setVisibility(View.GONE);
+                yourBar.hold();
+                return;
+            }
+            yourBarClip.animate().alpha(0f).setDuration(fadeMs).setInterpolator(EASE)
+                    .withEndAction(() -> {
+                        if (shown) return;
+                        yourBarClip.setVisibility(View.GONE);
+                        // Held while hidden; reveal lets it go again.
+                        yourBar.hold();
+                    }).start();
         }
 
         void conceal(long fadeMs) {
             animate().cancel();
             dragging = false;
+            if (shown) hideYourBar(fadeMs);
             if (shown && fadeMs <= 0) {
                 setAlpha(0f);
                 shown = false;
@@ -4572,14 +4732,9 @@ final class GlassGarage {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            if (!showing() || before == null || before.isRecycled()) return;
+            if (!showing()) return;
             float w = getWidth(), h = getHeight(), d = density;
             float x = lineX();
-
-            canvas.save();
-            canvas.clipRect(0, 0, x, h);
-            canvas.drawBitmap(before, 0, 0, null);
-            canvas.restore();
 
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x59000000);
@@ -4606,15 +4761,15 @@ final class GlassGarage {
             chevron.lineTo(x + 2 * d, cy + 4.5f * d);
             canvas.drawPath(chevron, stroke);
 
-            tag(canvas, true, cy, x, "Your bar", 0xE61C1C1E, TEXT);
-            tag(canvas, false, cy, x, "New", ACCENT, Color.WHITE);
+            tag(canvas, true, cy, x, "Your bar", 0xE61C1C1E, STAGE_TEXT);
+            tag(canvas, false, cy, x, "New", accent, Color.WHITE);
         }
 
         /** A tag in a top corner, faded out while the handle passes over it. */
         private void tag(Canvas canvas, boolean left, float cy, float lineX, String text, int bg, int fg) {
             float d = density;
             label.setTextSize(12 * d);
-            String s = text.toUpperCase(java.util.Locale.ROOT);
+            String s = text;
             float tw = label.measureText(s) + 16 * d, th = 20 * d;
             float x0 = left ? 10 * d : getWidth() - 10 * d - tw;
             rect.set(x0, cy - th / 2, x0 + tw, cy + th / 2);
@@ -4662,6 +4817,7 @@ final class GlassGarage {
             if (at == wipeAt) return;
             wipeAt = at;
             invalidate();
+            yourBarClip.invalidate();
             annotations.invalidate();
         }
     }
@@ -4713,25 +4869,26 @@ final class GlassGarage {
         if (sweep != null) sweep.end();
     }
 
+    /** The floating glass bar at the bottom: Test drive, and Apply. */
     private View buttons() {
+        Fluid.Glass bar = new Fluid.Glass(activity, pal, Fluid.Glass.BAR);
+        bar.setSource(partsScroll);
+        bar.setPadding(dp(7), dp(7), dp(7), dp(7));
         LinearLayout row = new LinearLayout(activity);
-        row.setPadding(dp(16), dp(8), dp(16), dp(10));
-        TextView drive = text("Test drive", 16, TEXT, true);
-        drive.setGravity(Gravity.CENTER);
-        drive.setBackground(round(CARD, dp(24)));
-        drive.setOnClickListener(v -> testDrive());
-        pressable(drive);
-        row.addView(drive, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        applyButton = text("Apply", 16, Color.WHITE, true);
-        applyButton.setGravity(Gravity.CENTER);
-        applyButton.setOnClickListener(v -> {
+        TextView drive = Fluid.button(activity, pal, "Test drive", false, this::testDrive);
+        drive.setSingleLine(true);
+        row.addView(drive, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        applyButton = Fluid.button(activity, pal, "Apply", true, () -> {
             if (changes() > 0) apply();
         });
-        pressable(applyButton);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1.4f);
+        applyButton.setSingleLine(true);
+        applyButton.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1.25f);
         lp.leftMargin = dp(10);
         row.addView(applyButton, lp);
-        return row;
+        bar.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return bar;
     }
 
     /** Drives the bar for a few seconds: the feed rushes past and the selection hops along the tabs. */
@@ -4754,8 +4911,11 @@ final class GlassGarage {
         handler.postDelayed(() -> {
             preview.feedSpeed(1f);
             driving = false;
-            syncWipe();
-            driveLabel.animate().alpha(0f).setDuration(200).withEndAction(() -> driveLabel.setVisibility(View.GONE)).start();
+            // The tag goes first, then the line comes back: its handle and tags share that corner.
+            driveLabel.animate().alpha(0f).setDuration(160).withEndAction(() -> {
+                driveLabel.setVisibility(View.GONE);
+                if (!driving) syncWipe();
+            }).start();
         }, 350L + order.length * 520L);
     }
 
@@ -4782,16 +4942,18 @@ final class GlassGarage {
         if (toast != null) root.removeView(toast);
         LinearLayout bar = new LinearLayout(activity);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(round(0xFF2C2C2E, dp(16)));
-        bar.setPadding(dp(16), dp(4), dp(6), dp(4));
+        bar.setBackground(Fluid.card(activity, pal, 24));
+        bar.setPadding(dp(18), dp(4), dp(6), dp(4));
         bar.setElevation(dp(10));
-        bar.addView(text(message, 15, TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView undoText = text("Undo", 15, ACCENT, true);
-        undoText.setPadding(dp(14), dp(12), dp(14), dp(12));
+        bar.addView(text(message, 15, textColor, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView undoText = text("Undo", 15, accentInk, true);
+        undoText.setPadding(dp(14), dp(13), dp(14), dp(13));
+        pressable(undoText);
         bar.addView(undoText);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        lp.setMargins(dp(12), 0, dp(12), column.getPaddingBottom() + dp(70));
+        // Over the floating bar on the garage, over the save button on the builds page.
+        lp.setMargins(dp(16) + insetLeft, 0, dp(16) + insetRight, insetBottom + dp(buildsPage != null ? 82 : 96));
         root.addView(bar, lp);
         toast = bar;
         Runnable hide = () -> {
@@ -4811,16 +4973,27 @@ final class GlassGarage {
 
     // endregion
 
+    private GradientDrawable applyIdle, applyReady;
+
     private void refresh() {
         for (Runnable r : refreshers) r.run();
         if (stats != null) stats.update();
-        if (presetStrip != null) presetStrip.invalidate();
-        markSavedRow();
+        if (presetStrip != null) presetStrip.update();
         int count = changes();
-        buildName.setText(draftName());
+        buildName.setText(statusLine());
         applyButton.setText(count == 0 ? "On your bar" : count == 1 ? "Apply 1 change" : "Apply " + count + " changes");
-        applyButton.setBackground(round(count == 0 ? 0xFF1F3A26 : ACCENT, dp(24)));
-        applyButton.setTextColor(count == 0 ? GREEN : Color.WHITE);
+        // Nothing to apply: a faint wash with grey words.
+        if (applyIdle == null) {
+            applyIdle = Fluid.pill(pal.idle);
+            applyReady = Fluid.pill(accent);
+        }
+        android.graphics.drawable.Drawable applyBg = count == 0 ? applyIdle : applyReady;
+        if (applyButton.getBackground() != applyBg) applyButton.setBackground(applyBg);
+        applyButton.setTextColor(count == 0 ? subColor : Color.WHITE);
+        if (resetButton != null) {
+            resetButton.setAlpha(count == 0 ? 0.4f : 1f);
+            resetButton.setEnabled(count > 0);
+        }
         updateCaption();
         if (annotations != null) annotations.invalidate();
         syncWipe();
