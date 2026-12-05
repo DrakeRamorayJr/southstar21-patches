@@ -2,7 +2,6 @@ package app.southstar21.patches.youtubemusic.layout.player
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
@@ -49,7 +48,7 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
         // Every player state change asks the extension first; it may keep the player open.
         PlayerStateFingerprint.method.apply {
             val first = implementation!!.instructions.first()
-            addInstructionsWithLabels(
+            addInstructions(
                 0,
                 """
                     invoke-static/range { p1 .. p1 }, $EXTENSION_CLASS->allowPlayerState(Ljava/lang/Object;)Z
@@ -137,7 +136,7 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
             )
 
             val first = implementation!!.instructions.first()
-            addInstructionsWithLabels(
+            addInstructions(
                 0,
                 """
                     invoke-static/range { p2 .. p2 }, $EXTENSION_CLASS->lithoTextContext(Ljava/lang/Object;)V
