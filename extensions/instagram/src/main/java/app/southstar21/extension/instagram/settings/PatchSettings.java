@@ -179,6 +179,15 @@ public final class PatchSettings {
         return this;
     }
 
+    /** The full screen editor is the patch's page: its row and its search results open it. */
+    public boolean studioIsPage;
+
+    /** Makes the {@link #studio} the patch's page. */
+    public PatchSettings opensStudio() {
+        studioIsPage = true;
+        return this;
+    }
+
     /** With several customization pages: which one the patch's page links to, by index; -1 for none. */
     public PatchSettings chooseCustomize(Callable<Integer> chooser) {
         this.customizeChooser = chooser;
