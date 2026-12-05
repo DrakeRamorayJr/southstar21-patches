@@ -1,3 +1,22 @@
+## [1.7.0-dev.7](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.6...v1.7.0-dev.7) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* Keep the words on the glass sheets readable at low Milk ([70ae868](https://github.com/southstar21dev/southstar21-patches/commit/70ae8681e241c41f3161c7391c87781169b019c8))
+* Stop the sheet previews in the Glass studio from losing an edge ([dc768c1](https://github.com/southstar21dev/southstar21-patches/commit/dc768c12b0130a0fa6a052fd74f4d57fe3e4d519))
+
+### ✨ New Features
+
+* Settings redesign ([ad9b20e](https://github.com/southstar21dev/southstar21-patches/commit/ad9b20ef0c0a0770841c2420f60d14f3c361cd56))
+* Settings redesign for Community ([54fd906](https://github.com/southstar21dev/southstar21-patches/commit/54fd906c0658997b3135d25581956085259a8119))
+* Settings redesign for Liquid Glass, now the Glass studio ([a87570b](https://github.com/southstar21dev/southstar21-patches/commit/a87570b47552434867d5de12edd32d75cad49fe6))
+* Settings redesign for the Glass garage ([0c81b1b](https://github.com/southstar21dev/southstar21-patches/commit/0c81b1b9b7696caacb76830436464b74ed6712fc))
+* Settings redesign for the Glass studio's previews ([15957e2](https://github.com/southstar21dev/southstar21-patches/commit/15957e23e5f5dc1746d083209a35f040d1765000))
+
+### 🔧 Improvements
+
+* Let the tab bar's glass rest while nothing behind it changes ([1de76df](https://github.com/southstar21dev/southstar21-patches/commit/1de76df7b10e163947c9724f8011ec563098612f))
+
 ## [1.7.0-dev.6](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.5...v1.7.0-dev.6) (2026-12-05)
 
 ### 🐛 Bug Fixes
