@@ -43,3 +43,17 @@ internal object TextComponentFingerprint : Fingerprint(
     name = "<init>",
     strings = listOf("TextComponent"),
 )
+
+/**
+ * The Elements converter that applies a component's layout style from YouTube Music's server
+ * data (sizes, minimum sizes, margins, padding, flex), given the conversion context.
+ */
+internal object LayoutStyleFingerprint : Fingerprint(
+    returnType = "V",
+    custom = { method, classDef ->
+        val parameters = method.parameterTypes.map { it.toString() }
+        parameters.size == 6 && parameters[2] == "Ljava/lang/String;" &&
+            parameters[3] == "Ljava/lang/Object;" &&
+            classDef.methods.any { it.parameterTypes.size == 2 && it.parameterTypes[0] == "F" && it.parameterTypes[1] == "Landroid/util/DisplayMetrics;" }
+    },
+)

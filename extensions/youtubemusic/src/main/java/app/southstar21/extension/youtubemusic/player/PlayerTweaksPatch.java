@@ -26,7 +26,8 @@ import app.southstar21.extension.youtubemusic.settings.Settings;
  * The buttons under the song (like, lyrics, comments, save, share, download, mix) are built by
  * YouTube Music's server driven UI (Litho), which draws the labels itself; there's no label view
  * to hide. Every text it builds passes through {@link #lithoText}, which leaves the labels of
- * this bar empty, so each button is laid out around its icon and the row closes up.
+ * this bar empty, and every layout style through {@link #layoutStyle}, which drops the labels'
+ * margin and the buttons' minimum width, so each button is laid out around its icon.
  */
 @SuppressWarnings("unused")
 public final class PlayerTweaksPatch {
@@ -182,8 +183,9 @@ public final class PlayerTweaksPatch {
     private static final Map<View, Boolean> centered = new WeakHashMap<>();
 
     /**
-     * Without its label a button keeps the label's margin after the icon, which leaves the icon
-     * left of the middle: each icon is moved over to its button's middle.
+     * Without its label a button keeps more padding after the icon than before it (room YouTube
+     * Music leaves for the label), which leaves the icon left of the middle: each icon is moved
+     * over to its button's middle.
      */
     private static void centerIcons(View view, boolean on) {
         if (!(view instanceof ViewGroup)) return;
@@ -236,6 +238,82 @@ public final class PlayerTweaksPatch {
             Log.e(YouTubeMusicHooks.TAG, "Litho text", t);
             return text;
         }
+    }
+
+    /**
+     * The layout style's getters, by name: width check, width, height check, height, minimum
+     * width check. The patch replaces this with the names it found, or "" if it found none.
+     */
+    public static String layoutStyleGetters() {
+        return "";
+    }
+
+    private static String[] getters;
+    /** An icon's size in the button bar, as the server gives it (an ImageType's width). */
+    private static volatile Object iconSize;
+
+    /**
+     * Called by the patch with the layout style YouTube Music is about to give a component, the
+     * component's context set just before. Returns the style to use, or null for none. With
+     * icon-only buttons, under the button bar: no style for the labels (their margin goes), no
+     * minimum width for the buttons, and the like button's animation in a box the size of the
+     * other icons (the animation is drawn larger than its box, centered, as before).
+     */
+    public static Object layoutStyle(Object style) {
+        try {
+            if (!isIncluded() || style == null || !Settings.iconOnlyButtons()) return style;
+            Object context = textContext.get();
+            CharSequence path = context == null ? null : path(context);
+            if (path == null || !startsWith(path, ACTION_BAR_PATH)) return style;
+            if (endsWith(path, "|TextType|")) return null;
+            if (getters == null) {
+                String names = layoutStyleGetters();
+                getters = names.isEmpty() ? new String[0] : names.split(",");
+            }
+            if (getters.length != 5) return style;
+            boolean image = endsWith(path, "|ImageType|");
+            boolean likeBox = !image && isLikeBox(path.toString());
+            Class<?>[] interfaces = style.getClass().getInterfaces();
+            if (interfaces.length == 0) return style;
+            return java.lang.reflect.Proxy.newProxyInstance(style.getClass().getClassLoader(), interfaces,
+                    (proxy, method, args) -> {
+                        String name = method.getName();
+                        if (args == null || args.length == 0) {
+                            if (name.equals(getters[4])) return false;
+                            if (likeBox && iconSize != null) {
+                                if (name.equals(getters[0]) || name.equals(getters[2])) return true;
+                                if (name.equals(getters[1]) || name.equals(getters[3])) return iconSize;
+                            }
+                        }
+                        Object result = method.invoke(style, args);
+                        if (image && name.equals(getters[1]) && result != null) iconSize = result;
+                        return result;
+                    });
+        } catch (Throwable t) {
+            Log.e(YouTubeMusicHooks.TAG, "Layout style", t);
+            return style;
+        }
+    }
+
+    private static final String LIKE_ICON_PATH = "|animated_like_icon.eml";
+
+    private static boolean endsWith(CharSequence text, String suffix) {
+        int start = text.length() - suffix.length();
+        if (start < 0) return false;
+        for (int i = 0; i < suffix.length(); i++) {
+            if (text.charAt(start + i) != suffix.charAt(i)) return false;
+        }
+        return true;
+    }
+
+    /** The like animation's box: the container right under animated_like_icon ("...eml-fe|id|ContainerType|"). */
+    private static boolean isLikeBox(String path) {
+        int start = path.lastIndexOf(LIKE_ICON_PATH);
+        if (start < 0) return false;
+        String rest = path.substring(start + 1);
+        int bars = 0;
+        for (int i = 0; i < rest.length(); i++) if (rest.charAt(i) == '|') bars++;
+        return bars == 3 && rest.endsWith("|ContainerType|");
     }
 
     /** Without copying the path: this runs for every text YouTube Music builds. */

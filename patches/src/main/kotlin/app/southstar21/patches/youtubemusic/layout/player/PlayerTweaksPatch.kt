@@ -1,5 +1,6 @@
 package app.southstar21.patches.youtubemusic.layout.player
 
+import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -100,6 +101,54 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
             }
         }
         if (textCalls == 0) throw PatchException("Couldn't find where Litho texts are built")
+
+        // The buttons' layout from the server: the extension leaves out the labels' style (their
+        // margin) and the buttons' minimum width, and gives the like button's animation the
+        // other icons' size. The style's getters are obfuscated, but read in a fixed order: a
+        // check then its size, for the flex basis, the width, the height, the maximum width and
+        // height, then the minimum width.
+        LayoutStyleFingerprint.method.apply {
+            val getters = instructions.mapNotNull { instruction ->
+                ((instruction as? ReferenceInstruction)?.reference as? MethodReference)
+                    ?.takeIf { instruction.opcode == Opcode.INVOKE_INTERFACE && it.parameterTypes.isEmpty() }
+            }.distinctBy { it.name }
+            val sizeType = getters.firstOrNull { it.returnType.startsWith("L") }?.returnType
+            val sizes = getters.zipWithNext().filter { (check, size) ->
+                check.returnType == "Z" && size.returnType == sizeType
+            }
+            // Without the expected layout, the labels still go and the buttons keep their sizes.
+            val names = if (sizes.size >= 6) {
+                listOf(sizes[1].first, sizes[1].second, sizes[2].first, sizes[2].second, sizes[5].first)
+                    .joinToString(",") { it.name }
+            } else {
+                ""
+            }
+            Fingerprint(
+                definingClass = EXTENSION_CLASS,
+                name = "layoutStyleGetters",
+                returnType = "Ljava/lang/String;",
+                parameters = listOf(),
+            ).method.addInstructions(
+                0,
+                """
+                    const-string v0, "$names"
+                    return-object v0
+                """,
+            )
+
+            val first = implementation!!.instructions.first()
+            addInstructionsWithLabels(
+                0,
+                """
+                    invoke-static/range { p2 .. p2 }, $EXTENSION_CLASS->lithoTextContext(Ljava/lang/Object;)V
+                    invoke-static/range { p4 .. p4 }, $EXTENSION_CLASS->layoutStyle(Ljava/lang/Object;)Ljava/lang/Object;
+                    move-result-object p4
+                    if-nez p4, :apply
+                    return-void
+                """,
+                ExternalLabel("apply", first),
+            )
+        }
 
         markYouTubeMusicPatchIncluded(EXTENSION_CLASS)
     }
