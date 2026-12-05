@@ -104,7 +104,7 @@ public final class Changelog {
     }
 
     public static String label(String kind) {
-        return NEW.equals(kind) ? "NEW" : FIX.equals(kind) ? "FIXED" : "IMPROVED";
+        return NEW.equals(kind) ? "New" : FIX.equals(kind) ? "Fixed" : "Improved";
     }
 
     /**

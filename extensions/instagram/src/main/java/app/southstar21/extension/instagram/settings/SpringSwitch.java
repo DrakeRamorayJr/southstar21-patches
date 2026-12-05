@@ -14,15 +14,16 @@ import android.view.animation.PathInterpolator;
 import android.widget.Switch;
 
 /**
- * An iOS-style switch drawn by hand: the thumb stretches while it's held, springs across when
- * it's let go, and the track fades between its colors. Ticks when the user flips it.
+ * The menu's switch, drawn by hand: a white knob on a pill that fades from
+ * grey to the accent. The knob widens a little inside the track while it's held and glides across
+ * when it's let go, easing into place without going past it. Ticks when the user flips it.
  */
 public final class SpringSwitch extends View {
     public interface Listener {
         void onChanged(boolean checked);
     }
 
-    private static final PathInterpolator SPRING = new PathInterpolator(0.3f, 1.35f, 0.5f, 1f);
+    private static final PathInterpolator GLIDE = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
     private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
 
     private final float density;
@@ -32,7 +33,7 @@ public final class SpringSwitch extends View {
     private final RectF rect = new RectF();
 
     private boolean checked;
-    /** 0 off, 1 on; overshoots a little while it springs. */
+    /** 0 off, 1 on. */
     private float position;
     /** 0 resting, 1 held. */
     private float stretch;
@@ -43,10 +44,12 @@ public final class SpringSwitch extends View {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         this.onColor = onColor;
-        this.offColor = dark ? 0xFF39393D : 0xFFE9E9EA;
+        this.offColor = dark ? 0xFF3A3A42 : 0xFFCFCFD6;
         thumbPaint.setColor(Color.WHITE);
-        thumbPaint.setShadowLayer(3 * density, 0, density, 0x40000000);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
+        thumbPaint.setShadowLayer(2 * density, 0, 0.5f * density, 0x2E000000);
+        // The thumb's shadow needs a software layer only before Android 9; after, it's drawn on the GPU
+        // and the switch isn't redrawn on the CPU and uploaded again every frame it moves.
+        if (android.os.Build.VERSION.SDK_INT < 28) setLayerType(LAYER_TYPE_SOFTWARE, null);
         setClickable(true);
         setFocusable(true);
     }
@@ -69,8 +72,8 @@ public final class SpringSwitch extends View {
             return;
         }
         positionAnimator = ValueAnimator.ofFloat(position, target);
-        positionAnimator.setDuration(340);
-        positionAnimator.setInterpolator(SPRING);
+        positionAnimator.setDuration(300);
+        positionAnimator.setInterpolator(GLIDE);
         positionAnimator.addUpdateListener(a -> {
             position = (float) a.getAnimatedValue();
             invalidate();
@@ -128,7 +131,7 @@ public final class SpringSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(Math.round(51 * density), Math.round(31 * density));
+        setMeasuredDimension(Math.round(48 * density), Math.round(28 * density));
     }
 
     @Override
@@ -139,11 +142,11 @@ public final class SpringSwitch extends View {
         rect.set(0, 0, w, h);
         canvas.drawRoundRect(rect, h / 2, h / 2, trackPaint);
 
-        float inset = 2 * density;
+        float inset = 3 * density;
         float thumbH = h - 2 * inset;
-        float thumbW = thumbH + 6 * density * stretch;
+        float thumbW = thumbH + 4 * density * stretch;
         float travel = w - 2 * inset - thumbW;
-        float left = inset + travel * Math.max(-0.05f, Math.min(1.05f, position));
+        float left = inset + travel * Math.max(0f, Math.min(1f, position));
         rect.set(left, inset, left + thumbW, inset + thumbH);
         canvas.drawRoundRect(rect, thumbH / 2, thumbH / 2, thumbPaint);
     }

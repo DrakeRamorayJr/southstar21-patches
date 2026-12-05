@@ -42,8 +42,9 @@ public final class PatchSettings {
         /**
          * @param focus   the setting to show first, or null
          * @param onClose runs once it's closed, e.g. to rebuild the page under it
+         * @param fromIcon the patch's icon it was opened from, to fly in from, or null
          */
-        void open(android.app.Activity activity, Setting focus, Runnable onClose);
+        void open(android.app.Activity activity, Setting focus, Runnable onClose, android.view.View fromIcon);
     }
 
     /** Builds a short looping demo of one setting, shown behind its "?" button. */
@@ -176,6 +177,15 @@ public final class PatchSettings {
         this.studio = studio;
         this.studioTitle = title;
         this.studioGroups = Collections.unmodifiableList(list);
+        return this;
+    }
+
+    /** The full screen editor is the patch's page: its row and its search results open it. */
+    public boolean studioIsPage;
+
+    /** Makes the {@link #studio} the patch's page. */
+    public PatchSettings opensStudio() {
+        studioIsPage = true;
         return this;
     }
 

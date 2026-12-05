@@ -18,8 +18,8 @@ import java.util.Set;
 final class Motion {
     /** Fast out, long settle: pages, folds and fades. */
     static final TimeInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
-    /** Overshoots a little and settles: things that pop in. */
-    static final TimeInterpolator SPRING = new PathInterpolator(0.3f, 1.3f, 0.5f, 1f);
+    /** Eases in and settles at its size, never past it: things that pop in. */
+    static final TimeInterpolator SPRING = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
 
     private Motion() {
     }

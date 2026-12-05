@@ -133,6 +133,14 @@ final class ReelsBlur {
     private final Rect visible = new Rect();
     private boolean active;
     private boolean wasOn;
+    /**
+     * The Reels glass look (see GlassLook): Frost and Milk, read again whenever GlassLook's
+     * version changes, and the strip's height, read once (it moves the caption, so it takes a
+     * restart).
+     */
+    private float frost = 1f, milk = 1f;
+    private int lookVersion = -1;
+    private final float stripScale;
     /** Until then (uptime ms) the pager is looked for every frame: Reels just came up. */
     private long searchUntil;
     private static final long EAGER_SEARCH_MS = 1500;
@@ -146,6 +154,7 @@ final class ReelsBlur {
         containerId = res.getIdentifier("clips_video_container", "id", PKG);
         infoId = res.getIdentifier("clips_media_info_component", "id", PKG);
         scrubberId = res.getIdentifier("scrubber", "id", PKG);
+        stripScale = GlassLook.reelsStrip();
     }
 
     /**
@@ -169,6 +178,11 @@ final class ReelsBlur {
      * @param stripTop  where the strip starts, in window coordinates (just above the pill)
      */
     void onPreDraw(boolean on, boolean plain, int stripTop) {
+        if (lookVersion != GlassLook.version()) {
+            lookVersion = GlassLook.version();
+            frost = GlassLook.frost(GlassLook.REELS);
+            milk = GlassLook.milk(GlassLook.REELS);
+        }
         if (on && !wasOn) searchUntil = SystemClock.uptimeMillis() + EAGER_SEARCH_MS;
         wasOn = on;
         ViewGroup pager = on ? pager() : null;
@@ -184,6 +198,11 @@ final class ReelsBlur {
         if (stripTop >= 0 && height <= 0) {
             stop();
             return;
+        }
+        // The strip's height (Glass studio) grows or shrinks its soft top, so the fully frosted
+        // part under the pill stays where it is; the caption is lifted to the strip's new top.
+        if (!plain && height > 0 && stripScale != 1f) {
+            height = Math.max(1, height + Math.round((stripScale - 1f) * FEATHER_DP * density));
         }
         int pagerLeft = location[0];
         int pagerTop = location[1];
@@ -993,13 +1012,13 @@ final class ReelsBlur {
         private int shadeFor = -1;
         private WeakReference<View> video;
         private int maskFor = -1;
+        /** The Frost the levels are blurred with and the Milk the tint was made with. */
+        private float frostFor = Float.NaN, milkFor = Float.NaN;
         private final int pad = Math.round(PAD_DP * density);
 
         Strip() {
             for (int i = 0; i < levels.length; i++) {
                 levels[i] = new RenderNode("ReelsBlurLevel" + i);
-                float r = RADII_DP[i] * density;
-                levels[i].setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
                 masks[i] = new Paint();
                 masks[i].setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             }
@@ -1042,6 +1061,13 @@ final class ReelsBlur {
                 return;
             }
             if (!canvas.isHardwareAccelerated()) return;
+            if (frostFor != frost) {
+                frostFor = frost;
+                for (int i = 0; i < levels.length; i++) {
+                    float r = RADII_DP[i] * frost * density;
+                    levels[i].setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
+                }
+            }
             updateMasks(h);
 
             // The video layout, in the strip's coordinates, from `pad` above the strip down.
@@ -1100,15 +1126,16 @@ final class ReelsBlur {
         }
 
         private void updateMasks(int h) {
-            if (h == maskFor) return;
+            if (h == maskFor && milk == milkFor) return;
             maskFor = h;
-            float feather = Math.min(h * 0.6f, FEATHER_DP * density) / h;
+            milkFor = milk;
+            float feather = Math.min(h * 0.6f, FEATHER_DP * stripScale * density) / h;
             for (int i = 0; i < masks.length; i++) {
                 masks[i].setShader(eased(h, RAMPS[i][0] * feather, RAMPS[i][1] * feather, 0, 0xFF));
             }
             // iOS greys the strip a little, more towards the bottom edge.
             tint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0, 0x18000000, 0x38000000},
+                    new int[]{0, GlassLook.alpha(0x18 * milk) << 24, GlassLook.alpha(0x38 * milk) << 24},
                     new float[]{0f, feather, 1f}, Shader.TileMode.CLAMP));
         }
 
@@ -1355,11 +1382,8 @@ final class ReelsBlur {
         private float alpha;
         private float blurFor = -1f;
 
-        SheetBackdrop() {
-            tint.setColor(BACKDROP_TINT);
-        }
-
         void update(View video, View owner, float handoff) {
+            tint.setColor(GlassLook.alpha(Color.alpha(BACKDROP_TINT) * milk) << 24);
             this.video = new WeakReference<>(video);
             this.owner = new WeakReference<>(owner);
             alpha = handoff;
@@ -1430,7 +1454,7 @@ final class ReelsBlur {
             int nw = (int) Math.ceil(width / BACKDROP_DOWNSCALE);
             int nh = (int) Math.ceil(height / BACKDROP_DOWNSCALE);
             node.setPosition(0, 0, nw, nh);
-            float r = BACKDROP_BLUR_DP * density / BACKDROP_DOWNSCALE;
+            float r = BACKDROP_BLUR_DP * frost * density / BACKDROP_DOWNSCALE;
             if (r != blurFor) {
                 blurFor = r;
                 node.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));

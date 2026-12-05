@@ -2,7 +2,9 @@ package app.southstar21.extension.instagram.settings;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.Gravity;
@@ -15,20 +17,35 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.util.List;
 
 /**
- * The menu's bottom sheet, for the settings menu and the glass garage alike: it springs up while
- * what's behind dims, follows a finger dragging it down, and closes when dragged far enough, on
- * a tap outside or on back. It's a window of its own, over whatever opened it.
+ * The menu's bottom sheet, for the settings menu and the glass garage alike: a rounded card
+ * floating a little above the bottom edge. It slides up while what's behind dims,
+ * follows a finger dragging it down, and closes when dragged far enough, on a tap outside or on
+ * back. It's a window of its own, over whatever opened it.
+ * <p>
+ * The frame is drawn here, the same for every sheet: the card, its thin rim and its rounded
+ * corners, and the grabber at its top in the kit's colors. {@link #card}, {@link #title},
+ * {@link #note} and {@link #buttons} build a sheet's usual parts.
  */
 public final class BottomSheet {
+    /** Fast at first, a soft landing, and never past where it rests. */
+    private static final android.animation.TimeInterpolator LAND =
+            new android.view.animation.PathInterpolator(0.25f, 1f, 0.35f, 1f);
+    /** How far the card floats from the screen's sides and bottom. */
+    private static final int INSET_DP = 8;
+    private static final float RADIUS_DP = 32;
+
     private BottomSheet() {
     }
 
     /**
-     * Shows {@code content} (its background drawn by the caller, with its handle) as a sheet.
+     * Shows {@code content} as a sheet. Its background is replaced by the sheet's card, and a
+     * grabber (a 36 by 5 dp plain view at the top) takes the kit's color.
      *
      * @param typing    the content opens to type in: the keyboard comes up with the sheet if a
      *                  field has focus (from Android 11 the sheet rides up above it either way)
@@ -38,8 +55,18 @@ public final class BottomSheet {
     public static Runnable present(Activity activity, View content, float dimAmount, boolean dark,
                                    boolean typing, Runnable onDismiss) {
         float density = activity.getResources().getDisplayMetrics().density;
+        Fluid.Palette p = new Fluid.Palette(dark);
         boolean[] closing = {false};
         Runnable[] close = new Runnable[1];
+        // While the sheet rests, the live bar previews it hides completely in the windows below
+        // stop drawing (see LiquidGlassNavBarPatch.coverStagesUnder); they go on as it moves.
+        Object[] covered = {null};
+        Runnable[] cover = new Runnable[1];
+        Runnable uncover = () -> {
+            if (covered[0] == null) return;
+            app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch.uncoverStages(covered[0]);
+            covered[0] = null;
+        };
         Dialog sheet = new Dialog(activity, dark
                 ? android.R.style.Theme_DeviceDefault_NoActionBar
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
@@ -50,31 +77,48 @@ public final class BottomSheet {
         };
         FrameLayout frame = new FrameLayout(activity);
         View dim = new View(activity);
-        dim.setBackgroundColor(Color.BLACK);
+        // A cool, slightly blue dim in light mode, as on the pages; black in dark.
+        dim.setBackgroundColor(dark ? Color.BLACK : 0xFF0A0C18);
         dim.setAlpha(0f);
         frame.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        // The sheet reaches past the bottom edge, so its spring overshoot never shows a gap under it.
-        int overhang = Math.round(48 * density);
+
+        dress(activity, content, p);
+
+        int inset = Math.round(INSET_DP * density);
         FrameLayout.LayoutParams liftLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        liftLp.bottomMargin = -overhang;
+        liftLp.leftMargin = liftLp.rightMargin = liftLp.bottomMargin = inset;
         // Holds the sheet and rides up with the keyboard, apart from the sheet's own slide and drag.
         FrameLayout lift = new FrameLayout(activity);
+        // The sheet slides and is dragged inside it: never cut it off at the holder's edges.
+        lift.setClipChildren(false);
+        frame.setClipChildren(false);
         lift.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         frame.addView(lift, liftLp);
-        int padBottom = content.getPaddingBottom() + overhang;
         // From Android 11 the keyboard's own animation moves the sheet, frame by frame, without
-        // laying it out again; before, the sheet's padding makes room for the keyboard at once.
+        // laying it out again; before, the sheet's margin makes room for the keyboard at once.
         boolean follow = Build.VERSION.SDK_INT >= 30;
         boolean[] keyboardMoving = {false};
         frame.setOnApplyWindowInsetsListener((v, insets) -> {
-            int bar = follow ? insets.getInsets(WindowInsets.Type.systemBars()).bottom
-                    : insets.getSystemWindowInsetBottom();
-            if (content.getPaddingBottom() != padBottom + bar) {
-                content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(),
-                        padBottom + bar);
+            int bar, left, right;
+            if (follow) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                bar = bars.bottom;
+                left = bars.left;
+                right = bars.right;
+            } else {
+                bar = insets.getSystemWindowInsetBottom();
+                left = insets.getSystemWindowInsetLeft();
+                right = insets.getSystemWindowInsetRight();
+            }
+            if (liftLp.bottomMargin != inset + bar || liftLp.leftMargin != inset + left
+                    || liftLp.rightMargin != inset + right) {
+                liftLp.bottomMargin = inset + bar;
+                liftLp.leftMargin = inset + left;
+                liftLp.rightMargin = inset + right;
+                lift.setLayoutParams(liftLp);
             }
             if (follow && !keyboardMoving[0]) lift.setTranslationY(-keyboardAbove(insets));
             return insets;
@@ -84,7 +128,10 @@ public final class BottomSheet {
                     WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
                 @Override
                 public void onPrepare(WindowInsetsAnimation animation) {
-                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) keyboardMoving[0] = true;
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        keyboardMoving[0] = true;
+                        uncover.run();
+                    }
                 }
 
                 @Override
@@ -99,6 +146,7 @@ public final class BottomSheet {
                     keyboardMoving[0] = false;
                     WindowInsets now = frame.getRootWindowInsets();
                     if (now != null) lift.setTranslationY(-keyboardAbove(now));
+                    if (cover[0] != null) cover[0].run();
                 }
             });
         }
@@ -106,16 +154,25 @@ public final class BottomSheet {
         close[0] = () -> {
             if (closing[0]) return;
             closing[0] = true;
+            uncover.run();
             // The keyboard goes down with the sheet, not after it.
             android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
                     activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(frame.getWindowToken(), 0);
             dim.animate().alpha(0f).setDuration(240).start();
-            content.animate().translationY(content.getHeight() + 20 * density).setDuration(260)
+            content.animate().translationY(away(content, lift, liftLp, density)).setDuration(260)
                     .setInterpolator(Motion.EASE).withEndAction(sheet::dismiss).start();
         };
+        cover[0] = () -> {
+            if (closing[0] || covered[0] != null || keyboardMoving[0] || !sheet.isShowing()
+                    || content.getTranslationY() != 0f) return;
+            covered[0] = app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch.coverStagesUnder(content);
+        };
         dim.setOnClickListener(v -> close[0].run());
-        if (onDismiss != null) sheet.setOnDismissListener(d -> onDismiss.run());
+        sheet.setOnDismissListener(d -> {
+            uncover.run();
+            if (onDismiss != null) onDismiss.run();
+        });
 
         // Dragging the sheet down: it follows the finger, the dim fades with it.
         float[] startY = new float[1];
@@ -123,6 +180,7 @@ public final class BottomSheet {
         content.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    uncover.run();
                     content.animate().cancel();
                     startY[0] = event.getRawY() - content.getTranslationY();
                     tracker[0] = VelocityTracker.obtain();
@@ -131,7 +189,8 @@ public final class BottomSheet {
                 case MotionEvent.ACTION_MOVE: {
                     if (tracker[0] != null) tracker[0].addMovement(event);
                     float dy = event.getRawY() - startY[0];
-                    float y = dy > 0 ? dy : -Math.min(16 * density, -dy / 5f);
+                    // Up, it only gives a little, and less the further it's pulled.
+                    float y = dy > 0 ? dy : -Math.min(inset, -dy / 6f);
                     content.setTranslationY(y);
                     dim.setAlpha(dimAmount * Math.max(0f, 1f - Math.max(0f, y) / Math.max(1, content.getHeight())));
                     return true;
@@ -150,7 +209,8 @@ public final class BottomSheet {
                     if (y > content.getHeight() * 0.3f || (y > 24 * density && velocity > 1200 * density / 3f)) {
                         close[0].run();
                     } else {
-                        content.animate().translationY(0f).setDuration(380).setInterpolator(Motion.SPRING).start();
+                        content.animate().translationY(0f).setDuration(320).setInterpolator(LAND)
+                                .withEndAction(cover[0]).start();
                         dim.animate().alpha(dimAmount).setDuration(200).start();
                     }
                     return true;
@@ -183,13 +243,94 @@ public final class BottomSheet {
         content.setVisibility(View.INVISIBLE);
         sheet.show();
         content.post(() -> {
-            content.setTranslationY(content.getHeight() + 20 * density);
+            content.setTranslationY(away(content, lift, liftLp, density));
             content.setVisibility(View.VISIBLE);
-            content.animate().translationY(0f).setDuration(480).setInterpolator(Motion.SPRING).start();
+            content.animate().translationY(0f).setDuration(420).setInterpolator(LAND)
+                    .withEndAction(cover[0]).start();
             dim.animate().alpha(dimAmount).setDuration(300).start();
         });
         return close[0];
     }
+
+    /** Far enough down that the card, and the gap under it, are off the screen. */
+    private static float away(View content, View lift, FrameLayout.LayoutParams liftLp, float density) {
+        return content.getHeight() + liftLp.bottomMargin - lift.getTranslationY() + 24 * density;
+    }
+
+    /**
+     * Puts the sheet's frame on {@code content}: the kit's card with its rim, rounded all round
+     * (what's inside is cut to it), and the grabber, if it has one, in the kit's color.
+     */
+    private static void dress(Context context, View content, Fluid.Palette p) {
+        content.setBackground(Fluid.card(context, p, RADIUS_DP));
+        content.setClipToOutline(true);
+        if (!(content instanceof ViewGroup) || ((ViewGroup) content).getChildCount() == 0) return;
+        View first = ((ViewGroup) content).getChildAt(0);
+        ViewGroup.LayoutParams lp = first.getLayoutParams();
+        int w = Fluid.dp(context, 36), h = Fluid.dp(context, 5);
+        if (first.getClass() == View.class && lp != null && Math.abs(lp.width - w) <= 1 && Math.abs(lp.height - h) <= 1) {
+            first.setBackground(Fluid.pill(p.off));
+        }
+    }
+
+    // region A sheet's parts
+
+    /**
+     * An empty sheet to fill: a vertical card with the grabber at its top. Add a {@link #title},
+     * maybe a {@link #note}, what the sheet is for, then {@link #buttons}.
+     */
+    public static LinearLayout card(Context context, Fluid.Palette p) {
+        LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(0, Fluid.dp(context, 10), 0, Fluid.dp(context, 18));
+        View grabber = new View(context);
+        grabber.setBackground(Fluid.pill(p.off));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Fluid.dp(context, 36), Fluid.dp(context, 5));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        sheet.addView(grabber, lp);
+        return sheet;
+    }
+
+    /** The sheet's title: big, bold and centered under the grabber. */
+    public static TextView title(Context context, Fluid.Palette p, CharSequence s) {
+        TextView t = Fluid.text(context, s, 21, p.text, Fluid.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Fluid.dp(context, 20), Fluid.dp(context, 16), Fluid.dp(context, 20), 0);
+        return t;
+    }
+
+    /** A short line under the title, small and grey. */
+    public static TextView note(Context context, Fluid.Palette p, CharSequence s) {
+        TextView t = Fluid.text(context, s, 13, p.sub, Typeface.DEFAULT);
+        t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 1.2f);
+        t.setPadding(Fluid.dp(context, 30), Fluid.dp(context, 6), Fluid.dp(context, 30), 0);
+        return t;
+    }
+
+    /**
+     * The sheet's buttons side by side at its bottom, like Cancel and Done: pills of the same
+     * size, made with {@link Fluid#button} or {@link #plain}.
+     */
+    public static LinearLayout buttons(Context context, View... buttons) {
+        LinearLayout row = new LinearLayout(context);
+        row.setPadding(Fluid.dp(context, 16), Fluid.dp(context, 16), Fluid.dp(context, 16), 0);
+        for (int i = 0; i < buttons.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Fluid.dp(context, 52), 1f);
+            if (i > 0) lp.leftMargin = Fluid.dp(context, 10);
+            row.addView(buttons[i], lp);
+        }
+        return row;
+    }
+
+    /** A sheet's quiet button, like Cancel: a soft grey pill. */
+    public static TextView plain(Context context, Fluid.Palette p, CharSequence label, Runnable action) {
+        TextView b = Fluid.button(context, p, label, false, action);
+        b.setBackground(Fluid.pill(p.dark ? 0xFF2A2A31 : 0xFFEBECF0));
+        return b;
+    }
+
+    // endregion
 
     /** How far the keyboard reaches above the navigation bar, which the sheet already clears. */
     @android.annotation.TargetApi(30)

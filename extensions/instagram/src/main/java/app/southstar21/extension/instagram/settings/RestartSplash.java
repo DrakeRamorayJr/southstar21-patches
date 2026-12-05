@@ -57,10 +57,10 @@ public final class RestartSplash {
 
         Screen(Activity activity) {
             float density = activity.getResources().getDisplayMetrics().density;
-            int mode = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-            boolean dark = mode == Configuration.UI_MODE_NIGHT_YES;
+            Fluid.Palette p = Fluid.Palette.of(activity);
+            boolean dark = p.dark;
             root = new FrameLayout(activity);
-            root.setBackgroundColor(dark ? Color.BLACK : 0xFFF2F2F7);
+            root.setBackgroundColor(p.bg);
             LinearLayout column = new LinearLayout(activity);
             column.setOrientation(LinearLayout.VERTICAL);
             column.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -78,17 +78,18 @@ public final class RestartSplash {
             label = new TextView(activity);
             label.setText("Applying changes");
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            label.setTextColor(dark ? 0xFF98989F : 0xFF6C6C70);
+            label.setTypeface(Fluid.MEDIUM);
+            label.setTextColor(p.sub);
             label.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             labelLp.topMargin = Math.round(18 * density);
             column.addView(label, labelLp);
 
-            line = new Line(activity, dark);
-            LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(Math.round(132 * density),
-                    Math.round(4 * density));
-            lineLp.topMargin = Math.round(14 * density);
+            line = new Line(activity, p);
+            LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(Math.round(150 * density),
+                    Math.round(6 * density));
+            lineLp.topMargin = Math.round(16 * density);
             column.addView(line, lineLp);
 
             root.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -123,16 +124,16 @@ public final class RestartSplash {
             window.setWindowAnimations(0);
         }
 
-        // The screen fades in, the logo settles from a little larger, then the line fills.
+        // The screen fades in, the logo rises into place, then the line fills.
+        float density = activity.getResources().getDisplayMetrics().density;
         root.setAlpha(0f);
-        logo.setScaleX(1.08f);
-        logo.setScaleY(1.08f);
+        logo.setTranslationY(10 * density);
         logo.setAlpha(0f);
         label.setAlpha(0f);
         line.setAlpha(0f);
         dialog.show();
         root.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(EASE).start();
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60).setDuration(520).setInterpolator(EASE).start();
+        logo.animate().alpha(1f).translationY(0f).setStartDelay(60).setDuration(520).setInterpolator(EASE).start();
         label.animate().alpha(1f).setStartDelay(200).setDuration(260).start();
         line.animate().alpha(1f).setStartDelay(200).setDuration(260).start();
         android.animation.ValueAnimator fill = android.animation.ValueAnimator.ofFloat(0f, 1f);
@@ -177,13 +178,14 @@ public final class RestartSplash {
                     ViewGroup.LayoutParams.MATCH_PARENT));
 
             // Once Instagram is drawing: "Changes applied" in green, then the screen fades out.
+            int green = Fluid.Palette.of(activity).dark ? 0xFF30D158 : 0xFF1FA84A;
             screen.root.postDelayed(() -> {
                 screen.label.animate().alpha(0f).setDuration(140).withEndAction(() -> {
                     screen.label.setText("Changes applied");
-                    screen.label.setTextColor(0xFF34C759);
+                    screen.label.setTextColor(green);
                     screen.label.animate().alpha(1f).setDuration(180).start();
                 }).start();
-                screen.line.turn(0xFF34C759);
+                screen.line.turn(green);
             }, 350);
             screen.root.postDelayed(() -> screen.root.animate().alpha(0f).setDuration(360).setInterpolator(EASE)
                     .withEndAction(() -> decor.removeView(screen.root)).start(), 1300);
@@ -192,18 +194,19 @@ public final class RestartSplash {
         }
     }
 
-    /** A thin rounded track and how far it's filled. */
+    /** A rounded track and how far it's filled, in the accent. */
     private static final class Line extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final android.graphics.Path path = new android.graphics.Path();
         private final int track;
         private int ink;
         private float progress;
 
-        Line(android.content.Context context, boolean dark) {
+        Line(android.content.Context context, Fluid.Palette p) {
             super(context);
-            track = dark ? 0x33FFFFFF : 0x1F000000;
-            ink = dark ? 0xFFF5F5F5 : 0xFF1C1C1E;
+            track = p.dark ? p.track : 0xFFDCDDE3;
+            ink = p.accent;
         }
 
         /** Fades the filled part to {@code color}. */
@@ -228,9 +231,14 @@ public final class RestartSplash {
             rect.set(0, 0, getWidth(), h);
             paint.setColor(track);
             canvas.drawRoundRect(rect, r, r, paint);
-            rect.right = Math.max(h, getWidth() * progress);
+            // Like the menu's sliders: the fill ends in a straight edge, cut to the track's round ends.
+            path.reset();
+            path.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW);
+            int save = canvas.save();
+            canvas.clipPath(path);
             paint.setColor(ink);
-            canvas.drawRoundRect(rect, r, r, paint);
+            canvas.drawRect(0, 0, getWidth() * progress, h, paint);
+            canvas.restoreToCount(save);
         }
     }
 }

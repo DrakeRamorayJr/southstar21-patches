@@ -182,7 +182,7 @@ public final class LiquidGlassNavBarPatch {
                             NavbarStyle.SELECTION_INSET))
             // The liquid glass is tuned in the garage, opened from its card in the header.
             .studio("Glass garage",
-                    (activity, focus, onClose) -> GlassGarage.open(activity, null, onClose, focus),
+                    (activity, focus, onClose, from) -> GlassGarage.open(activity, null, onClose, focus),
                     new SettingsGroup("Style", "The southstar21 style moves differently: the bar shrinks back "
                             + "and leans under your finger and the selection becomes a drop of glass.",
                             SOUTHSTAR21_STYLE),
@@ -223,6 +223,14 @@ public final class LiquidGlassNavBarPatch {
             new SettingsGroup("Reels", REELS_BLUR, REELS_FULL_SCREEN.shownWhen(REELS_BLUR),
                     REELS_CLEAR_GLASS.shownWhen(REELS_BLUR)),
             new SettingsGroup("Sheets", GLASS_SHARE_MENU, GLASS_COMMENTS))
+            // Its page is the Glass studio, with the look of every part.
+            .studio("Glass studio", GlassStudio::open,
+                    new SettingsGroup("Glass", GlassLook.SAME_EVERYWHERE, GlassLook.FROST, GlassLook.MILK, GlassLook.RIM),
+                    new SettingsGroup("Header", GlassLook.HEADER_REACH),
+                    new SettingsGroup("Reels", GlassLook.REELS_STRIP),
+                    new SettingsGroup("Sheets", GlassLook.SHARE_ROUND, GlassLook.SHARE_BUTTONS,
+                            GlassLook.COMMENTS_ROUND, GlassLook.COMMENTS_FIELD))
+            .opensStudio()
             .demos(NavbarPreview::demo)
             .icon(Icons.Glyph.DROP, 0xFF32ADE6)
             .about("Brings iOS 26's glass to more of Instagram. On Home and Explore the feed runs on under the "
@@ -367,5 +375,34 @@ public final class LiquidGlassNavBarPatch {
         int id = res.getIdentifier(name, "id", "com.instagram.android");
         if (id == 0) id = res.getIdentifier(name, "id", activity.getPackageName());
         return id;
+    }
+
+    /**
+     * The settings menu covers Instagram completely ({@code true}) or is about to show it again
+     * ({@code false}): Instagram's bar stops redrawing its glass meanwhile. {@code cover} is a view
+     * of the menu's: the pause lasts only while it is attached and shown, and only for the bar of
+     * its own activity, so a menu torn down without closing (its activity recreated) can't leave
+     * the bar stopped.
+     */
+    public static void pauseBar(View cover, boolean pause) {
+        LiquidGlassController.pauseReal(cover, pause);
+    }
+
+    /**
+     * A sheet ({@code card}) has landed over the windows below it: the live bar previews it hides
+     * completely stop until {@link #uncoverStages}, which takes what this returns.
+     */
+    public static Object coverStagesUnder(View card) {
+        return NavbarPreview.coverUnder(card);
+    }
+
+    /** What {@link #coverStagesUnder} covered can be seen again (or is about to be). */
+    public static void uncoverStages(Object covered) {
+        NavbarPreview.uncover(covered);
+    }
+
+    /** Whether Instagram drew a frame while its bar was paused: a picture of it is stale until it draws again. */
+    public static boolean barDrewWhilePaused() {
+        return LiquidGlassController.drewWhilePaused();
     }
 }
