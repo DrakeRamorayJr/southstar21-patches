@@ -31,8 +31,6 @@ import app.southstar21.extension.instagram.settings.BottomSheet;
  * bottom sheet.
  */
 final class Sheets {
-    static final String PRIVACY = "https://github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md";
-
     private final Ui ui;
     /** Runs when something changes that pages show: signed in or out, a theme shared. */
     private final Runnable changed;
@@ -127,16 +125,17 @@ final class Sheets {
 
     // endregion
 
-    // region First open (boards 22 and 23)
+    // region First open and the privacy policy
 
-    /** Board 22: what Community is, and that nothing is sent until you open it. */
+    /**
+     * What Community is and what it sends, and the agreement to the privacy policy: nothing is
+     * sent before Agree and continue. Once agreed, the same notice to read again, with Done.
+     */
     void firstOpen(Runnable open) {
+        boolean agreed = Api.consented();
         LinearLayout body = sheetCard(null);
         body.setGravity(Gravity.CENTER_HORIZONTAL);
-        ImageView icon = new ImageView(ui.activity);
-        icon.setImageDrawable(app.southstar21.extension.instagram.settings.PatchIcons.tile(
-                app.southstar21.extension.instagram.settings.Icons.Glyph.COMMUNITY, Ui.PURPLE, ui.density, 60));
-        body.addView(icon, new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60)));
+        body.addView(tile(app.southstar21.extension.instagram.settings.Icons.Glyph.COMMUNITY, Ui.PURPLE));
         LinearLayout titleRow = new LinearLayout(ui.activity);
         titleRow.setGravity(Gravity.CENTER);
         titleRow.setPadding(0, ui.dp(14), 0, 0);
@@ -149,31 +148,325 @@ final class Sheets {
         body.addView(titleRow);
         body.addView(centeredNote("Glass themes made by other people. Try one on your bar, keep the ones you like.",
                 15, 6));
-        // What's sent, in a panel of its own.
-        LinearLayout sent = ui.panel();
-        sent.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
-        LinearLayout sentRow = new LinearLayout(ui.activity);
-        sentRow.addView(ui.iconView(Ui.SHIELD, ui.text1, 22));
-        TextView sentText = ui.text("Opening the gallery loads themes from the southstar21 Patches server. Adding a "
-                + "theme sends a random id made for this install, never anything about you or your Instagram "
-                + "account. Nothing is sent until you tap Open the gallery.", 13, ui.text2, false);
-        sentText.setLineSpacing(0, 1.2f);
-        sentText.setPadding(ui.dp(12), 0, 0, 0);
-        sentRow.addView(sentText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        sent.addView(sentRow);
-        TextView privacy = ui.text("Privacy policy", 14, ui.ink, true);
-        privacy.setPadding(ui.dp(34), ui.dp(10), 0, 0);
-        privacy.setOnClickListener(v -> openUrl(PRIVACY));
-        sent.addView(privacy);
-        body.addView(sent, below(16));
+
+        LinearLayout glance = ui.panel();
+        glance.addView(ui.infoRow("nocam", ui.text1, "Your Instagram account is never used", ui.text1,
+                "Not linked, read or sent.", null));
+        glance.addView(ui.hairline(Ui.indent(true)));
+        glance.addView(ui.infoRow("cloud", ui.text1, "Themes come from the southstar21 Patches server", ui.text1,
+                "Adding one sends a random id made for this install, nothing about you.", null));
+        glance.addView(ui.hairline(Ui.indent(true)));
+        glance.addView(ui.infoRow("person", ui.text1, "An account is optional", ui.text1,
+                "Only to share and rate, with Google or GitHub.", null));
+        glance.addView(ui.hairline(Ui.indent(true)));
+        glance.addView(ui.infoRow("code", ui.text1, "The server is open source", ui.text1,
+                linked("Check what it keeps: its code on GitHub.", "its code on GitHub", null), () -> openUrl(Privacy.REPO)));
+        body.addView(glance, below(16));
+
         Runnable[] close = new Runnable[1];
-        body.addView(ui.button("Open the gallery", Ui.PRIMARY, () -> {
+        Runnable agree = () -> {
             Api.consent();
-            after(close[0], open);
-        }), buttonBelow(18));
-        body.addView(textLink("Not now", () -> close[0].run()));
+            changed.run();
+            if (open != null) open.run();
+        };
+        TextView terms = centeredNote("", 13, 14);
+        terms.setText(agreed
+                ? linked("You agreed to the privacy policy" + since() + ".", "privacy policy",
+                () -> after(close[0], () -> policy(null)))
+                : linked("Nothing is sent until you agree. By tapping Agree and continue you accept the privacy policy.",
+                "privacy policy", () -> after(close[0], () -> policy(agree))));
+        terms.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        terms.setHighlightColor(Color.TRANSPARENT);
+        body.addView(terms);
+
+        if (agreed) {
+            body.addView(ui.button("Done", Ui.SECONDARY, () -> close[0].run()), buttonBelow(16));
+        } else {
+            LinearLayout buttons = new LinearLayout(ui.activity);
+            buttons.addView(ui.button("Not now", Ui.SECONDARY, () -> close[0].run()), ui.buttonLp(1));
+            buttons.addView(new View(ui.activity), new LinearLayout.LayoutParams(ui.dp(10), 1));
+            buttons.addView(ui.button("Agree and continue", Ui.PRIMARY, () -> after(close[0], agree)),
+                    ui.buttonLp(1.6f));
+            body.addView(buttons, below(16));
+        }
         close[0] = present(body, false, null);
     }
+
+    /** Before anything is sent: the first-open notice, or what changed if an older policy was agreed to. */
+    void agreeFirst(Runnable then) {
+        if (Api.agreedToOlder()) policyChanged(then);
+        else firstOpen(then);
+    }
+
+    /**
+     * The privacy policy, from the patch: what the server keeps, and why, as rows. With {@code agree},
+     * read before agreeing: Not now and Agree and continue, which agrees and runs it. Without, Done.
+     */
+    void policy(Runnable agree) {
+        LinearLayout card = sheetCard(null);
+        LinearLayout content = new LinearLayout(ui.activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.addView(tile(app.southstar21.extension.instagram.settings.Icons.Glyph.SHIELD, Ui.ACCENT));
+        TextView title = ui.text("Privacy", 24, ui.text1, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(12), 0, 0);
+        content.addView(title);
+        content.addView(centeredNote("Community themes, updated " + Privacy.UPDATED, 14, 4));
+        TextView intro = centeredNote("What the server at patches.southstar21.dev keeps, and why. It's part of "
+                + "the app, so reading it sends nothing.", 14, 10);
+        intro.setTextColor(ui.text1);
+        content.addView(intro);
+        for (Privacy.Section section : Privacy.SECTIONS) {
+            content.addView(ui.heading(section.title, null, null), fill());
+            if (section.intro != null) content.addView(sheetNote(section.intro, 0, 10), fill());
+            LinearLayout panel = ui.panel();
+            for (int i = 0; i < section.items.length; i++) {
+                Privacy.Item item = section.items[i];
+                if (i > 0) panel.addView(ui.hairline(Ui.indent(true)));
+                Runnable open = item.link != null ? () -> openUrl(item.link) : null;
+                View end = null;
+                LinearLayout row = ui.infoRow(item.icon, ui.text1, item.title, ui.text1, item.body, open);
+                if (open != null) {
+                    end = ui.iconView("external", ui.text3, 18);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18));
+                    lp.gravity = Gravity.CENTER_VERTICAL;
+                    lp.leftMargin = ui.dp(8);
+                    row.addView(end, lp);
+                }
+                panel.addView(row);
+            }
+            content.addView(panel, fill());
+            if (section.outro != null) content.addView(sheetNote(section.outro, 10, 0), fill());
+        }
+        TextView github = centeredNote("", 13, 18);
+        github.setText(linked("The same text is on GitHub.", "on GitHub", () -> openUrl(Privacy.ON_GITHUB)));
+        github.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        github.setHighlightColor(Color.TRANSPARENT);
+        content.addView(github);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(ui.activity);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(content);
+        int tall = Math.round(ui.activity.getResources().getDisplayMetrics().heightPixels * 0.66f);
+        card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tall));
+
+        Runnable[] close = new Runnable[1];
+        if (agree == null) {
+            card.addView(ui.button("Done", Ui.SECONDARY, () -> close[0].run()), buttonBelow(14));
+        } else {
+            LinearLayout buttons = new LinearLayout(ui.activity);
+            buttons.addView(ui.button("Not now", Ui.SECONDARY, () -> close[0].run()), ui.buttonLp(1));
+            buttons.addView(new View(ui.activity), new LinearLayout.LayoutParams(ui.dp(10), 1));
+            buttons.addView(ui.button("Agree and continue", Ui.PRIMARY, () -> after(close[0], agree)),
+                    ui.buttonLp(1.6f));
+            card.addView(buttons, below(14));
+        }
+        close[0] = present(card, false, null);
+    }
+
+    /**
+     * The policy changed since it was agreed to: what changed, then agree again (which runs
+     * {@code open}), read it first, or stop using Community. Nothing is sent meanwhile.
+     */
+    void policyChanged(Runnable open) {
+        LinearLayout body = sheetCard(null);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.addView(tile(app.southstar21.extension.instagram.settings.Icons.Glyph.SHIELD, Ui.ACCENT));
+        TextView title = ui.text("The privacy policy changed", 22, ui.text1, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(14), 0, 0);
+        body.addView(title);
+        java.util.List<String[]> changes = Privacy.changesSince(Api.agreedVersion());
+        body.addView(centeredNote(changes.isEmpty() ? "Read what's new before you carry on."
+                : "Since you agreed" + since() + ":", 15, 6));
+        if (!changes.isEmpty()) {
+            LinearLayout list = ui.panel();
+            for (int i = 0; i < changes.size(); i++) {
+                if (i > 0) list.addView(ui.hairline(Ui.indent(true)));
+                String[] c = changes.get(i);
+                list.addView(ui.infoRow("restart", ui.text1, c[0], ui.text1, c.length > 1 ? c[1] : null, null));
+            }
+            body.addView(list, below(14));
+        }
+        body.addView(centeredNote("Until you agree again, Community sends nothing. The themes on your phone keep "
+                + "working.", 13, 14));
+        Runnable[] close = new Runnable[1];
+        Runnable agree = () -> {
+            Api.consent();
+            changed.run();
+            if (open != null) open.run();
+        };
+        LinearLayout buttons = new LinearLayout(ui.activity);
+        buttons.addView(ui.button("Read it", Ui.SECONDARY, () -> after(close[0], () -> policy(agree))),
+                ui.buttonLp(1));
+        buttons.addView(new View(ui.activity), new LinearLayout.LayoutParams(ui.dp(10), 1));
+        buttons.addView(ui.button("Agree", Ui.PRIMARY, () -> after(close[0], agree)), ui.buttonLp(1.6f));
+        body.addView(buttons, below(16));
+        TextView stop = textLink("Stop using Community", () -> after(close[0], () -> stopUsing(null)));
+        stop.setTextColor(Ui.RED);
+        body.addView(stop);
+        close[0] = present(body, false, null);
+    }
+
+    // endregion
+
+    // region Danger zone
+
+    /** Asks before stopping: what goes, what stays. {@code done} runs once it's stopped. */
+    void stopUsing(Runnable done) {
+        boolean signedIn = Api.account() != null;
+        String[][] goes = signedIn
+                ? new String[][]{{"Your sign-in on this phone"}, {"Your agreement to the privacy policy"}}
+                : new String[][]{{"Your agreement to the privacy policy"}};
+        String[][] stays = signedIn
+                ? new String[][]{{"Themes you added, and your builds"},
+                {"Your account and shared themes on the server. Delete them in Danger zone first if you want them gone."}}
+                : new String[][]{{"Themes you added, and your builds"}};
+        danger(app.southstar21.extension.instagram.settings.PatchIcons.line("stop", Ui.RED, ui.density, 28),
+                "Stop using Community?", "Nothing more is sent until you open Community and agree again.",
+                "Goes", goes, "Stays", stays, null, "Stop using", () -> {
+                    Api.withdraw();
+                    changed.run();
+                    toast("Community is off. Nothing more is sent.");
+                    if (done != null) done.run();
+                });
+    }
+
+    /** Asks before deleting the account: what's deleted for good, what stays. */
+    void deleteAccount(Runnable done) {
+        Api.Account me = Api.account();
+        if (me == null) return;
+        danger(app.southstar21.extension.instagram.settings.PatchIcons.line("trash", Ui.RED, ui.density, 28),
+                "Delete your account?", "This can't be undone.",
+                "Deleted for good", new String[][]{{"Your account, " + me.handle},
+                        {"The themes you shared, and their ratings and adds"}, {"Your ratings of other themes"}},
+                "Stays on this phone", new String[][]{{"Builds you saved, and themes you added from others"}},
+                "They leave the backups within 14 days. You're signed out once it's done.", "Delete for good",
+                () -> Api.deleteAccount((ok, error) -> {
+                    toast(error != null ? error : "Your account is deleted");
+                    changed.run();
+                    if (done != null) done.run();
+                }));
+    }
+
+    /** A sheet for something that can't be taken back: its red icon, what goes and stays, Cancel and the red button. */
+    private void danger(android.graphics.drawable.Drawable icon, String title, String sub, String goesLabel,
+                        String[][] goes, String staysLabel, String[][] stays, String note, String action,
+                        Runnable yes) {
+        LinearLayout card = sheetCard(null);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        FrameLayout badge = new FrameLayout(ui.activity);
+        badge.setBackground(ui.round((Ui.RED & 0x00FFFFFF) | (ui.dark ? 0x33000000 : 0x24000000), ui.dp(28)));
+        ImageView i = new ImageView(ui.activity);
+        i.setImageDrawable(icon);
+        badge.addView(i, new FrameLayout.LayoutParams(ui.dp(28), ui.dp(28), Gravity.CENTER));
+        card.addView(badge, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)));
+        TextView t = ui.text(title, 21, ui.text1, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, ui.dp(12), 0, 0);
+        card.addView(t);
+        card.addView(centeredNote(sub, 14, 6));
+        card.addView(listLabel(goesLabel), fill());
+        card.addView(marks(goes, "stop", Ui.RED), fill());
+        card.addView(listLabel(staysLabel), fill());
+        card.addView(marks(stays, "tick", Ui.GREEN), fill());
+        if (note != null) card.addView(sheetNote(note, 12, 0), fill());
+        LinearLayout buttons = new LinearLayout(ui.activity);
+        Runnable[] close = new Runnable[1];
+        buttons.addView(ui.button("Cancel", Ui.SECONDARY, () -> close[0].run()), ui.buttonLp(1));
+        buttons.addView(new View(ui.activity), new LinearLayout.LayoutParams(ui.dp(10), 1));
+        buttons.addView(ui.button(action, Ui.DESTRUCTIVE, () -> after(close[0], yes)), ui.buttonLp(1.4f));
+        card.addView(buttons, below(18));
+        close[0] = present(card, false, null);
+    }
+
+    private TextView listLabel(String label) {
+        TextView t = ui.text(label, 13, ui.text2, true);
+        t.setPadding(ui.dp(14), ui.dp(16), ui.dp(14), ui.dp(6));
+        return t;
+    }
+
+    /** Short lines, each after a small mark: what goes (a red stop) or stays (a green tick). */
+    private LinearLayout marks(String[][] lines, String mark, int color) {
+        LinearLayout panel = ui.panel();
+        panel.setPadding(0, ui.dp(4), 0, ui.dp(4));
+        for (String[] line : lines) {
+            LinearLayout row = new LinearLayout(ui.activity);
+            row.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
+            ImageView m = ui.iconView(mark, color, 18);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18));
+            lp.topMargin = ui.dp(1);
+            row.addView(m, lp);
+            TextView t = ui.text(line[0], 14, ui.text1, false);
+            t.setLineSpacing(0, 1.2f);
+            t.setPadding(ui.dp(12), 0, 0, 0);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            panel.addView(row);
+        }
+        return panel;
+    }
+
+    // endregion
+
+    // region Small parts
+
+    /** A patch-style colored icon, 60dp, at the top of a sheet. */
+    private ImageView tile(app.southstar21.extension.instagram.settings.Icons.Glyph glyph, int color) {
+        ImageView icon = new ImageView(ui.activity);
+        icon.setImageDrawable(app.southstar21.extension.instagram.settings.PatchIcons.tile(glyph, color, ui.density, 60));
+        icon.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60)));
+        return icon;
+    }
+
+    private LinearLayout.LayoutParams fill() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** A quiet note in a sheet, lined up with the panels' words. */
+    private TextView sheetNote(String value, int topDp, int bottomDp) {
+        TextView t = ui.text(value, 13, ui.text2, false);
+        t.setLineSpacing(0, 1.2f);
+        t.setPadding(ui.dp(16), ui.dp(topDp), ui.dp(16), ui.dp(bottomDp));
+        return t;
+    }
+
+    /** {@code text} with {@code part} in the accent, bold, and tappable if {@code onClick}. */
+    private CharSequence linked(String text, String part, Runnable onClick) {
+        android.text.SpannableString s = new android.text.SpannableString(text);
+        int at = text.indexOf(part);
+        if (at < 0) return s;
+        int end = at + part.length();
+        s.setSpan(new android.text.style.ForegroundColorSpan(ui.ink), at, end, 0);
+        s.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at, end, 0);
+        if (onClick != null) {
+            s.setSpan(new android.text.style.ClickableSpan() {
+                @Override
+                public void onClick(View widget) {
+                    onClick.run();
+                }
+
+                @Override
+                public void updateDrawState(android.text.TextPaint ds) {
+                    ds.setColor(ui.ink);
+                    ds.setUnderlineText(false);
+                }
+            }, at, end, 0);
+        }
+        return s;
+    }
+
+    /** " on 4 Dec 2026", when it was agreed to, or nothing if that isn't known. */
+    static String since() {
+        long at = Api.agreedAt();
+        if (at <= 0) return "";
+        return " on " + new java.text.SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(new java.util.Date(at));
+    }
+
+    // endregion
+
+    // region The account question (board 23)
 
     /** Board 23: an account, or carry on without one. Asked once. */
     void accountQuestion() {
@@ -507,7 +800,7 @@ final class Sheets {
     /** Board 28: a build, named, sent for review. Signs in first if needed. */
     void share(String buildName, String code) {
         if (!Api.consented()) {
-            firstOpen(() -> share(buildName, code));
+            agreeFirst(() -> share(buildName, code));
             return;
         }
         if (Api.account() == null) {

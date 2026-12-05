@@ -72,10 +72,13 @@ public final class Pages {
         });
     }
 
-    /** From the menu's Community row: the notice the first time, then the gallery. */
+    /**
+     * From the menu's Community row: the notice and the privacy policy until they're agreed to
+     * (or what changed, if an older policy was), then the gallery.
+     */
     public void open() {
         if (!Api.consented()) {
-            sheets.firstOpen(this::openGallery);
+            sheets.agreeFirst(this::openGallery);
             return;
         }
         openGallery();
@@ -213,7 +216,7 @@ public final class Pages {
         about.addView(what);
         about.addView(ui.hairline(Ui.indent(true)));
         LinearLayout privacy = ui.iconRow(Ui.SHIELD, ui.text1, "Privacy policy", ui.text1, null, ui.chevron());
-        privacy.setOnClickListener(v -> sheets.openUrl(Sheets.PRIVACY));
+        privacy.setOnClickListener(v -> sheets.policy(null));
         about.addView(privacy);
         list.addView(about);
         list.addView(ui.footer("Community is in beta, so things may still change."));
@@ -1118,10 +1121,7 @@ public final class Pages {
                     ui.buttonLp(0));
             list.addView(card, topMargin(14));
             list.addView(ui.footer("Browsing, trying and adding themes works without an account."));
-            list.addView(ui.heading("Privacy", null, null));
-            LinearLayout privacy = ui.card();
-            privacy.addView(privacyRow());
-            list.addView(privacy);
+            addPrivacy(list, false);
             return ui.page("You", list, host::back);
         }
 
@@ -1154,8 +1154,6 @@ public final class Pages {
 
         list.addView(ui.heading("Account", null, null));
         LinearLayout account = ui.card();
-        account.addView(privacyRow());
-        account.addView(ui.hairline(Ui.indent(true)));
         LinearLayout out = ui.iconRow(Ui.OUT, ui.text1, "Sign out", ui.text1, null, null);
         out.setOnClickListener(v -> {
             Api.signOut();
@@ -1164,24 +1162,74 @@ public final class Pages {
             replaceYou();
         });
         account.addView(out);
-        account.addView(ui.hairline(Ui.indent(true)));
-        LinearLayout delete = ui.iconRow(Ui.TRASH, Ui.RED, "Delete my account and themes", Ui.RED, null, null);
-        delete.setOnClickListener(v -> sheets.confirm("Delete your account?",
-                "Your account, the themes you shared and your ratings are deleted for good. "
-                        + "Builds you saved on this phone stay.", "Delete", () -> Api.deleteAccount((ok, error) -> {
-                    sheets.toast(error != null ? error : "Your account is deleted");
-                    mine = null;
-                    replaceYou();
-                })));
-        account.addView(delete);
         list.addView(account);
+        addPrivacy(list, true);
         return ui.page("You", list, host::back);
     }
 
-    private View privacyRow() {
-        LinearLayout row = ui.iconRow(Ui.SHIELD, ui.text1, "What's stored and why", ui.text1, null, ui.chevron());
-        row.setOnClickListener(v -> sheets.openUrl(Sheets.PRIVACY));
-        return row;
+    /**
+     * You's Privacy section (the policy and when it was agreed to, the server's code, what this
+     * phone sends and why) and its Danger zone: stop using Community, and delete the account if
+     * signed in. Each asks first.
+     */
+    private void addPrivacy(LinearLayout list, boolean signedIn) {
+        list.addView(ui.heading("Privacy", null, null));
+        LinearLayout privacy = ui.card();
+        LinearLayout end = new LinearLayout(ui.activity);
+        end.setGravity(Gravity.CENTER_VERTICAL);
+        end.addView(ui.pill("Agreed", Ui.GREEN));
+        View chevron = ui.chevron();
+        LinearLayout.LayoutParams chevronLp = new LinearLayout.LayoutParams(ui.dp(16), ui.dp(16));
+        chevronLp.leftMargin = ui.dp(8);
+        end.addView(chevron, chevronLp);
+        String since = Sheets.since();
+        LinearLayout policy = ui.iconRow(Ui.SHIELD, ui.text1, "Privacy policy", ui.text1,
+                since.isEmpty() ? "Opens here, in a sheet." : "Agreed" + since + ".", end);
+        policy.setOnClickListener(v -> sheets.policy(null));
+        privacy.addView(policy);
+        privacy.addView(ui.hairline(Ui.indent(true)));
+        LinearLayout code = ui.iconRow("code", ui.text1, "Server code", ui.text1,
+                "Open source, on GitHub. See exactly what Community keeps.", ui.iconView("external", ui.text3, 18));
+        code.setOnClickListener(v -> sheets.openUrl(Privacy.REPO));
+        privacy.addView(code);
+        privacy.addView(ui.hairline(Ui.indent(true)));
+        privacy.addView(ui.infoRow("hash", ui.text1, "What this phone sends", ui.text1, signedIn
+                ? "A random id made for this install, when you add a theme, so each install counts once in its "
+                + "adds. Your sign-in, when you share or rate, so your themes show your handle and each account "
+                + "rates a theme once."
+                : "A random id made for this install, when you add a theme, so each install counts once in its "
+                + "adds. Nothing else while you're signed out.", null));
+        list.addView(privacy);
+
+        LinearLayout dangerHeading = (LinearLayout) ui.heading("Danger zone", null, null);
+        ((TextView) dangerHeading.getChildAt(0)).setTextColor(Ui.RED);
+        list.addView(dangerHeading);
+        LinearLayout zone = ui.card();
+        zone.addView(ui.infoRow("stop", Ui.RED, "Stop using Community", Ui.RED, signedIn
+                ? "Signs you out and takes back your agreement. Nothing more is sent until you agree again. "
+                + "Your account stays until you delete it."
+                : "Takes back your agreement. Nothing more is sent until you agree again; themes you added stay.",
+                () -> sheets.stopUsing(this::leave)));
+        if (signedIn) {
+            zone.addView(ui.hairline(Ui.indent(true)));
+            zone.addView(ui.infoRow(Ui.TRASH, Ui.RED, "Delete my account and themes", Ui.RED,
+                    "Your account, the themes you shared and your ratings, all at once. Asks first. They leave "
+                    + "the backups within 14 days.", () -> sheets.deleteAccount(() -> {
+                        mine = null;
+                        replaceYou();
+                    })));
+        }
+        list.addView(zone);
+    }
+
+    /** Out of Community, back to the menu, once it's stopped: You, then the gallery. */
+    private void leave() {
+        mine = null;
+        lists.clear();
+        featured = null;
+        featuredLoaded = false;
+        host.back();
+        ui.activity.getWindow().getDecorView().postDelayed(host::back, 380);
     }
 
     private void replaceYou() {

@@ -165,6 +165,21 @@ public final class PatchIcons {
         LINES.put("hand", "<path d=\"M9 12.2V5.8a1.5 1.5 0 0 1 3 0v5.4M12 11V4.6a1.5 1.5 0 0 1 3 0v6.6M15 11.2V6.4a1.5 1.5 0 0 1 3 0v7.4a6.4 6.4 0 0 1-6.4 6.4h-.6a6 6 0 0 1-4.6-2.2l-2.6-3.6a1.5 1.5 0 0 1 2.3-1.9L9 14.6\"/>");
         LINES.put("play", "<circle cx=\"12\" cy=\"12\" r=\"8.4\"/><path d=\"M10.4 9.1l4.6 2.9-4.6 2.9z\"/>");
         LINES.put("snow", "<path d=\"M12 3.2v17.6M4.4 7.6l15.2 8.8M4.4 16.4l15.2-8.8\"/>");
+        // Community's privacy: what's sent and kept, and why.
+        LINES.put("nocam", "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"4.4\"/><circle cx=\"12\" cy=\"12\" r=\"3.6\"/><path d=\"M3.5 3.5l17 17\"/>");
+        LINES.put("cloud", "<path d=\"M7.2 18.5h9.6a4 4 0 0 0 .7-7.94A5.8 5.8 0 0 0 6.4 11.2a3.7 3.7 0 0 0 .8 7.3z\"/>");
+        LINES.put("code", "<path d=\"M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.4 5.5l-2.8 13\"/>");
+        LINES.put("hash", "<path d=\"M9.6 4L8 20M16 4l-1.6 16M4.8 9.2h15M4.2 14.8h15\"/>");
+        LINES.put("lock", "<rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2.8\"/><path d=\"M8.4 10.5V8a3.6 3.6 0 0 1 7.2 0v2.5\"/>");
+        LINES.put("mail", "<rect x=\"3.5\" y=\"5.8\" width=\"17\" height=\"12.4\" rx=\"3\"/><path d=\"M4.6 7.4l7.4 5.4 7.4-5.4\"/>");
+        LINES.put("server", "<rect x=\"4\" y=\"4.2\" width=\"16\" height=\"6.6\" rx=\"2.2\"/><rect x=\"4\" y=\"13.2\" width=\"16\" height=\"6.6\" rx=\"2.2\"/><path d=\"M7.6 7.5h.01M7.6 16.5h.01\"/>");
+        LINES.put("list", "<path d=\"M9 6.5h11M9 12h11M9 17.5h11M4.6 6.5h.01M4.6 12h.01M4.6 17.5h.01\"/>");
+        LINES.put("at", "<circle cx=\"12\" cy=\"12\" r=\"3.6\"/><path d=\"M15.6 12v1.4a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7\"/>");
+        LINES.put("trash", "<path d=\"M4.5 7h15M9.5 7V4.8h5V7M6.6 7l.9 12.4h9l.9-12.4\"/>");
+        LINES.put("link", "<path d=\"M10.2 13.8a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1M13.8 10.2a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1\"/>");
+        LINES.put("external", "<path d=\"M14 4.5h5.5V10M19.2 4.8l-8 8M17.5 13.5v5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5V8A1.5 1.5 0 0 1 6 6.5h5\"/>");
+        LINES.put("stop", "<circle cx=\"12\" cy=\"12\" r=\"8.4\"/><path d=\"M6.2 6.2l11.6 11.6\"/>");
+        LINES.put("tick", "<path d=\"M5 12.5l4.5 4.5L19 7.5\"/>");
     }
 
     // endregion
