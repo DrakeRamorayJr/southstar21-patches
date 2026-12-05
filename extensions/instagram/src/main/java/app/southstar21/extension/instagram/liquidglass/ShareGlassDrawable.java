@@ -156,15 +156,15 @@ final class ShareGlassDrawable extends Drawable {
      * host draws what lies inside it, the {@link Strip} what lies below the container.
      */
     private int visibleHeight(Rect b) {
+        // A preview's sheet is all there is: it ends at the preview's bottom.
+        if (inPreview()) return b.height();
         host.getLocationInWindow(loc);
-        return Math.max(0, Math.round((host.getRootView().getHeight() - loc[1]) / scaleOf(host)) - b.top);
+        return Math.max(0, host.getRootView().getHeight() - (loc[1] + b.top));
     }
 
-    /** How much smaller than its own size {@code v} shows on screen: 1 unless an ancestor is scaled. */
-    private static float scaleOf(View v) {
-        float scale = 1f;
-        for (Object p = v; p instanceof View; p = ((View) p).getParent()) scale *= ((View) p).getScaleX();
-        return scale > 0f ? scale : 1f;
+    /** Whether the sheet is a preview's (the menu's demos, the Glass studio), not Instagram's. */
+    private boolean inPreview() {
+        return host.getParent() instanceof NavbarPreview;
     }
 
     @Override
@@ -210,12 +210,15 @@ final class ShareGlassDrawable extends Drawable {
         float blur = BLUR_DP * frost * density;
         // What the blur reaches past the sheet's edges, limited to the window.
         View root = host.getRootView();
-        // The window's edges in the host's own units: the Glass studio shows it scaled down.
-        float scale = scaleOf(host);
-        float left = Math.max(-blur, -loc[0] / scale);
-        float top = Math.max(-blur, -loc[1] / scale);
-        float right = Math.min(w + blur, (root.getWidth() - loc[0]) / scale);
-        float bottom = Math.min(h + blur, (root.getHeight() - loc[1]) / scale);
+        float left = -blur, top = -blur, right = w + blur, bottom = h + blur;
+        // In Instagram, only what's on screen. Not in a preview: the Glass studio's slide by and
+        // hold still once drawn, so a frame drawn mid-slide would keep the window's edge in it.
+        if (!inPreview()) {
+            left = Math.max(left, -loc[0]);
+            top = Math.max(top, -loc[1]);
+            right = Math.min(right, root.getWidth() - loc[0]);
+            bottom = Math.min(bottom, root.getHeight() - loc[1]);
+        }
         if (right <= left || bottom <= top) {
             left = 0;
             top = 0;
