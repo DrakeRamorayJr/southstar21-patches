@@ -1,7 +1,6 @@
 package app.southstar21.extension.instagram.community;
 
 import android.app.Activity;
-import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -17,8 +16,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -26,49 +25,65 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.Locale;
 
-/** The settings menu's look, for Community's pages and sheets: colors, text, cards and controls. */
+import app.southstar21.extension.instagram.settings.Fluid;
+
+/**
+ * Community's look, from the menu's kit ({@link Fluid}): a flat page with a big title on the
+ * left, solid rounded cards, indigo pills, thin line icons and round buttons on a glass band.
+ */
 final class Ui {
-    static final int ACCENT = 0xFF0095F6;
-    static final int GREEN = 0xFF34C759;
-    static final int RED = 0xFFFF3B30;
-    static final int ORANGE = 0xFFFF9500;
+    static final int ACCENT = 0xFF4F5BD5;
+    static final int GREEN = 0xFF2F9E5B;
+    static final int RED = 0xFFE5484D;
+    static final int ORANGE = 0xFFE8590C;
+    /** Community's own color, as on its row in the menu. */
     static final int PURPLE = 0xFFAF52DE;
-    static final int GOLD = 0xFFFFB800;
+    static final int GOLD = 0xFFF5B000;
+
+    /** The top row of a page under the status bar: its round buttons, over the glass band. As the menu's. */
+    static final int TOP_DP = 52;
 
     final Activity activity;
+    final Fluid.Palette p;
     final boolean dark;
     final float density;
-    final int background, card, field, text1, text2, text3, divider, pressed;
+    /**
+     * The page, its cards, a field's fill, words, quieter words, hints, lines between rows,
+     * a press, lists inside a sheet and the accent as words (lighter in the dark).
+     */
+    final int background, card, field, text1, text2, text3, divider, pressed, inner, ink;
 
     Ui(Activity activity) {
         this.activity = activity;
-        int mode = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        this.dark = mode == Configuration.UI_MODE_NIGHT_YES;
+        this.p = Fluid.Palette.of(activity);
+        this.dark = p.dark;
         this.density = activity.getResources().getDisplayMetrics().density;
-        background = dark ? Color.BLACK : 0xFFF2F2F7;
-        card = dark ? 0xFF1C1C1E : Color.WHITE;
-        field = dark ? 0xFF2C2C2E : 0xFFE9E9EE;
-        text1 = dark ? 0xFFF5F5F5 : Color.BLACK;
-        text2 = dark ? 0xFF98989F : 0xFF6C6C70;
-        text3 = dark ? 0xFF636366 : 0xFFAEAEB2;
-        divider = dark ? 0xFF38383A : 0xFFE5E5EA;
-        pressed = dark ? 0x33FFFFFF : 0x1A000000;
+        background = p.bg;
+        card = p.card;
+        field = dark ? 0xFF26262C : 0xFFE9EAEE;
+        text1 = p.text;
+        text2 = p.sub;
+        text3 = dark ? 0xFF6E6E78 : 0xFF9A9AA4;
+        divider = dark ? 0x14FFFFFF : 0x10000000;
+        pressed = dark ? 0x1AFFFFFF : 0x14000000;
+        inner = dark ? p.track : p.bg;
+        ink = dark ? 0xFF9BA3F5 : ACCENT;
     }
 
     int dp(float value) {
         return Math.round(value * density);
     }
 
+    // region Text
+
     TextView text(String value, float sp, int color, boolean bold) {
-        TextView view = new TextView(activity);
-        view.setText(value);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        TextView view = Fluid.text(activity, value, sp, color, bold ? Fluid.BOLD : Typeface.DEFAULT);
+        view.setLineSpacing(0, 1.12f);
         return view;
     }
 
@@ -79,6 +94,51 @@ final class Ui {
         return view;
     }
 
+    /** The page's big title on the left, with a line under it if given. */
+    View title(String title, String sub) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(4), dp(8), dp(6));
+        TextView t = Fluid.title(activity, title, p);
+        t.setTag("bar_anchor");
+        box.addView(t);
+        if (sub != null) {
+            TextView s = text(sub, 14, text2, false);
+            s.setPadding(0, dp(6), 0, 0);
+            box.addView(s);
+        }
+        return box;
+    }
+
+    /** A small grey heading over a card, with a link on the right if given. */
+    View heading(String title, String action, Runnable onAction) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(22), dp(6), dp(10));
+        row.addView(line(title, 14, text2, false), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ((TextView) row.getChildAt(0)).setTypeface(Fluid.MEDIUM);
+        if (action != null) {
+            TextView link = text(action, 14, ink, true);
+            link.setPadding(dp(10), dp(4), dp(10), dp(4));
+            link.setOnClickListener(v -> onAction.run());
+            Fluid.press(link, 0.96f, 0.96f);
+            row.addView(link);
+        }
+        return row;
+    }
+
+    View footer(String value) {
+        TextView footer = text(value, 13, text2, false);
+        footer.setLineSpacing(0, 1.2f);
+        footer.setPadding(dp(16), dp(10), dp(16), 0);
+        return footer;
+    }
+
+    // endregion
+
+    // region Shapes and cards
+
     GradientDrawable round(int color, float radiusPx) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
@@ -86,38 +146,36 @@ final class Ui {
         return shape;
     }
 
+    /** A solid card of the kit: rounded, a thin light edge, its rows' presses kept inside it. */
     LinearLayout card() {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(this.card, dp(14)));
+        card.setBackground(Fluid.card(activity, p, 24));
         card.setClipToOutline(true);
         return card;
     }
 
-    View header(String title) {
-        TextView header = text(title.toUpperCase(Locale.ROOT), 13, text2, false);
-        header.setLetterSpacing(0.03f);
-        header.setPadding(dp(16), dp(24), dp(16), dp(7));
-        return header;
-    }
-
-    View footer(String value) {
-        TextView footer = text(value, 13, text2, false);
-        footer.setPadding(dp(16), dp(7), dp(16), 0);
-        return footer;
+    /** A list inside a sheet: a rounded panel a shade off the sheet. */
+    LinearLayout panel() {
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(round(inner, dp(20)));
+        panel.setClipToOutline(true);
+        return panel;
     }
 
     View hairline(int indentDp) {
         View line = new View(activity);
         line.setBackgroundColor(divider);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.max(1, Math.round(0.5f * density)));
+                Math.max(1, dp(1)));
         lp.leftMargin = dp(indentDp);
+        lp.rightMargin = dp(20);
         line.setLayoutParams(lp);
         return line;
     }
 
-    /** An instant highlight while pressed, fading out after: the menu's rows. */
+    /** A soft shade while pressed, fading out after: the cards' rows. */
     Drawable highlight() {
         StateListDrawable d = new StateListDrawable();
         d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(pressed));
@@ -130,90 +188,195 @@ final class Ui {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(minHeightDp));
-        row.setPadding(dp(16), dp(10), dp(14), dp(10));
+        row.setPadding(dp(20), dp(8), dp(18), dp(8));
         row.setBackground(highlight());
         return row;
     }
 
-    static final int PRIMARY = 0, SECONDARY = 1, OUTLINE = 2, BLACK = 3, DESTRUCTIVE = 4;
+    /**
+     * A card's row: a thin line icon (or none), its name and a line under it, then {@code end}
+     * (a value, a chevron) if given. Where its divider starts: {@link #indent}.
+     */
+    LinearLayout iconRow(String icon, int iconColor, String name, int nameColor, String sub, View end) {
+        LinearLayout row = row(sub != null ? 62 : 56);
+        if (icon != null) {
+            row.addView(iconView(icon, iconColor, 22));
+        }
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(icon != null ? dp(14) : 0, 0, dp(8), 0);
+        TextView n = line(name, 16, nameColor, true);
+        words.addView(n);
+        if (sub != null) {
+            TextView s = text(sub, 13, text2, false);
+            s.setMaxLines(2);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setPadding(0, dp(3), 0, 0);
+            words.addView(s);
+        }
+        row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (end != null) row.addView(end);
+        return row;
+    }
 
-    /** A big rounded button, like the boards': blue, grey, outlined, black or red. */
+    /** Where a row's divider starts: after its icon, or at its words. */
+    static int indent(boolean icon) {
+        return icon ? 56 : 20;
+    }
+
+    /** A thin chevron at the end of a row that opens something. */
+    View chevron() {
+        return iconView(CHEVRON, p.off, 16);
+    }
+
+    // endregion
+
+    // region Buttons
+
+    static final int PRIMARY = 0, SECONDARY = 1, OUTLINE = 2, BLACK = 3, DESTRUCTIVE = 4, CARD = 5;
+
+    /** A pill button: indigo, soft grey, a field's grey, black (white in the dark), red or a card's color. */
     TextView button(String label, int kind, Runnable onClick) {
         TextView b = text(label, 16, Color.WHITE, true);
+        b.setLineSpacing(0, 1f);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setPadding(dp(16), 0, dp(16), 0);
-        GradientDrawable bg;
-        switch (kind) {
-            case SECONDARY:
-                bg = round(dark ? 0xFF2C2C2E : 0xFFE5E5EA, dp(25));
-                b.setTextColor(text1);
-                break;
-            case OUTLINE:
-                bg = round(card, dp(25));
-                bg.setStroke(Math.max(1, dp(1)), dark ? 0xFF48484A : 0xFFD1D1D6);
-                b.setTextColor(text1);
-                break;
-            case BLACK:
-                bg = round(dark ? Color.WHITE : Color.BLACK, dp(25));
-                b.setTextColor(dark ? Color.BLACK : Color.WHITE);
-                break;
-            case DESTRUCTIVE:
-                bg = round(RED, dp(25));
-                break;
-            default:
-                bg = round(ACCENT, dp(25));
+        b.setPadding(dp(18), 0, dp(18), 0);
+        if (kind == CARD) {
+            GradientDrawable bg = Fluid.card(activity, p, 26);
+            bg.setCornerRadius(10000f);
+            b.setBackground(bg);
+        } else {
+            b.setBackground(Fluid.pill(buttonColor(kind)));
         }
-        b.setBackground(bg);
-        b.setForeground(highlight());
-        b.setClipToOutline(true);
+        b.setTextColor(buttonInk(kind));
+        b.setClickable(true);
+        b.setFocusable(true);
         if (onClick != null) b.setOnClickListener(v -> onClick.run());
+        Fluid.press(b, 0.96f, 0.96f);
         return b;
     }
 
-    /** A button with an icon before its label (sign-in with Google or GitHub). */
+    private int buttonColor(int kind) {
+        switch (kind) {
+            case SECONDARY:
+                return dark ? 0xFF2A2A31 : 0xFFE1E2E8;
+            case OUTLINE:
+                return field;
+            case BLACK:
+                return dark ? Color.WHITE : 0xFF141414;
+            case DESTRUCTIVE:
+                return RED;
+            default:
+                return ACCENT;
+        }
+    }
+
+    private int buttonInk(int kind) {
+        switch (kind) {
+            case SECONDARY:
+            case OUTLINE:
+            case CARD:
+                return text1;
+            case BLACK:
+                return dark ? 0xFF141414 : Color.WHITE;
+            default:
+                return Color.WHITE;
+        }
+    }
+
+    /** A pill button with an icon before its label (sign-in with Google or GitHub). */
     View iconButton(String label, Drawable icon, int kind, Runnable onClick) {
         LinearLayout b = new LinearLayout(activity);
         b.setGravity(Gravity.CENTER);
-        TextView t = button(label, kind, null);
-        b.setBackground(t.getBackground());
-        b.setForeground(highlight());
-        b.setClipToOutline(true);
-        t.setBackground(null);
-        t.setForeground(null);
-        t.setPadding(dp(10), 0, 0, 0);
+        b.setBackground(Fluid.pill(buttonColor(kind)));
         ImageView i = new ImageView(activity);
         i.setImageDrawable(icon);
         b.addView(i, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        b.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView t = text(label, 16, buttonInk(kind), true);
+        t.setSingleLine(true);
+        t.setPadding(dp(10), 0, 0, 0);
+        b.addView(t);
+        b.setClickable(true);
+        b.setContentDescription(label);
         b.setOnClickListener(v -> onClick.run());
+        Fluid.press(b, 0.96f, 0.96f);
         return b;
     }
 
     LinearLayout.LayoutParams buttonLp(float weight) {
-        LinearLayout.LayoutParams lp = weight > 0
-                ? new LinearLayout.LayoutParams(0, dp(50), weight)
-                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
-        return lp;
+        return weight > 0
+                ? new LinearLayout.LayoutParams(0, dp(52), weight)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
     }
 
-    /** A filter chip: black when chosen, card colored when not. */
-    TextView chip(String label, boolean chosen) {
-        TextView c = text(label, 14, chosen ? (dark ? Color.BLACK : Color.WHITE) : text1, true);
-        c.setGravity(Gravity.CENTER);
-        c.setPadding(dp(13), 0, dp(13), 0);
-        c.setBackground(round(chosen ? (dark ? Color.WHITE : Color.BLACK) : card, dp(17)));
-        return c;
+    /** A small pill button, as wide as its word: Try, Edit, Copy. */
+    TextView smallButton(String label, boolean primary, Runnable onClick) {
+        TextView b = text(label, 14, primary ? Color.WHITE : text1, true);
+        b.setLineSpacing(0, 1f);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setBackground(Fluid.pill(primary ? ACCENT : inner));
+        b.setMinHeight(dp(36));
+        b.setClickable(true);
+        if (onClick != null) b.setOnClickListener(v -> onClick.run());
+        Fluid.press(b, 0.96f, 0.96f);
+        return b;
     }
 
-    /** A small colored label: LIVE, IN REVIEW, TOP 10, a badge. */
+    /**
+     * A round button for the top of a page, as the kit's: a light fill and a bright edge on the
+     * glass band.
+     */
+    View roundButton(Drawable icon, String description, Runnable action) {
+        FrameLayout b = new FrameLayout(activity);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(p.glassFill);
+        bg.setStroke(Math.max(1, dp(1)), p.glassRim);
+        b.setBackground(bg);
+        ImageView i = new ImageView(activity);
+        i.setImageDrawable(icon);
+        b.addView(i, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        b.setContentDescription(description);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            action.run();
+        });
+        Fluid.press(b, 0.92f, 0.92f);
+        return b;
+    }
+
+    // endregion
+
+    /**
+     * A top button's icon: the menu's own line icon of {@code kind} ("back", "share", "person"),
+     * so they match the buttons on its other pages.
+     */
+    Drawable topIcon(String kind) {
+        Drawable d = app.southstar21.extension.instagram.settings.PatchIcons.line(kind, p.icon, density, 21, 2.1f);
+        return d != null ? d : icon(kind, p.icon);
+    }
+
+    // region Small pieces
+
+    /** A small colored label: Live, In review, Top 10, a badge. */
     TextView pill(String label, int color) {
-        TextView p = text(label.toUpperCase(Locale.ROOT), 11, color, true);
-        p.setLetterSpacing(0.02f);
-        p.setPadding(dp(8), dp(3), dp(8), dp(3));
-        p.setBackground(round((color & 0x00FFFFFF) | (dark ? 0x33000000 : 0x24000000), dp(9)));
-        return p;
+        TextView t = text(label, 12, dark ? lighter(color) : color, true);
+        t.setLineSpacing(0, 1f);
+        t.setSingleLine(true);
+        t.setPadding(dp(9), dp(4), dp(9), dp(4));
+        t.setBackground(Fluid.pill((color & 0x00FFFFFF) | (dark ? 0x33000000 : 0x1F000000)));
+        return t;
+    }
+
+    private static int lighter(int color) {
+        int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
+        return Color.rgb(r + (255 - r) * 35 / 100, g + (255 - g) * 35 / 100, b + (255 - b) * 35 / 100);
     }
 
     ImageView avatar(int index, int sizeDp) {
@@ -223,21 +386,21 @@ final class Ui {
         return a;
     }
 
-    /** A text field in the menu's look, ringed in blue while typing. */
+    /** A text field as a pill, ringed in indigo while typing. */
     EditText field(String hint) {
         EditText f = new EditText(activity);
         f.setHint(hint);
         f.setTextColor(text1);
         f.setHintTextColor(text3);
-        f.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        f.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
         f.setSingleLine(true);
         f.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        GradientDrawable idle = round(field, dp(12));
-        GradientDrawable focused = round(field, dp(12));
-        focused.setStroke(dp(2), ACCENT);
+        GradientDrawable idle = Fluid.pill(field);
+        GradientDrawable focused = Fluid.pill(field);
+        focused.setStroke(Math.max(1, dp(1.5f)), ACCENT);
         f.setBackground(idle);
         f.setOnFocusChangeListener((v, has) -> f.setBackground(has ? focused : idle));
-        f.setPadding(dp(14), 0, dp(14), 0);
+        f.setPadding(dp(18), 0, dp(18), 0);
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             GradientDrawable cursor = round(ACCENT, dp(1));
             cursor.setSize(dp(2), dp(20));
@@ -252,7 +415,7 @@ final class Ui {
         box.setGravity(Gravity.CENTER);
         box.setPadding(0, dp(28), 0, dp(28));
         ProgressBar spinner = new ProgressBar(activity);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(text3));
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         box.addView(spinner, new LinearLayout.LayoutParams(dp(20), dp(20)));
         TextView t = text(what, 14, text2, false);
         t.setPadding(dp(10), 0, 0, 0);
@@ -265,15 +428,15 @@ final class Ui {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(dp(24), dp(24), dp(24), dp(24));
+        box.setPadding(dp(24), dp(22), dp(24), dp(22));
         TextView t = text(message, 14, text2, false);
         t.setGravity(Gravity.CENTER);
         box.addView(t);
         if (retry != null) {
-            TextView again = text("Try again", 15, ACCENT, true);
-            again.setPadding(dp(12), dp(12), dp(12), dp(4));
-            again.setOnClickListener(v -> retry.run());
-            box.addView(again);
+            TextView again = smallButton("Try again", false, retry);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            lp.topMargin = dp(12);
+            box.addView(again, lp);
         }
         return box;
     }
@@ -293,11 +456,135 @@ final class Ui {
         return String.format(Locale.ROOT, "%.1f", r);
     }
 
+    // endregion
+
+    // region The page
+
+    /** A page's list: the cards 16dp from the edges, room under the top row and at the bottom. */
+    LinearLayout list() {
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(16), 0, dp(16), dp(104));
+        return list;
+    }
+
+    /**
+     * A page of the kit: {@code content} scrolling on the flat page, under a glass band that shows
+     * once it has scrolled, with a round back button on the left and {@code right}'s buttons on the
+     * right. {@code smallTitle} fades in at the top once the big title (tagged "bar_anchor") has
+     * gone under it.
+     */
+    View page(String smallTitle, LinearLayout content, Runnable back, View... right) {
+        View[] parts = new View[3];
+        // The menu runs its pages on under the status bar: the top row and the band go below it,
+        // as on the menu's own pages, once the window says how tall it is.
+        FrameLayout page = new FrameLayout(activity) {
+            private int inset = -1;
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                fit();
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                if (changed) post(this::fit);
+            }
+
+            private void fit() {
+                android.view.WindowInsets in = getRootWindowInsets();
+                int top = in != null ? in.getSystemWindowInsetTop() : dp(24);
+                // Already clear of the status bar (laid out under it or not): nothing to add.
+                int[] at = new int[2];
+                getLocationInWindow(at);
+                top = Math.max(0, top - Math.max(0, at[1]));
+                if (top == inset || parts[0] == null) return;
+                inset = top;
+                ((FrameLayout.LayoutParams) parts[0].getLayoutParams()).topMargin = top + dp(4);
+                parts[1].getLayoutParams().height = top + dp(TOP_DP + 28);
+                parts[2].setPadding(0, top + dp(TOP_DP), 0, 0);
+                requestLayout();
+            }
+        };
+        page.setBackgroundColor(background);
+        page.setClickable(true); // Don't let touches fall through to the page underneath.
+
+        // The scroll view is the page's own child: the menu finds it there to keep where it was.
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(content);
+        page.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        Fluid.Glass band = new Fluid.Glass(activity, p, Fluid.Glass.BAND);
+        band.setSource(scroll);
+        page.addView(band, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_DP + 28),
+                Gravity.TOP));
+        scroll.setPadding(0, dp(TOP_DP), 0, 0);
+
+        FrameLayout row = new FrameLayout(activity);
+        row.setPadding(dp(14), 0, dp(14), 0);
+        row.addView(roundButton(topIcon("back"), "Back", back),
+                new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL));
+        int rightCount = 0;
+        if (right != null && right.length > 0) {
+            LinearLayout tools = new LinearLayout(activity);
+            tools.setGravity(Gravity.CENTER_VERTICAL);
+            for (View b : right) {
+                if (b == null) continue;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+                if (rightCount > 0) lp.leftMargin = dp(8);
+                tools.addView(b, lp);
+                rightCount++;
+            }
+            row.addView(tools, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                    Gravity.END | Gravity.CENTER_VERTICAL));
+        }
+        TextView small = null;
+        if (smallTitle != null) {
+            small = line(smallTitle, 17, text1, true);
+            small.setGravity(Gravity.CENTER);
+            small.setAlpha(0f);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            // Centered, clear of the buttons on both sides (the row's padding already counted).
+            int rightWidth = rightCount == 0 ? 0 : rightCount * 44 + (rightCount - 1) * 8;
+            lp.leftMargin = lp.rightMargin = dp(Math.max(44, rightWidth) + 8);
+            row.addView(small, lp);
+        }
+        page.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48), Gravity.TOP));
+        parts[0] = row;
+        parts[1] = band;
+        parts[2] = scroll;
+
+        TextView titleView = small;
+        View anchor = content.findViewWithTag("bar_anchor");
+        if (titleView != null && anchor == null) titleView.setAlpha(1f);
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            if (titleView == null || anchor == null) return;
+            int bottom = anchor.getBottom();
+            for (View at = (View) anchor.getParent(); at != null && at != content; at = (View) at.getParent()) {
+                bottom += at.getTop();
+            }
+            float f = Math.max(0f, Math.min(1f, (y - bottom + dp(6)) / (float) dp(22)));
+            titleView.setAlpha(f);
+            titleView.setTranslationY((1f - f) * dp(6));
+        });
+        return page;
+    }
+
+    // endregion
+
     // region Icons
 
     static final String TROPHY = "trophy", PERSON = "person", SHARE = "share", STAR = "star", STAR_OUTLINE = "star_o",
             SEARCH = "search", COPY = "copy", FLAG = "flag", PLUS = "plus", GOOGLE = "google", GITHUB = "github",
-            LINK = "link", SEND = "send", CHEVRON = "chevron", CHECK = "check";
+            LINK = "link", SEND = "send", CHEVRON = "chevron", CHECK = "check", INFO = "info", SHIELD = "shield",
+            OUT = "out", TRASH = "trash", CLOSE = "close", PEOPLE = "people", PLUS_SMALL = "plus_s";
 
     Drawable icon(String kind, int color) {
         return new IconDrawable(kind, color);
@@ -310,7 +597,7 @@ final class Ui {
         return i;
     }
 
-    /** An icon drawn in a 24 unit box. */
+    /** A thin line icon drawn in a 24 unit box, like the menu's rows. */
     static final class IconDrawable extends Drawable {
         private final String kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -331,115 +618,196 @@ final class Ui {
             canvas.scale(size / 24f, size / 24f);
             Path p = new Path();
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2f);
+            paint.setStrokeWidth(1.7f);
             switch (kind) {
                 case TROPHY:
-                    p.moveTo(7, 4);
-                    p.lineTo(17, 4);
-                    p.lineTo(17, 9);
-                    p.cubicTo(17, 12, 15, 14, 12, 14);
-                    p.cubicTo(9, 14, 7, 12, 7, 9);
+                    p.moveTo(7.5f, 4.5f);
+                    p.lineTo(16.5f, 4.5f);
+                    p.lineTo(16.5f, 9);
+                    p.cubicTo(16.5f, 11.8f, 14.5f, 13.8f, 12, 13.8f);
+                    p.cubicTo(9.5f, 13.8f, 7.5f, 11.8f, 7.5f, 9);
                     p.close();
-                    p.moveTo(7, 6);
-                    p.lineTo(4, 6);
-                    p.cubicTo(4, 9, 5.5f, 10, 7.5f, 10.5f);
-                    p.moveTo(17, 6);
-                    p.lineTo(20, 6);
-                    p.cubicTo(20, 9, 18.5f, 10, 16.5f, 10.5f);
-                    p.moveTo(12, 14);
-                    p.lineTo(12, 18);
-                    p.moveTo(8, 20);
-                    p.lineTo(16, 20);
+                    p.moveTo(7.5f, 6.5f);
+                    p.lineTo(4.5f, 6.5f);
+                    p.cubicTo(4.5f, 9, 5.8f, 10.2f, 7.8f, 10.6f);
+                    p.moveTo(16.5f, 6.5f);
+                    p.lineTo(19.5f, 6.5f);
+                    p.cubicTo(19.5f, 9, 18.2f, 10.2f, 16.2f, 10.6f);
+                    p.moveTo(12, 13.8f);
+                    p.lineTo(12, 17.5f);
+                    p.moveTo(8.5f, 19.5f);
+                    p.lineTo(15.5f, 19.5f);
                     break;
                 case PERSON:
-                    p.addCircle(12, 8.5f, 4, Path.Direction.CW);
-                    p.moveTo(4.5f, 20);
-                    p.cubicTo(5.5f, 15.5f, 8.5f, 14, 12, 14);
-                    p.cubicTo(15.5f, 14, 18.5f, 15.5f, 19.5f, 20);
+                    p.addCircle(12, 8.6f, 3.8f, Path.Direction.CW);
+                    p.moveTo(5, 19.6f);
+                    p.cubicTo(6, 15.6f, 8.8f, 14.2f, 12, 14.2f);
+                    p.cubicTo(15.2f, 14.2f, 18, 15.6f, 19, 19.6f);
+                    break;
+                case PEOPLE:
+                    p.addCircle(9, 9, 3, Path.Direction.CW);
+                    p.addCircle(16.5f, 10, 2.4f, Path.Direction.CW);
+                    p.moveTo(3.5f, 19);
+                    p.cubicTo(4.3f, 16.2f, 6.4f, 14.7f, 9, 14.7f);
+                    p.cubicTo(11.6f, 14.7f, 13.7f, 16.2f, 14.5f, 19);
+                    p.moveTo(15, 14.6f);
+                    p.cubicTo(17.6f, 14.3f, 19.6f, 15.8f, 20.3f, 18.4f);
                     break;
                 case SHARE:
-                    p.moveTo(12, 3.5f);
-                    p.lineTo(12, 15);
-                    p.moveTo(8, 7.5f);
-                    p.lineTo(12, 3.5f);
-                    p.lineTo(16, 7.5f);
-                    p.moveTo(8, 11);
-                    p.lineTo(6, 11);
-                    p.lineTo(6, 20);
-                    p.lineTo(18, 20);
-                    p.lineTo(18, 11);
-                    p.lineTo(16, 11);
+                    p.moveTo(12, 3.8f);
+                    p.lineTo(12, 14.5f);
+                    p.moveTo(8.3f, 7.5f);
+                    p.lineTo(12, 3.8f);
+                    p.lineTo(15.7f, 7.5f);
+                    p.moveTo(8.5f, 10.5f);
+                    p.lineTo(7.2f, 10.5f);
+                    p.cubicTo(6.3f, 10.5f, 5.5f, 11.3f, 5.5f, 12.2f);
+                    p.lineTo(5.5f, 18.3f);
+                    p.cubicTo(5.5f, 19.2f, 6.3f, 20, 7.2f, 20);
+                    p.lineTo(16.8f, 20);
+                    p.cubicTo(17.7f, 20, 18.5f, 19.2f, 18.5f, 18.3f);
+                    p.lineTo(18.5f, 12.2f);
+                    p.cubicTo(18.5f, 11.3f, 17.7f, 10.5f, 16.8f, 10.5f);
+                    p.lineTo(15.5f, 10.5f);
                     break;
                 case STAR:
                 case STAR_OUTLINE:
-                    p.moveTo(12, 3.5f);
-                    p.lineTo(14.6f, 9);
-                    p.lineTo(20.5f, 9.6f);
-                    p.lineTo(16, 13.6f);
-                    p.lineTo(17.3f, 19.5f);
-                    p.lineTo(12, 16.5f);
-                    p.lineTo(6.7f, 19.5f);
-                    p.lineTo(8, 13.6f);
-                    p.lineTo(3.5f, 9.6f);
-                    p.lineTo(9.4f, 9);
+                    p.moveTo(12, 3.8f);
+                    p.lineTo(14.5f, 9);
+                    p.lineTo(20.2f, 9.6f);
+                    p.lineTo(15.9f, 13.5f);
+                    p.lineTo(17.1f, 19.2f);
+                    p.lineTo(12, 16.3f);
+                    p.lineTo(6.9f, 19.2f);
+                    p.lineTo(8.1f, 13.5f);
+                    p.lineTo(3.8f, 9.6f);
+                    p.lineTo(9.5f, 9);
                     p.close();
                     if (STAR.equals(kind)) paint.setStyle(Paint.Style.FILL_AND_STROKE);
                     paint.setStrokeWidth(1.6f);
                     break;
                 case SEARCH:
-                    p.addCircle(10.5f, 10.5f, 6, Path.Direction.CW);
-                    p.moveTo(15, 15);
-                    p.lineTo(20, 20);
+                    p.addCircle(10.8f, 10.8f, 6, Path.Direction.CW);
+                    p.moveTo(15.3f, 15.3f);
+                    p.lineTo(19.8f, 19.8f);
                     break;
                 case COPY:
-                    p.addRoundRect(new RectF(8, 8, 20, 20), 3, 3, Path.Direction.CW);
-                    p.moveTo(16, 5);
-                    p.lineTo(7, 5);
-                    p.cubicTo(5.3f, 5, 4, 6.3f, 4, 8);
-                    p.lineTo(4, 17);
+                    p.addRoundRect(new RectF(8.5f, 8.5f, 19.5f, 19.5f), 3, 3, Path.Direction.CW);
+                    p.moveTo(15.5f, 5.5f);
+                    p.cubicTo(15.2f, 4.6f, 14.4f, 4.5f, 13.5f, 4.5f);
+                    p.lineTo(7.5f, 4.5f);
+                    p.cubicTo(5.8f, 4.5f, 4.5f, 5.8f, 4.5f, 7.5f);
+                    p.lineTo(4.5f, 13.5f);
+                    p.cubicTo(4.5f, 14.4f, 4.6f, 15.2f, 5.5f, 15.5f);
                     break;
                 case FLAG:
-                    p.moveTo(6, 21);
-                    p.lineTo(6, 4);
-                    p.lineTo(18, 4);
+                    p.moveTo(6, 20.5f);
+                    p.lineTo(6, 4.5f);
+                    p.lineTo(17.5f, 4.5f);
                     p.lineTo(15, 8.5f);
-                    p.lineTo(18, 13);
-                    p.lineTo(6, 13);
+                    p.lineTo(17.5f, 12.5f);
+                    p.lineTo(6, 12.5f);
                     break;
                 case PLUS:
-                    p.moveTo(12, 5);
-                    p.lineTo(12, 19);
-                    p.moveTo(5, 12);
-                    p.lineTo(19, 12);
+                    p.addCircle(12, 12, 8.4f, Path.Direction.CW);
+                    p.moveTo(12, 8.4f);
+                    p.lineTo(12, 15.6f);
+                    p.moveTo(8.4f, 12);
+                    p.lineTo(15.6f, 12);
+                    break;
+                case PLUS_SMALL:
+                    p.moveTo(12, 5.5f);
+                    p.lineTo(12, 18.5f);
+                    p.moveTo(5.5f, 12);
+                    p.lineTo(18.5f, 12);
+                    paint.setStrokeWidth(2.4f);
                     break;
                 case LINK:
                     p.moveTo(10, 14);
                     p.lineTo(14, 10);
                     p.moveTo(11, 6.5f);
-                    p.lineTo(13, 4.5f);
-                    p.cubicTo(15, 2.5f, 19.5f, 7, 17.5f, 9);
+                    p.lineTo(12.8f, 4.7f);
+                    p.cubicTo(14.8f, 2.7f, 19.3f, 7.2f, 17.3f, 9.2f);
                     p.lineTo(15.5f, 11);
                     p.moveTo(8.5f, 13);
-                    p.lineTo(6.5f, 15);
-                    p.cubicTo(4.5f, 17, 9, 21.5f, 11, 19.5f);
+                    p.lineTo(6.7f, 14.8f);
+                    p.cubicTo(4.7f, 16.8f, 9.2f, 21.3f, 11.2f, 19.3f);
                     p.lineTo(13, 17.5f);
                     break;
                 case SEND:
-                    p.moveTo(4, 12);
-                    p.lineTo(20, 5);
-                    p.lineTo(14, 21);
-                    p.lineTo(11, 15);
+                    p.moveTo(4.5f, 11.5f);
+                    p.lineTo(19.5f, 4.5f);
+                    p.lineTo(13.5f, 19.5f);
+                    p.lineTo(11, 13.5f);
                     p.close();
                     break;
                 case CHECK:
-                    p.moveTo(5, 12.5f);
-                    p.lineTo(10, 17.5f);
-                    p.lineTo(19, 7);
+                    p.moveTo(5.5f, 12.5f);
+                    p.lineTo(10, 17);
+                    p.lineTo(18.5f, 7.5f);
+                    paint.setStrokeWidth(2.2f);
                     break;
                 case CHEVRON:
                     p.moveTo(9, 5);
                     p.lineTo(16, 12);
                     p.lineTo(9, 19);
+                    paint.setStrokeWidth(2.4f);
+                    break;
+                case CLOSE:
+                    p.moveTo(6.5f, 6.5f);
+                    p.lineTo(17.5f, 17.5f);
+                    p.moveTo(17.5f, 6.5f);
+                    p.lineTo(6.5f, 17.5f);
+                    paint.setStrokeWidth(2.2f);
+                    break;
+                case INFO:
+                    p.addCircle(12, 12, 8.4f, Path.Direction.CW);
+                    p.moveTo(12, 11);
+                    p.lineTo(12, 16);
+                    canvas.drawCircle(12, 7.9f, 1.1f, fill());
+                    break;
+                case SHIELD:
+                    p.moveTo(12, 3.2f);
+                    p.lineTo(19, 5.9f);
+                    p.lineTo(19, 11.4f);
+                    p.cubicTo(19, 15.9f, 16, 19.4f, 12, 21.3f);
+                    p.cubicTo(8, 19.4f, 5, 15.9f, 5, 11.4f);
+                    p.lineTo(5, 5.9f);
+                    p.close();
+                    p.moveTo(8.9f, 12.1f);
+                    p.lineTo(11.1f, 14.3f);
+                    p.lineTo(15.2f, 9.9f);
+                    break;
+                case OUT:
+                    p.moveTo(13.5f, 4.5f);
+                    p.lineTo(7, 4.5f);
+                    p.cubicTo(5.6f, 4.5f, 4.5f, 5.6f, 4.5f, 7);
+                    p.lineTo(4.5f, 17);
+                    p.cubicTo(4.5f, 18.4f, 5.6f, 19.5f, 7, 19.5f);
+                    p.lineTo(13.5f, 19.5f);
+                    p.moveTo(10, 12);
+                    p.lineTo(20, 12);
+                    p.moveTo(16.5f, 8.5f);
+                    p.lineTo(20, 12);
+                    p.lineTo(16.5f, 15.5f);
+                    break;
+                case TRASH:
+                    p.moveTo(4.5f, 6.8f);
+                    p.lineTo(19.5f, 6.8f);
+                    p.moveTo(9.5f, 6.8f);
+                    p.lineTo(9.5f, 4.5f);
+                    p.lineTo(14.5f, 4.5f);
+                    p.lineTo(14.5f, 6.8f);
+                    p.moveTo(6.5f, 6.8f);
+                    p.lineTo(7.4f, 18.2f);
+                    p.cubicTo(7.5f, 19, 8.2f, 19.6f, 9, 19.6f);
+                    p.lineTo(15, 19.6f);
+                    p.cubicTo(15.8f, 19.6f, 16.5f, 19, 16.6f, 18.2f);
+                    p.lineTo(17.5f, 6.8f);
+                    p.moveTo(10.3f, 10.5f);
+                    p.lineTo(10.6f, 16);
+                    p.moveTo(13.7f, 10.5f);
+                    p.lineTo(13.4f, 16);
                     break;
                 case GOOGLE:
                     drawGoogle(canvas);
@@ -469,6 +837,12 @@ final class Ui {
             }
             canvas.drawPath(p, paint);
             canvas.restore();
+        }
+
+        private Paint fill() {
+            Paint f = new Paint(paint);
+            f.setStyle(Paint.Style.FILL);
+            return f;
         }
 
         /** Google's G, in its four colors. */

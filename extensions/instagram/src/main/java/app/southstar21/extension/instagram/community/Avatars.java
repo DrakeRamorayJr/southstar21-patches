@@ -1,12 +1,14 @@
 package app.southstar21.extension.instagram.community;
 
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
@@ -28,6 +30,12 @@ public final class Avatars {
         return COLORS[Math.floorMod(index, COUNT)];
     }
 
+    private static int lighten(int c, float t) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        return 0xFF000000 | (Math.round(r + (255 - r) * t) << 16) | (Math.round(g + (255 - g) * t) << 8)
+                | Math.round(b + (255 - b) * t);
+    }
+
     public static Drawable drawable(int index) {
         return new AvatarDrawable(Math.floorMod(index, COUNT));
     }
@@ -36,6 +44,7 @@ public final class Avatars {
         private final int index;
         private final Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float shadedFor = -1f;
 
         AvatarDrawable(int index) {
             this.index = index;
@@ -46,10 +55,22 @@ public final class Avatars {
         }
 
         @Override
+        protected void onBoundsChange(Rect bounds) {
+            shadedFor = -1f;
+        }
+
+        @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
             float size = Math.min(b.width(), b.height());
             float cx = b.exactCenterX(), cy = b.exactCenterY();
+            if (shadedFor != size) {
+                // Like the menu's patch icons: a soft fall from a lighter top to the color, no glass.
+                shadedFor = size;
+                int c = COLORS[index];
+                disc.setShader(new LinearGradient(0, cy - size / 2f, 0, cy - size / 2f + size * 0.75f,
+                        lighten(c, 0.28f), c, Shader.TileMode.CLAMP));
+            }
             canvas.drawCircle(cx, cy, size / 2f, disc);
             canvas.save();
             // The sign in a 24 unit box, 62% of the disc.
