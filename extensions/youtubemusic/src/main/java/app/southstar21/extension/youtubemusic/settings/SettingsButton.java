@@ -12,6 +12,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 
 import java.lang.ref.WeakReference;
 
@@ -23,6 +25,9 @@ import app.southstar21.extension.youtubemusic.liquidglass.LiquidGlassNavBarPatch
  * southstar21 Patches menu. It's a custom view of the bar (a Toolbar) placed at its end, so the
  * Toolbar lays it out next to its menu and never removes it; the menu items themselves are
  * rebuilt by YouTube Music now and then.
+ * <p>
+ * Long-pressing the YouTube Music logo at the bar's start opens the menu too, so the button can
+ * be switched off to save room (see {@link Settings#menuButton()}).
  */
 @SuppressLint("ViewConstructor")
 public final class SettingsButton extends View {
@@ -69,15 +74,58 @@ public final class SettingsButton extends View {
                             toolbar.getViewTreeObserver().removeOnGlobalLayoutListener(this);
                             return;
                         }
-                        if (!hasButton(toolbar)) add(activity, toolbar);
+                        sync(activity, toolbar);
                     }
                 });
             }
-            if (!hasButton(toolbar)) add(activity, toolbar);
+            sync(activity, toolbar);
         } catch (Throwable t) {
             Log.e(YouTubeMusicHooks.TAG, "Settings button failed", t);
         }
     }
+
+    /** Re-checks the button and the logo after the setting changed. */
+    public static void refresh(Activity activity) {
+        ViewGroup toolbar = watchedToolbar.get();
+        if (toolbar != null) sync(activity, toolbar);
+    }
+
+    /** The button there or not, as set; the logo opening the menu on a long press either way. */
+    private static void sync(Activity activity, ViewGroup toolbar) {
+        boolean shown = Settings.menuButton();
+        boolean has = hasButton(toolbar);
+        if (shown && !has) add(activity, toolbar);
+        else if (!shown && has) remove(toolbar);
+        hookLogo(activity, toolbar);
+    }
+
+    private static void remove(ViewGroup toolbar) {
+        for (int i = toolbar.getChildCount() - 1; i >= 0; i--) {
+            if (toolbar.getChildAt(i) instanceof SettingsButton) toolbar.removeViewAt(i);
+        }
+    }
+
+    /**
+     * The Toolbar's logo: an image without an id among the bar's own children (the up button is
+     * an ImageButton). A long press on it opens the menu.
+     */
+    private static void hookLogo(Activity activity, ViewGroup toolbar) {
+        for (int i = 0; i < toolbar.getChildCount(); i++) {
+            View child = toolbar.getChildAt(i);
+            if (!(child instanceof ImageView) || child instanceof ImageButton || child.getId() != View.NO_ID) continue;
+            if (hookedLogos.containsKey(child)) return;
+            hookedLogos.put(child, Boolean.TRUE);
+            child.setOnLongClickListener(v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                SettingsMenu.show(activity);
+                return true;
+            });
+            return;
+        }
+    }
+
+    /** Logos whose long press is set. */
+    private static final java.util.Map<View, Boolean> hookedLogos = new java.util.WeakHashMap<>();
 
     private static boolean hasButton(ViewGroup toolbar) {
         for (int i = 0; i < toolbar.getChildCount(); i++) {
