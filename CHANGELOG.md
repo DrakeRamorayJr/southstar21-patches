@@ -1,3 +1,9 @@
+## [1.7.0-dev.12](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.11...v1.7.0-dev.12) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **Instagram:** Leave "Instagram -" out of patch names in the in-app changelog ([ac92a99](https://github.com/southstar21dev/southstar21-patches/commit/ac92a99bf60f124a1fafe9b5d9db0fb834c80049))
+
 ## [1.7.0-dev.11](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.10...v1.7.0-dev.11) (2026-12-06)
 
 ### 🐛 Bug Fixes
