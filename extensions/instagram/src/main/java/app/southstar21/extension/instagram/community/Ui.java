@@ -96,12 +96,30 @@ final class Ui {
 
     /** The page's big title on the left, with a line under it if given. */
     View title(String title, String sub) {
+        return title(title, sub, false);
+    }
+
+    /** A page's big title and the line under it, with the "Beta" badge after the title when {@code beta}. */
+    View title(String title, String sub, boolean beta) {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(8), dp(4), dp(8), dp(6));
         TextView t = Fluid.title(activity, title, p);
         t.setTag("bar_anchor");
-        box.addView(t);
+        if (beta) {
+            LinearLayout line = new LinearLayout(activity);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0f);
+            badgeLp.leftMargin = dp(8);
+            line.addView(Fluid.betaBadge(activity, p), badgeLp);
+            box.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            box.addView(t);
+        }
         if (sub != null) {
             TextView s = text(sub, 14, text2, false);
             s.setPadding(0, dp(6), 0, 0);

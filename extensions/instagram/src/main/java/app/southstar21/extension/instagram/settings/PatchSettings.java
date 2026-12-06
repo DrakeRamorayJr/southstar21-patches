@@ -132,6 +132,15 @@ public final class PatchSettings {
         return this;
     }
 
+    /** Still being worked on: the menu shows a "Beta" badge by its name. */
+    public boolean beta;
+
+    /** Marks the patch as a beta: a "Beta" badge by its name on its menu row and page. */
+    public PatchSettings beta() {
+        beta = true;
+        return this;
+    }
+
     /** Sets the icon shown for this patch. */
     public PatchSettings icon(Icons.Glyph glyph, int color) {
         this.glyph = glyph;

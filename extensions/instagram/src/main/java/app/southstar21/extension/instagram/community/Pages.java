@@ -104,7 +104,7 @@ public final class Pages {
         Ui ui = new Ui(activity);
         LinearLayout list = ui.list();
         list.addView(ui.title("Community", "Glass bar themes made by other people: try them on your bar, add "
-                + "the ones you like and share your own builds."));
+                + "the ones you like and share your own builds.", true));
         LinearLayout card = ui.card();
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(22));
@@ -187,7 +187,7 @@ public final class Pages {
 
     private View gallery() {
         LinearLayout list = ui.list();
-        list.addView(ui.title("Community", "Give your bar a new look today."));
+        list.addView(ui.title("Community", "Give your bar a new look today.", true));
 
         // Search: a theme's name or a whole code.
         list.addView(searchField(), sized(ViewGroup.LayoutParams.MATCH_PARENT, 48, 14));

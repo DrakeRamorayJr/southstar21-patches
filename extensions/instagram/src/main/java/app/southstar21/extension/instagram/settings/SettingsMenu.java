@@ -1172,9 +1172,9 @@ public final class SettingsMenu {
         list.addView(homeHeading("Community"));
         LinearLayout community = homeCard();
         community.addView(homeRow(PatchIcons.tile(Icons.Glyph.COMMUNITY, PURPLE, density, 34), true, "Community",
-                app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
+                true, app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
                         ? "Glass themes from other people" : "Glass themes from other people. Needs its patch.",
-                "Beta", p.text, true, this::openCommunity));
+                null, p.text, true, this::openCommunity));
         list.addView(community);
 
         List<PatchSettings> patches = Settings.includedPatches();
@@ -1194,7 +1194,7 @@ public final class SettingsMenu {
             for (int i = 0; i < patches.size(); i++) {
                 PatchSettings patch = patches.get(i);
                 if (i > 0) patchCard.addView(homeDivider(true));
-                patchCard.addView(homeRow(PatchIcons.tile(patch, density, 34), true, patch.title,
+                patchCard.addView(homeRow(PatchIcons.tile(patch, density, 34), true, patch.title, patch.beta,
                         shortDescription(patch), patch.enabled.get() ? "On" : "Off", p.text, true, () -> {
                             if (patch.studioIsPage) openStudio(patch, null);
                             else push(() -> buildPatchPage(patch), true);
@@ -1316,6 +1316,12 @@ public final class SettingsMenu {
      */
     private View homeRow(android.graphics.drawable.Drawable iconDrawable, boolean tile, String title, String sub,
                          String value, int titleColor, boolean chevron, Runnable onClick) {
+        return homeRow(iconDrawable, tile, title, false, sub, value, titleColor, chevron, onClick);
+    }
+
+    /** A home row, with a "Beta" badge after its name when {@code beta}. */
+    private View homeRow(android.graphics.drawable.Drawable iconDrawable, boolean tile, String title, boolean beta,
+                         String sub, String value, int titleColor, boolean chevron, Runnable onClick) {
         Fluid.Palette p = pal();
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1334,7 +1340,7 @@ public final class SettingsMenu {
         TextView name = Fluid.text(activity, title, 16, titleColor, Fluid.BOLD);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        words.addView(name);
+        words.addView(beta ? withBetaBadge(name) : name);
         if (!TextUtils.isEmpty(sub)) {
             TextView line = Fluid.text(activity, sub, 13, p.sub, Typeface.DEFAULT);
             line.setSingleLine(true);
@@ -1671,7 +1677,7 @@ public final class SettingsMenu {
 
     private View buildPatchPage(PatchSettings patch) {
         LinearLayout list = pageList();
-        list.addView(bigTitle(patch.title, patch.description));
+        list.addView(bigTitle(patch.title, patch.description, patch.beta));
 
         List<View> dependent = new ArrayList<>();
 
@@ -2316,12 +2322,7 @@ public final class SettingsMenu {
 
         if (!TextUtils.isEmpty(status)) {
             boolean beta = "Beta".equals(status);
-            TextView value = Fluid.text(activity, status, beta ? 12 : 14, beta ? p.accent : p.sub,
-                    beta ? Fluid.BOLD : Typeface.DEFAULT);
-            if (beta) {
-                value.setBackground(Fluid.pill((p.accent & 0x00FFFFFF) | 0x1F000000));
-                value.setPadding(dp(9), dp(4), dp(9), dp(4));
-            }
+            TextView value = beta ? betaBadge() : Fluid.text(activity, status, 14, p.sub, Typeface.DEFAULT);
             LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             valueLp.leftMargin = dp(10);
@@ -3488,13 +3489,18 @@ public final class SettingsMenu {
 
     /** The page's big bold title on the left, with a line under it. */
     private View bigTitle(String title, String sub) {
+        return bigTitle(title, sub, false);
+    }
+
+    /** A page's big title and the line under it, with a "Beta" badge after the title when {@code beta}. */
+    private View bigTitle(String title, String sub, boolean beta) {
         Fluid.Palette p = pal();
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(8), dp(4), dp(8), dp(6));
         TextView name = Fluid.title(activity, title, p);
         name.setTag("bar_anchor");
-        box.addView(name);
+        box.addView(beta ? withBetaBadge(name) : name);
         if (!TextUtils.isEmpty(sub)) {
             TextView line = Fluid.text(activity, sub, 14, p.sub, Typeface.DEFAULT);
             line.setLineSpacing(0, 1.2f);
@@ -3502,6 +3508,28 @@ public final class SettingsMenu {
             box.addView(line);
         }
         return box;
+    }
+
+    private TextView betaBadge() {
+        return Fluid.betaBadge(activity, pal());
+    }
+
+    /**
+     * {@code name} with a "Beta" badge after it on the same line. The name gives way (ellipsizes)
+     * before the badge does.
+     */
+    private View withBetaBadge(TextView name) {
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0f);
+        badgeLp.leftMargin = dp(8);
+        line.addView(betaBadge(), badgeLp);
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return line;
     }
 
     private LinearLayout rowContainer(int minHeight) {
