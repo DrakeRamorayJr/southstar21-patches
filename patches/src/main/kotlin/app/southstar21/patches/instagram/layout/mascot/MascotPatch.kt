@@ -14,7 +14,7 @@ val mascotPatch = bytecodePatch(
     description = "Beta. Adds a little drawn friend to the tab bar. It follows your finger, naps when you stop, " +
         "catches your likes and can be petted, thrown and tucked away. " +
         "Off until you switch it on in the settings.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 

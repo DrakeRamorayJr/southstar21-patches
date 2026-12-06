@@ -1,3 +1,9 @@
+## [1.7.2-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.1...v1.7.2-dev.1) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **Instagram - Mascot:** Include it by default in Morphe Manager ([297182a](https://github.com/southstar21dev/southstar21-patches/commit/297182a09cb7490298b8d1f685d5a936911eb4d7))
+
 ## [1.7.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0...v1.7.1) (2026-12-06)
 
 ### 🐛 Bug Fixes

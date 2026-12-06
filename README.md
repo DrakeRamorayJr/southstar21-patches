@@ -83,7 +83,7 @@
 ## Patches
 
 <!-- PATCHES_START -->
-**[v1.7.1](https://github.com/southstar21dev/southstar21-patches/releases/tag/v1.7.1)**, 19 patches. Click a patch for its settings and how it works.
+**[v1.7.2-dev.1](https://github.com/southstar21dev/southstar21-patches/releases/tag/v1.7.2-dev.1)**, 19 patches. Click a patch for its settings and how it works.
 
 <details open>
 <summary><b>Instagram</b>&nbsp;&nbsp;10 patches, 457.0.0.55.73</summary>
@@ -98,7 +98,7 @@
 | [Hide ads](#hide-ads) | Removes sponsored posts, stories and reels, and ad units in the home feed. Each part can be switched off in the settings. | Yes |
 | [Hide navigation buttons](#hide-navigation-buttons) | Adds settings to hide Search, Reels, Create, Messages and other tabs from the bottom bar. Every tab stays until you hide it in the settings. | Yes |
 | [Liquid Glass navigation bar](#liquid-glass-navigation-bar-instagram) | Turns the bottom tab bar into a floating iOS 26 style Liquid Glass pill with live background blur and edge refraction. Refraction needs Android 13+, blur needs Android 12+, older versions get a tinted pill. | Yes |
-| [Mascot](#mascot) | Beta. Adds a little drawn friend to the tab bar. It follows your finger, naps when you stop, catches your likes and can be petted, thrown and tucked away. Off until you switch it on in the settings. | No |
+| [Mascot](#mascot) | Beta. Adds a little drawn friend to the tab bar. It follows your finger, naps when you stop, catches your likes and can be petted, thrown and tucked away. Off until you switch it on in the settings. | Yes |
 | [Remove build expired popup](#remove-build-expired-popup) | Removes the popup that appears after a while, when the app version ages. | Yes |
 | [View profile picture](#view-profile-picture) | Adds a button on the profile picture of profile pages that shows the profile picture in full resolution and saves it to the gallery. | Yes |
 
@@ -278,7 +278,7 @@ Community talks to the southstar21 Patches server ([southstar21-patches-communit
 
 ### Mascot
 
-Beta, off by default: select it in Morphe Manager, then switch it on in the settings menu. A little drawn friend that lives on the tab bar.
+Beta. It's included by default, and stays out of sight until you switch it on in the settings menu. A little drawn friend that lives on the tab bar.
 
 - **Five characters** (Mochi, Bitsy, Bean, Boo and Loaf) in seven colors, with a few things to wear. The first time it's switched on, a hello sheet lets you pick one and name it.
 - **Three homes:** on the tab bar (it hops to the tab you open and rides the bar as it shrinks), a floating bubble tucked into the screen edge, or along the edges.
