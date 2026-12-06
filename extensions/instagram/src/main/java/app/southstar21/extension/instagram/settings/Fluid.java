@@ -160,6 +160,25 @@ public final class Fluid {
         return d;
     }
 
+    /** The color of the "Beta" badge. */
+    public static final int BETA = 0xFFE8590C;
+
+    /**
+     * The one "Beta" badge, wherever a beta is named (menu rows, page titles, sheets): orange
+     * words on a faint orange pill, the words lighter in the dark.
+     */
+    public static TextView betaBadge(Context context, Palette p) {
+        int ink = p.dark ? Color.rgb(Color.red(BETA) + (255 - Color.red(BETA)) * 35 / 100,
+                Color.green(BETA) + (255 - Color.green(BETA)) * 35 / 100,
+                Color.blue(BETA) + (255 - Color.blue(BETA)) * 35 / 100) : BETA;
+        TextView badge = text(context, "Beta", 12, ink, BOLD);
+        badge.setLineSpacing(0, 1f);
+        badge.setSingleLine(true);
+        badge.setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 4));
+        badge.setBackground(pill((BETA & 0x00FFFFFF) | (p.dark ? 0x33000000 : 0x1F000000)));
+        return badge;
+    }
+
     public static GradientDrawable pill(int color) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);

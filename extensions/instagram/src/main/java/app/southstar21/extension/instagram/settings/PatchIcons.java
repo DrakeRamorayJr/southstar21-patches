@@ -74,6 +74,11 @@ public final class PatchIcons {
                 + "<path d=\"M10.4 19.2c.6-3.3 2.7-5.2 5.2-5.2s4.6 1.9 5.2 5.2z\" fill=\"w\"/>"
                 + "<circle cx=\"8.8\" cy=\"9.4\" r=\"3.5\" fill=\"W\"/>"
                 + "<path d=\"M2.8 20.6c.7-3.7 3.1-5.8 6-5.8s5.3 2.1 6 5.8z\" fill=\"W\"/>");
+        TILES.put(Icons.Glyph.MASCOT, "<rect x=\"5.2\" y=\"19.8\" width=\"13.6\" height=\"1.8\" rx=\".9\" fill=\"w\"/>"
+                + "<path d=\"M4.6 17c-.4-6.2 3-10.6 7.4-10.6s7.8 4.4 7.4 10.6c-.1 1.4-1.1 2.2-2.4 2.2H7c-1.3 0-2.3-.8-2.4-2.2z\" fill=\"W\"/>"
+                + "<circle cx=\"9.5\" cy=\"12.4\" r=\"1.35\" fill=\"C\"/><circle cx=\"14.5\" cy=\"12.4\" r=\"1.35\" fill=\"C\"/>"
+                + "<path d=\"M10.9 15.2c.6.5 1.6.5 2.2 0\" stroke=\"C\" stroke-width=\"1.4\"/>"
+                + "<circle cx=\"18.8\" cy=\"5\" r=\"1.7\" fill=\"w\"/>");
         // The rest, in the same style.
         TILES.put(Icons.Glyph.PATCH, "<rect x=\"3.4\" y=\"3.4\" width=\"17.2\" height=\"17.2\" rx=\"5.6\" fill=\"w\"/>"
                 + "<path d=\"M12 7.6v8.8M7.6 12h8.8\" stroke=\"W\" stroke-width=\"3\"/>");

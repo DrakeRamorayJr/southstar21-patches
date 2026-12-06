@@ -140,7 +140,7 @@ final class Sheets {
         titleRow.setGravity(Gravity.CENTER);
         titleRow.setPadding(0, ui.dp(14), 0, 0);
         titleRow.addView(ui.text("Community", 22, ui.text1, true));
-        TextView beta = ui.pill("Beta", Ui.ORANGE);
+        TextView beta = app.southstar21.extension.instagram.settings.Fluid.betaBadge(ui.activity, ui.p);
         LinearLayout.LayoutParams betaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         betaLp.leftMargin = ui.dp(8);

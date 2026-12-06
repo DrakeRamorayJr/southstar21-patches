@@ -64,6 +64,13 @@ public final class LineIcons {
                 {"liquid_glass_shrunk_size", "size"},
                 {"glass_look_same", "layers"}, {"glass_look_share_buttons", "buttons"},
                 {"glass_look_comments_field", "message"},
+                // Mascot
+                {"mascot_character", "person"}, {"mascot_hue", "palette"}, {"mascot_wear", "sparkle"},
+                {"mascot_size", "size"}, {"mascot_name", "type"}, {"mascot_home", "home"},
+                {"mascot_in_reels", "reels"}, {"mascot_bounce", "bolt"}, {"mascot_follow_range", "expand"},
+                {"mascot_chattiness", "message"}, {"mascot_follows_finger", "touch"}, {"mascot_runs", "scroll"},
+                {"mascot_nap_after", "moon"}, {"mascot_likes", "heart"}, {"mascot_reels_yawn", "hourglass"},
+                {"mascot_reels_minutes", "timer"},
                 // The menu's own
                 {"show_whats_new", "sparkle"},
         };

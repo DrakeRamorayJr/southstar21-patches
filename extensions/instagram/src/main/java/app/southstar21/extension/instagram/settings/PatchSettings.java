@@ -14,7 +14,8 @@ import java.util.concurrent.Callable;
 public final class PatchSettings {
     public final String title;
     public final String description;
-    public final BooleanSetting enabled;
+    /** The patch's switch. Not final only so {@link #switchesLive()} can swap it while the patch is set up. */
+    public BooleanSetting enabled;
     /** Every setting, in page order. */
     public final List<Setting> settings;
     /** The settings as shown on the patch's page. */
@@ -120,6 +121,24 @@ public final class PatchSettings {
     public PatchSettings(String key, String title, String description, Callable<Boolean> included,
                          Setting... settings) {
         this(key, title, description, included, new SettingsGroup(null, settings));
+    }
+
+    /**
+     * The patch starts and stops while the app runs, so its switch doesn't ask for a restart.
+     * Call it while setting the patch up, before anything reads {@link #enabled}.
+     */
+    public PatchSettings switchesLive() {
+        enabled = new BooleanSetting(enabled.key, enabled.title, enabled.summary, false, enabled::getDefault);
+        return this;
+    }
+
+    /** Still being worked on: the menu shows a "Beta" badge by its name. */
+    public boolean beta;
+
+    /** Marks the patch as a beta: a "Beta" badge by its name on its menu row and page. */
+    public PatchSettings beta() {
+        beta = true;
+        return this;
     }
 
     /** Sets the icon shown for this patch. */
@@ -236,6 +255,23 @@ public final class PatchSettings {
         return all;
     }
 
+    /**
+     * What "Reset to defaults" on the patch's page puts back: {@link #allSettings()} without the
+     * patch's own switch, which only the user turns on or off.
+     */
+    public List<Setting> pageSettings() {
+        List<Setting> all = allSettings();
+        all.remove(enabled);
+        return all;
+    }
+
+    /** Forgets every stored value of this patch but its on/off switch, for "Reset to defaults" on its page. */
+    public void resetSettings() {
+        for (Setting s : settings) s.reset();
+        for (Setting s : unlisted) s.reset();
+        resetCustomization();
+    }
+
     /** Forgets every stored value of the customization page. */
     public void resetCustomization() {
         for (Setting s : customizeSettings) s.reset();
@@ -257,8 +293,6 @@ public final class PatchSettings {
     /** Forgets every stored value of this patch, including the on/off switch. */
     public void reset() {
         enabled.reset();
-        for (Setting s : settings) s.reset();
-        for (Setting s : unlisted) s.reset();
-        resetCustomization();
+        resetSettings();
     }
 }

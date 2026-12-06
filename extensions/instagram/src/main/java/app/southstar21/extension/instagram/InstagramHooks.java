@@ -13,6 +13,7 @@ import java.util.WeakHashMap;
 
 import app.southstar21.extension.instagram.compat.Compatibility;
 import app.southstar21.extension.instagram.consciousgate.ConsciousGatePatch;
+import app.southstar21.extension.instagram.mascot.MascotPatch;
 import app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch;
 import app.southstar21.extension.instagram.settings.ProfileSettingsButton;
 import app.southstar21.extension.instagram.settings.RestartSplash;
@@ -115,6 +116,9 @@ public final class InstagramHooks {
             }
             if (ConsciousGatePatch.SETTINGS.isActive()) {
                 ConsciousGatePatch.onMainActivityFocusChanged(activity);
+            }
+            if (MascotPatch.SETTINGS.isIncluded()) {
+                MascotPatch.onMainActivityFocusChanged(activity);
             }
             Compatibility.checkOnLaunch(activity);
             Compatibility.onFocus(activity);

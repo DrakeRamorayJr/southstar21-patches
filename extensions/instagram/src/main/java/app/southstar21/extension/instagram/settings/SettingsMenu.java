@@ -151,6 +151,16 @@ public final class SettingsMenu {
 
     private boolean startOnChangelog;
 
+    /** Opens the menu on {@code patch}'s page, with the patch list behind it. */
+    public static void showPatch(Activity activity, PatchSettings patch) {
+        Settings.init(activity);
+        SettingsMenu menu = new SettingsMenu(activity);
+        menu.startOnPatch = patch;
+        menu.open(false);
+    }
+
+    private PatchSettings startOnPatch;
+
     /** Opens the menu on the Compatibility page, with the patch list behind it. */
     public static void showCompatibility(Activity activity) {
         Settings.init(activity);
@@ -268,7 +278,13 @@ public final class SettingsMenu {
         push(this::buildPatchList, false);
         if (compatibility) push(this::buildCompatibilityPage, false);
         if (startOnChangelog) push(this::buildChangelogPage, false);
+        if (startOnPatch != null) {
+            PatchSettings patch = startOnPatch;
+            push(() -> buildPatchPage(patch), false);
+        }
         root.setAlpha(0f);
+        // Recreated under it (a new system theme): the menu goes with its activity, not leaked.
+        BottomSheet.dismissWithActivity(activity, dialog);
         dialog.show();
         updateBackCallback();
         root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -1156,9 +1172,9 @@ public final class SettingsMenu {
         list.addView(homeHeading("Community"));
         LinearLayout community = homeCard();
         community.addView(homeRow(PatchIcons.tile(Icons.Glyph.COMMUNITY, PURPLE, density, 34), true, "Community",
-                app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
+                true, app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
                         ? "Glass themes from other people" : "Glass themes from other people. Needs its patch.",
-                "Beta", p.text, true, this::openCommunity));
+                null, p.text, true, this::openCommunity));
         list.addView(community);
 
         List<PatchSettings> patches = Settings.includedPatches();
@@ -1178,7 +1194,7 @@ public final class SettingsMenu {
             for (int i = 0; i < patches.size(); i++) {
                 PatchSettings patch = patches.get(i);
                 if (i > 0) patchCard.addView(homeDivider(true));
-                patchCard.addView(homeRow(PatchIcons.tile(patch, density, 34), true, patch.title,
+                patchCard.addView(homeRow(PatchIcons.tile(patch, density, 34), true, patch.title, patch.beta,
                         shortDescription(patch), patch.enabled.get() ? "On" : "Off", p.text, true, () -> {
                             if (patch.studioIsPage) openStudio(patch, null);
                             else push(() -> buildPatchPage(patch), true);
@@ -1204,7 +1220,7 @@ public final class SettingsMenu {
             app.addView(homeRow(PatchIcons.line("reset", red, density, 22), false, "Reset all settings", null, null,
                     red, false, () -> confirm(
                             "Reset all settings?",
-                            "Every patch goes back to its defaults and is switched on.",
+                            "Every patch goes back to its defaults, switched on or off as it comes.",
                             "Reset", () -> {
                                 for (PatchSettings patch : patches) patch.reset();
                                 markRestartNeeded();
@@ -1300,6 +1316,12 @@ public final class SettingsMenu {
      */
     private View homeRow(android.graphics.drawable.Drawable iconDrawable, boolean tile, String title, String sub,
                          String value, int titleColor, boolean chevron, Runnable onClick) {
+        return homeRow(iconDrawable, tile, title, false, sub, value, titleColor, chevron, onClick);
+    }
+
+    /** A home row, with a "Beta" badge after its name when {@code beta}. */
+    private View homeRow(android.graphics.drawable.Drawable iconDrawable, boolean tile, String title, boolean beta,
+                         String sub, String value, int titleColor, boolean chevron, Runnable onClick) {
         Fluid.Palette p = pal();
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1318,7 +1340,7 @@ public final class SettingsMenu {
         TextView name = Fluid.text(activity, title, 16, titleColor, Fluid.BOLD);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        words.addView(name);
+        words.addView(beta ? withBetaBadge(name) : name);
         if (!TextUtils.isEmpty(sub)) {
             TextView line = Fluid.text(activity, sub, 13, p.sub, Typeface.DEFAULT);
             line.setSingleLine(true);
@@ -1655,7 +1677,7 @@ public final class SettingsMenu {
 
     private View buildPatchPage(PatchSettings patch) {
         LinearLayout list = pageList();
-        list.addView(bigTitle(patch.title, patch.description));
+        list.addView(bigTitle(patch.title, patch.description, patch.beta));
 
         List<View> dependent = new ArrayList<>();
 
@@ -1710,12 +1732,13 @@ public final class SettingsMenu {
         addGroups(list, patch, patch.groups, dependent, false);
         setEnabled(dependent, patch.enabled.get());
 
-        // Nothing to mark or reset on a page that's only the patch's own switch.
-        if (patch.allSettings().size() > 1) {
+        // Nothing to mark or reset on a page that's only the patch's own switch. The reset leaves
+        // that switch as it is: a patch that's off by default isn't turned off by it.
+        if (!patch.pageSettings().isEmpty()) {
             list.addView(footnote("A dot marks a setting you changed from its default. Long press a row to reset "
                     + "just that one."));
-            View reset = pillButton("Reset to defaults", false, () -> resetWithUndo(patch.allSettings(),
-                    patch.title + " reset to defaults", patch::reset, true));
+            View reset = pillButton("Reset to defaults", false, () -> resetWithUndo(patch.pageSettings(),
+                    patch.title + " reset to defaults", patch::resetSettings));
             LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
             resetLp.topMargin = dp(18);
             list.addView(reset, resetLp);
@@ -1740,7 +1763,7 @@ public final class SettingsMenu {
         View reset = pillButton("Reset to defaults", false, () -> resetWithUndo(page.settings,
                 page.title + " reset to defaults", () -> {
                     for (Setting setting : page.settings) setting.reset();
-                }, false));
+                }));
         LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         resetLp.topMargin = dp(22);
         list.addView(reset, resetLp);
@@ -2299,12 +2322,7 @@ public final class SettingsMenu {
 
         if (!TextUtils.isEmpty(status)) {
             boolean beta = "Beta".equals(status);
-            TextView value = Fluid.text(activity, status, beta ? 12 : 14, beta ? p.accent : p.sub,
-                    beta ? Fluid.BOLD : Typeface.DEFAULT);
-            if (beta) {
-                value.setBackground(Fluid.pill((p.accent & 0x00FFFFFF) | 0x1F000000));
-                value.setPadding(dp(9), dp(4), dp(9), dp(4));
-            }
+            TextView value = beta ? betaBadge() : Fluid.text(activity, status, 14, p.sub, Typeface.DEFAULT);
             LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             valueLp.leftMargin = dp(10);
@@ -3277,6 +3295,8 @@ public final class SettingsMenu {
         undo.setBackground(Fluid.pill(p.dark ? 0x26FFFFFF : 0xE6FFFFFF));
         undo.setOnClickListener(v -> {
             Runnable action = undoAction;
+            // Taken first: a second tap while the bar fades out does nothing.
+            undoAction = null;
             hideUndo();
             if (action != null) action.run();
         });
@@ -3287,7 +3307,26 @@ public final class SettingsMenu {
         return glass;
     }
 
-    /** Shows {@code message} with an Undo button for four seconds. */
+    /**
+     * How long the Undo bar stays. Four seconds was too short to read the bar and reach for its
+     * button, so a late tap found it gone and the reset stayed. Longer still if the phone's
+     * accessibility settings ask for more time to act.
+     */
+    private int undoTimeoutMs() {
+        int base = 8000;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager am = (android.view.accessibility.AccessibilityManager)
+                    activity.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (am != null) {
+                return Math.max(base, am.getRecommendedTimeoutMillis(base,
+                        android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
+                                | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS));
+            }
+        }
+        return base;
+    }
+
+    /** Shows {@code message} with an Undo button for {@link #undoTimeoutMs()}. */
     private void showUndo(String message, Runnable undo) {
         undoAction = undo;
         // As far in from the sides as the restart bar.
@@ -3304,16 +3343,32 @@ public final class SettingsMenu {
         undoBar.setAlpha(0f);
         undoBar.setTranslationY(dp(24));
         undoBar.animate().translationY(0f).alpha(1f).setDuration(320).setInterpolator(SHEET_EASE).start();
-        root.postDelayed(hideUndoLater, 4000);
+        root.postDelayed(hideUndoLater, undoTimeoutMs());
     }
 
     private void hideUndo() {
         root.removeCallbacks(hideUndoLater);
-        undoAction = null;
-        if (undoBar.getVisibility() != View.VISIBLE) return;
+        if (undoBar.getVisibility() != View.VISIBLE) {
+            undoAction = null;
+            return;
+        }
+        // Undo still works while the bar is fading out: it's on screen, so a tap on it counts.
+        // Showing it again cancels this, end action included.
         undoBar.animate().cancel();
         undoBar.animate().translationY(dp(24)).alpha(0f).setDuration(220).setInterpolator(SHEET_EASE)
-                .withEndAction(() -> undoBar.setVisibility(View.GONE)).start();
+                .withEndAction(() -> {
+                    undoAction = null;
+                    undoBar.setVisibility(View.GONE);
+                }).start();
+    }
+
+    /**
+     * Saves a text field that's being edited, as leaving it does. Rebuilding the page takes the
+     * field away, and losing focus then would save its text over what was just reset or restored.
+     */
+    private void commitFocusedEdit() {
+        View focused = root == null ? null : root.findFocus();
+        if (focused != null) focused.clearFocus();
     }
 
     /** Keeps the Undo bar above the restart banner when both show. */
@@ -3331,12 +3386,13 @@ public final class SettingsMenu {
      * Resets {@code settings} right away, without asking first, and offers to undo it: their
      * stored values are kept until the Undo bar goes.
      */
-    private void resetWithUndo(List<Setting> settings, String message, Runnable reset, boolean patchSwitch) {
+    private void resetWithUndo(List<Setting> settings, String message, Runnable reset) {
+        commitFocusedEdit();
         boolean anyChanged = false;
         for (Setting s : settings) {
             if (s.isChanged()) anyChanged = true;
         }
-        if (!anyChanged && !patchSwitch) {
+        if (!anyChanged) {
             Toast.makeText(activity, "Everything here is already at its default.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -3347,6 +3403,7 @@ public final class SettingsMenu {
         for (Map.Entry<Setting, Object> e : before.entrySet()) trackChange(e.getKey(), e.getValue(), currentValue(e.getKey()));
         replaceTop();
         showUndo(message, () -> {
+            commitFocusedEdit();
             Map<Setting, Object> reset2 = restartValues(settings);
             snapshot.restore();
             for (Map.Entry<Setting, Object> e : reset2.entrySet()) trackChange(e.getKey(), e.getValue(), currentValue(e.getKey()));
@@ -3432,13 +3489,18 @@ public final class SettingsMenu {
 
     /** The page's big bold title on the left, with a line under it. */
     private View bigTitle(String title, String sub) {
+        return bigTitle(title, sub, false);
+    }
+
+    /** A page's big title and the line under it, with a "Beta" badge after the title when {@code beta}. */
+    private View bigTitle(String title, String sub, boolean beta) {
         Fluid.Palette p = pal();
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(8), dp(4), dp(8), dp(6));
         TextView name = Fluid.title(activity, title, p);
         name.setTag("bar_anchor");
-        box.addView(name);
+        box.addView(beta ? withBetaBadge(name) : name);
         if (!TextUtils.isEmpty(sub)) {
             TextView line = Fluid.text(activity, sub, 14, p.sub, Typeface.DEFAULT);
             line.setLineSpacing(0, 1.2f);
@@ -3446,6 +3508,28 @@ public final class SettingsMenu {
             box.addView(line);
         }
         return box;
+    }
+
+    private TextView betaBadge() {
+        return Fluid.betaBadge(activity, pal());
+    }
+
+    /**
+     * {@code name} with a "Beta" badge after it on the same line. The name gives way (ellipsizes)
+     * before the badge does.
+     */
+    private View withBetaBadge(TextView name) {
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0f);
+        badgeLp.leftMargin = dp(8);
+        line.addView(betaBadge(), badgeLp);
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return line;
     }
 
     private LinearLayout rowContainer(int minHeight) {

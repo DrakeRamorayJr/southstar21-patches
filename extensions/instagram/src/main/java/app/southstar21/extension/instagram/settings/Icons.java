@@ -47,6 +47,8 @@ public final class Icons {
         NEWS,
         /** Two people, for the community. */
         COMMUNITY,
+        /** A round little creature with two eyes, for the mascot. */
+        MASCOT,
     }
 
     /** A white glyph on a rounded square filled with a soft gradient of {@code color}. */
@@ -246,6 +248,18 @@ public final class Icons {
                     path.moveTo(s * 0.66f, s * 0.56f);
                     path.cubicTo(s * 0.74f, s * 0.56f, s * 0.8f, s * 0.62f, s * 0.8f, s * 0.75f);
                     canvas.drawPath(path, stroke);
+                    break;
+                }
+                case MASCOT: {
+                    // A round little body sitting on a flat base, with two eyes.
+                    path.reset();
+                    path.moveTo(s * 0.25f, s * 0.72f);
+                    path.cubicTo(s * 0.22f, s * 0.42f, s * 0.34f, s * 0.26f, s * 0.5f, s * 0.26f);
+                    path.cubicTo(s * 0.66f, s * 0.26f, s * 0.78f, s * 0.42f, s * 0.75f, s * 0.72f);
+                    path.close();
+                    canvas.drawPath(path, stroke);
+                    canvas.drawCircle(s * 0.42f, s * 0.5f, s * 0.045f, solid);
+                    canvas.drawCircle(s * 0.58f, s * 0.5f, s * 0.045f, solid);
                     break;
                 }
                 case NEWS: {
