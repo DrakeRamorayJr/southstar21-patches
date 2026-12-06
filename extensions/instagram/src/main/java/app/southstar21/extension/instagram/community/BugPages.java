@@ -882,7 +882,7 @@ final class BugPages {
         LinearLayout fields = ui.card();
         fields.setPadding(0, ui.dp(6), 0, ui.dp(6));
         fields.addView(patchChooser(f));
-        View[] title = field("Title", "In a few words: what's wrong", f.title, false, 120, f.titleError, null,
+        View[] title = field("Title", "What goes wrong, and where", f.title, false, 120, f.titleError, null,
                 s -> f.title = s, () -> f.titleError = null);
         titleField = (EditText) title[1];
         titleErrorView = (TextView) title[2];
@@ -1570,8 +1570,8 @@ final class BugPages {
     /** Checks the form first: a title and what happened are needed, said next to their fields. */
     private void review(Form f) {
         String title = f.title.trim(), what = f.what.trim();
-        f.titleError = title.length() >= 3 ? null
-                : title.isEmpty() ? "Give it a title, a few words are enough." : "A little longer: at least 3 letters.";
+        f.titleError = Bugs.titleSaysEnough(title) ? null
+                : title.isEmpty() ? "Give it a title: what goes wrong, and where." : Bugs.TITLE_TOO_VAGUE;
         f.whatError = what.length() >= 10 ? null
                 : what.isEmpty() ? "Say what happened, and what you expected instead."
                 : "A little more, please: at least 10 characters.";
@@ -1789,7 +1789,7 @@ final class BugPages {
     private Bugs.Draft draft(Form f) {
         Bugs.Draft d = new Bugs.Draft();
         d.patch = f.patch;
-        d.title = f.title.trim();
+        d.title = Bugs.plainTitle(f.title);
         d.what = f.what.trim();
         d.steps = f.steps.trim();
         d.phone = f.phoneOn ? f.phone : null;
