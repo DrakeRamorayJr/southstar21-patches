@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.regex.Pattern;
 
 import app.southstar21.extension.instagram.settings.Settings;
 
@@ -303,12 +304,46 @@ final class Bugs {
 
     // region The report as sent
 
+    /** A title has to say something: "Button" doesn't. The server asks for the same. */
+    static final int TITLE_MIN_WORDS = 3, TITLE_MIN_CHARS = 12;
+    static final String TITLE_TOO_VAGUE =
+            "Say what goes wrong and where, in at least 3 words, like “Tab bar covers the keyboard”.";
+
+    private static final Pattern BUG_PREFIX = Pattern.compile("^(?i)(bug\\s*:\\s*)+");
+
+    /**
+     * The title without a "bug:" typed at its start: the server starts every issue title with it,
+     * as GitHub's issue form does, and the app never shows it. Only "bug" with a colon goes, so
+     * "Bug when I open Reels" stays as written.
+     */
+    static String plainTitle(String title) {
+        return BUG_PREFIX.matcher(trim(title).replaceAll("\\s+", " ")).replaceFirst("");
+    }
+
+    /** At least 3 words (runs with a letter or digit, so "-" or "!!" don't count) and 12 characters. */
+    static boolean titleSaysEnough(String title) {
+        String t = plainTitle(title);
+        if (t.length() < TITLE_MIN_CHARS) return false;
+        int words = 0;
+        for (String w : t.split("\\s+")) {
+            for (int i = 0; i < w.length(); ) {
+                int c = w.codePointAt(i);
+                if (Character.isLetterOrDigit(c)) {
+                    words++;
+                    break;
+                }
+                i += Character.charCount(c);
+            }
+        }
+        return words >= TITLE_MIN_WORDS;
+    }
+
     /** The "data" part, checked against the server's limits so it can say what's wrong before sending. */
     static JSONObject json(Draft d) throws JSONException, Api.Failure {
-        String patch = trim(d.patch), title = trim(d.title), what = trim(d.what), steps = trim(d.steps);
+        String patch = trim(d.patch), title = plainTitle(d.title), what = trim(d.what), steps = trim(d.steps);
         if (patch.isEmpty()) throw new Api.Failure(0, "Choose the patch it's about.");
-        if (title.length() < 3) throw new Api.Failure(0, "Give it a title of a few words.");
         if (title.length() > 120) throw new Api.Failure(0, "Make the title shorter: 120 characters at most.");
+        if (!titleSaysEnough(title)) throw new Api.Failure(0, TITLE_TOO_VAGUE);
         if (what.length() < 10) throw new Api.Failure(0, "Say a little more about what happened.");
         if (what.length() > 4000 || steps.length() > 4000) {
             throw new Api.Failure(0, "That's a lot of text. Keep each part under 4000 characters.");

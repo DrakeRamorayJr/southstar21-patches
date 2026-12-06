@@ -77,17 +77,23 @@ public final class Changelog {
     /**
      * What changed after {@code since} up to the installed version, as one list per kind:
      * updates skipped in between are included, and an item listed again in a later version
-     * (a release repeating its pre-releases) shows once.
+     * (a release repeating its pre-releases) shows once. With {@code since} not known, the
+     * installed version and the earlier releases of its minor version: 1.7.1 shows 1.7.0's
+     * changes too, as the update in Morphe Manager does.
      */
     public static List<Section> since(String since) {
         Set<String> newItems = new LinkedHashSet<>(), fixes = new LinkedHashSet<>(), better = new LinkedHashSet<>();
+        String installed = installed();
         for (Version v : all()) {
-            if (compare(v.name, installed()) > 0) continue;
+            if (compare(v.name, installed) > 0) continue;
             if (since != null && compare(v.name, since) <= 0) break;
+            if (since == null && !v.name.equals(installed)) {
+                if (!minor(v.name).equals(minor(installed))) break;
+                if (v.name.contains("-")) continue; // Its release lists it again.
+            }
             for (Section s : v.sections) {
                 (NEW.equals(s.kind) ? newItems : FIX.equals(s.kind) ? fixes : better).addAll(s.items);
             }
-            if (since == null) break; // Not known: only the installed version.
         }
         List<Section> out = new ArrayList<>();
         add(out, NEW, newItems);
@@ -117,6 +123,12 @@ public final class Changelog {
         if (c != 0) return c;
         if (pa.length == 1 || pb.length == 1) return Integer.compare(pb.length, pa.length);
         return compareNumbers(pa[1].replaceAll("[^0-9.]", ""), pb[1].replaceAll("[^0-9.]", ""));
+    }
+
+    /** "1.7" for 1.7.1 or 1.7.1-dev.2. */
+    private static String minor(String version) {
+        String[] parts = version.split("-", 2)[0].split("\\.");
+        return parts.length > 1 ? parts[0] + "." + parts[1] : parts[0];
     }
 
     private static int compareNumbers(String a, String b) {

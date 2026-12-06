@@ -41,6 +41,11 @@
         }
       }
     ],
+    [
+      "./.github/scripts/bundle-notes.mjs", {
+        "path": "patches-bundle.json"
+      }
+    ],
     "gradle-semantic-release-plugin",
     [
       "@semantic-release/exec",
