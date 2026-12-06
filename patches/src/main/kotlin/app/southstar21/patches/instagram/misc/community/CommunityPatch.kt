@@ -10,10 +10,11 @@ private const val EXTENSION_CLASS =
     "Lapp/southstar21/extension/instagram/community/CommunityPatch;"
 
 @Suppress("unused")
-val communityThemesPatch = bytecodePatch(
-    name = "Community themes",
-    description = "Beta. Adds Community: Liquid Glass bar themes shared by other people. " +
-        "It talks to the southstar21 Patches server, but only after you open Community and agree. " +
+val communityPatch = bytecodePatch(
+    name = "Community",
+    description = "Beta. Adds Community, Liquid Glass bar themes shared by other people, and Bug reports, " +
+        "to report a bug from the app without a GitHub account. " +
+        "It talks to the southstar21 Patches server, but only after you open one of them and agree. " +
         "Your Instagram account is never used. Privacy policy: " +
         "github.com/southstar21dev/southstar21-patches-community/blob/main/PRIVACY.md",
     default = true,

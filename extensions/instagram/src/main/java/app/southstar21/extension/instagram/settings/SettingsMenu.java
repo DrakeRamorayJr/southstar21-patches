@@ -1517,7 +1517,7 @@ public final class SettingsMenu {
         restoreScroll(old, fresh);
     }
 
-    /** Without the Community themes patch: what it is, and how to get it. */
+    /** Without the Community patch: what it is, and how to get it. */
     private View buildCommunityPage() {
         return app.southstar21.extension.instagram.community.Community.unavailablePage(activity, () -> {
             if (!pop()) close();

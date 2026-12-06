@@ -1,6 +1,6 @@
 package app.southstar21.extension.instagram.community;
 
-/** Community themes: glass bar builds shared by other people, at patches.southstar21.dev. */
+/** Community: glass bar builds shared by other people, and bug reports, at patches.southstar21.dev. */
 @SuppressWarnings("unused")
 public final class CommunityPatch {
     private CommunityPatch() {
