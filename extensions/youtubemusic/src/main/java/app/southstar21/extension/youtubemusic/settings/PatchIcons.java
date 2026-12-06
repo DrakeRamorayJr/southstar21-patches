@@ -108,6 +108,8 @@ public final class PatchIcons {
         LINES.put("sun", "<circle cx=\"12\" cy=\"12\" r=\"3.8\"/><path d=\"M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M6 18l1.4-1.4M16.6 7.4L18 6\"/>");
         LINES.put("sunrise", "<path d=\"M3.5 18h17M7.4 18a4.6 4.6 0 0 1 9.2 0M12 5v4M9.8 7l2.2-2.2L14.2 7M5.2 12.4l1.5 1M18.8 12.4l-1.5 1\"/>");
         LINES.put("moon", "<path d=\"M19.4 14.6A7.8 7.8 0 0 1 9.4 4.6a7.8 7.8 0 1 0 10 10z\"/>");
+        LINES.put("bold", "<path d=\"M7.6 5.2h5.1a3.3 3.3 0 010 6.6H7.6zM7.6 11.8h5.9a3.5 3.5 0 010 7H7.6z\"/>");
+        LINES.put("seekbar", "<path d=\"M3.6 12h4.2M14.2 12h6.2\"/><circle cx=\"11\" cy=\"12\" r=\"3.2\"/>");
         LINES.put("clock", "<circle cx=\"12\" cy=\"12\" r=\"8.4\"/><path d=\"M12 7.6V12l3 2\"/>");
         LINES.put("message", "<path d=\"M5.2 5.4h13.6a1.7 1.7 0 0 1 1.7 1.7v8.3a1.7 1.7 0 0 1-1.7 1.7h-8.4l-4.6 3.4v-3.4h-.6a1.7 1.7 0 0 1-1.7-1.7V7.1a1.7 1.7 0 0 1 1.7-1.7z\"/>");
         LINES.put("layers", "<path d=\"M12 4.2l8.2 4.3-8.2 4.3-8.2-4.3z\"/><path d=\"M3.8 12.4l8.2 4.3 8.2-4.3\"/><path d=\"M3.8 16.2l8.2 4.3 8.2-4.3\"/>");

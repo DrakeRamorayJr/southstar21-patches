@@ -37,6 +37,8 @@ public final class Settings {
     private static final String KEY_LYRICS_COLOR = "player_color_lyrics_neutral";
     private static final String KEY_NOTIFICATION_ART_COLOR = "notification_art_color";
     private static final String KEY_TIME_SIZE = "player_time_size";
+    private static final String KEY_TIME_BOLD = "player_time_bold";
+    private static final String KEY_PROGRESS_BAR = "player_progress_bar";
     private static final String KEY_KEEP_PLAYER_ON_MIX = "player_keep_open_on_mix";
     private static final String KEY_HIDE_HOME_BACKGROUND = "hide_home_background";
     private static final String KEY_MENU_BUTTON = "menu_button_shown";
@@ -81,6 +83,8 @@ public final class Settings {
     private static volatile boolean lyricsColor;
     private static volatile int notificationArtColor = 1;
     private static volatile int timeSize;
+    private static volatile boolean timeBold;
+    private static volatile int progressBar;
     private static volatile boolean keepPlayerOnMix = true;
     private static volatile boolean hideHomeBackground = true;
     private static volatile boolean menuButton = true;
@@ -126,6 +130,8 @@ public final class Settings {
         lyricsColor = preferences.getBoolean(KEY_LYRICS_COLOR, false);
         notificationArtColor = preferences.getInt(KEY_NOTIFICATION_ART_COLOR, 1);
         timeSize = preferences.getInt(KEY_TIME_SIZE, 0);
+        timeBold = preferences.getBoolean(KEY_TIME_BOLD, false);
+        progressBar = preferences.getInt(KEY_PROGRESS_BAR, 0);
         keepPlayerOnMix = preferences.getBoolean(KEY_KEEP_PLAYER_ON_MIX, true);
         hideHomeBackground = preferences.getBoolean(KEY_HIDE_HOME_BACKGROUND, true);
         menuButton = preferences.getBoolean(KEY_MENU_BUTTON, true);
@@ -495,6 +501,28 @@ public final class Settings {
     public static void setTimeSize(int size) {
         timeSize = size;
         if (preferences != null) preferences.edit().putInt(KEY_TIME_SIZE, size).apply();
+    }
+
+    /** Player tweaks: the times under the seek bar in bold, like the song's title. Off by default. */
+    public static boolean timeBold() {
+        ensureLoaded();
+        return timeBold;
+    }
+
+    public static void setTimeBold(boolean on) {
+        timeBold = on;
+        put(KEY_TIME_BOLD, on);
+    }
+
+    /** Player tweaks: how thick the seek bar is, an index into PlayerTweaksPatch.PROGRESS_BAR_NAMES. */
+    public static int progressBar() {
+        ensureLoaded();
+        return progressBar;
+    }
+
+    public static void setProgressBar(int size) {
+        progressBar = size;
+        if (preferences != null) preferences.edit().putInt(KEY_PROGRESS_BAR, size).apply();
     }
 
     /** Player tweaks: starting a mix from the player leaves it open. On by default. */

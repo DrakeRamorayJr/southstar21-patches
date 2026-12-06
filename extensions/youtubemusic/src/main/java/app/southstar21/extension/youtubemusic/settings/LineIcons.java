@@ -36,7 +36,7 @@ public final class LineIcons {
                 {"player_keep_open_on_mix", "mix"}, {"player_button_order", "order"},
                 {"player_hide_cover_mini", "image"}, {"player_mini_cover_size", "artsize"},
                 {"player_mini_seek_seconds", "seek"}, {"player_mini_drag_seek", "hand"},
-                {"player_time_size", "clock"}, {"player_fade_in", "fadein"},
+                {"player_time_size", "clock"}, {"player_time_bold", "bold"}, {"player_progress_bar", "seekbar"}, {"player_fade_in", "fadein"},
                 {"player_fade_out", "fadeout"}, {"player_fade_depth", "volume"},
                 // Notification tweaks
                 {"notification_repeat", "repeat"}, {"notification_hide_art", "image"},

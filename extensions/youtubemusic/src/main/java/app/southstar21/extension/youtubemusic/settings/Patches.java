@@ -175,7 +175,7 @@ public final class Patches {
     // region Player tweaks
 
     static final String PLAYER_TITLE = "Player tweaks";
-    static final String PLAYER_DESCRIPTION = "Icon-only buttons, album art hidden or resized, bigger times, "
+    static final String PLAYER_DESCRIPTION = "Icon-only buttons, album art hidden or resized, a thicker seek bar, bigger or bold times, "
             + "fades, and seeking from the mini player.";
     static final String PLAYER_WHAT = "Small changes to the player and the mini player. The buttons under "
             + "the song (like, lyrics, comments, save, share, download, mix) can show only their icons, closer "
@@ -205,6 +205,9 @@ public final class Patches {
             + "player: YouTube Music can drop to the mini player right after starting a mix. Swiping down or the "
             + "collapse button still close it as usual.";
     static final String TIMES_HELP = "The size of the elapsed and total time under the seek bar.";
+    static final String TIME_BOLD_HELP = "The elapsed and total time in bold, like the song's title.";
+    static final String PROGRESS_BAR_HELP = "How thick the seek bar is in the full player. While you drag "
+            + "it, it grows a little more, as it does in YouTube Music. The round handle keeps its size.";
     static final String FADE_IN_HELP = "How long the volume takes to rise at the start of each song. Off, "
             + "songs start at full volume as usual.";
     static final String FADE_OUT_HELP = "How long the volume takes to fall at the end of each song, before "
@@ -261,6 +264,11 @@ public final class Patches {
     static final ChoiceSetting TIME_SIZE = new ChoiceSetting("player_time_size", "Size", null,
             PlayerTweaksPatch.TIME_SIZE_NAMES, 0, Settings::timeSize, Settings::setTimeSize)
             .help(TIMES_HELP).then(PLAYER);
+    static final BooleanSetting TIME_BOLD = new BooleanSetting("player_time_bold", "Bold", null, false,
+            Settings::timeBold, Settings::setTimeBold).help(TIME_BOLD_HELP).then(PLAYER);
+    static final ChoiceSetting PROGRESS_BAR = new ChoiceSetting("player_progress_bar", "Seek bar", null,
+            PlayerTweaksPatch.PROGRESS_BAR_NAMES, 0, Settings::progressBar, Settings::setProgressBar)
+            .help(PROGRESS_BAR_HELP).then(PLAYER);
     static final ChoiceSetting FADE_IN = new ChoiceSetting("player_fade_in", "Fade in", null,
             PlayerFade.FADE_IN_NAMES, 0, Settings::fadeIn, Settings::setFadeIn).help(FADE_IN_HELP).then(FADE);
     static final ChoiceSetting FADE_OUT = new ChoiceSetting("player_fade_out", "Fade out", null,
@@ -467,11 +475,12 @@ public final class Patches {
                         new SettingsGroup(null, BUTTON_ORDER_FOOTER, BUTTON_ORDER),
                         new SettingsGroup("Mini player", null, HIDE_MINI_COVER, MINI_COVER_SIZE, MINI_SEEK,
                                 MINI_DRAG_SEEK),
-                        new SettingsGroup("Times", "The elapsed and total time under the seek bar.", TIME_SIZE),
+                        new SettingsGroup("Seek bar and times", "The seek bar and the elapsed and total time under it.",
+                                PROGRESS_BAR, TIME_SIZE, TIME_BOLD),
                         new SettingsGroup("Fade", "The volume rises at the start of each song and falls at its end.",
                                 FADE_IN, FADE_OUT, FADE_DEPTH))
                 .resetNote("The album art shows again at its own size, the buttons get their labels back and go "
-                        + "back to their own order, dislike shows again, the times go back to their default size, "
+                        + "back to their own order, dislike shows again, the seek bar and the times go back to their default size and weight, "
                         + "songs don't fade, the player stays open on Mix, and the mini player seeks 10 s on a long "
                         + "press" + (LiquidGlassNavBarPatch.isIncluded() ? "." : " and with a drag.")));
 

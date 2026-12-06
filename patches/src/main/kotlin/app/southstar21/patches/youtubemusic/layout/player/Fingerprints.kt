@@ -6,13 +6,41 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val WATCH_WHILE_LAYOUT = "Lcom/google/android/apps/youtube/music/watchpage/ui/WatchWhileLayout;"
+internal const val TIME_BAR = "Lcom/google/android/apps/youtube/music/watchpage/MusicPlaybackControlsTimeBar;"
 
 /** The time bar's setup of one of its time text paints: (paint, color, alignRight). */
 internal object TimeBarTextPaintFingerprint : Fingerprint(
-    definingClass = "Lcom/google/android/apps/youtube/music/watchpage/MusicPlaybackControlsTimeBar;",
+    definingClass = TIME_BAR,
     accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.FINAL),
     returnType = "V",
     parameters = listOf("Landroid/graphics/Paint;", "I", "Z"),
+)
+
+/**
+ * The time bar's setup of the seek bar's height animator: the one method that builds an object
+ * from (time bar, resting height, dragging height, duration).
+ */
+internal object TimeBarHeightsFingerprint : Fingerprint(
+    definingClass = TIME_BAR,
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf(),
+    custom = { method, _ ->
+        method.implementation?.instructions?.any { instruction ->
+            val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            instruction.opcode == com.android.tools.smali.dexlib2.Opcode.INVOKE_DIRECT && reference != null &&
+                reference.name == "<init>" &&
+                reference.parameterTypes.map { it.toString() } == listOf(TIME_BAR, "I", "I", "I")
+        } == true
+    },
+)
+
+/** The time bar's onMeasure, which lays out the plain seek bar 2 dp high. */
+internal object TimeBarMeasureFingerprint : Fingerprint(
+    definingClass = TIME_BAR,
+    name = "onMeasure",
+    returnType = "V",
+    parameters = listOf("I", "I"),
 )
 
 /**

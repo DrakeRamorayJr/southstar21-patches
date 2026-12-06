@@ -3,6 +3,7 @@ package app.southstar21.patches.youtubemusic.layout.player
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
@@ -33,7 +34,7 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
     name = "Player tweaks",
     description = "Adds player options to the southstar21 Patches menu in the top bar: the buttons under the " +
         "song with only their icons, without dislike or in your own order, hiding or resizing the album art in the player and the mini player, " +
-        "bigger times under the seek bar, fading songs in and out, the player staying open when you start " +
+        "a thicker seek bar with bigger or bold times under it, fading songs in and out, the player staying open when you start " +
         "a mix from it, and " +
         "seeking from the mini player. " +
         "Requires Morphe Patches with GmsCore support, applied together in Expert mode.",
@@ -55,6 +56,90 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
                     )
                 }
         }
+
+        // The seek bar's thickness. In its newer style the bar itself grows while dragged, between
+        // two heights its setup hands to an animator: both go through the extension, which leaves
+        // them alone in the plain style, where they're the round handle's sizes instead.
+        val heights = TimeBarHeightsFingerprint.method
+        val grows = heights.instructions.first { it.opcode == Opcode.IGET_BOOLEAN }
+            .let { (it as ReferenceInstruction).reference }
+        heights.apply {
+            val index = instructions.indexOfFirst { instruction ->
+                val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                instruction.opcode == Opcode.INVOKE_DIRECT && reference?.name == "<init>" &&
+                    reference.parameterTypes.size == 4
+            }
+            val init = getInstruction<Instruction35c>(index)
+            val resting = init.registerE
+            val dragging = init.registerF
+            addInstructions(
+                index,
+                """
+                    invoke-static { p0, v$resting }, $EXTENSION_CLASS->seekBarResting(Landroid/view/View;I)I
+                    move-result v$resting
+                    invoke-static { p0, v$dragging }, $EXTENSION_CLASS->seekBarDragging(Landroid/view/View;I)I
+                    move-result v$dragging
+                """,
+            )
+        }
+        // In the plain style the bar is laid out 2 dp high (twice the density) in onMeasure.
+        TimeBarMeasureFingerprint.method.apply {
+            val index = instructions.indexOfFirst { it.opcode == Opcode.FLOAT_TO_INT }
+            if (index < 0 || instructions[index - 1].opcode != Opcode.ADD_FLOAT_2ADDR) {
+                throw PatchException("Couldn't find the plain seek bar's height")
+            }
+            val register = getInstruction<OneRegisterInstruction>(index).registerA
+            addInstructions(
+                index + 1,
+                """
+                    invoke-static { p0, v$register }, $EXTENSION_CLASS->seekBarPlain(Landroid/view/View;I)I
+                    move-result v$register
+                """,
+            )
+        }
+        // Bridges: whether the bar is in its newer style, and setting it up again (the setup and
+        // the step after it, as the player's controls do when its style changes).
+        val heightsReference = "$TIME_BAR->${heights.name}()V"
+        val after = mutableClassDefBy(
+            "Lcom/google/android/apps/youtube/music/watchpage/MusicPlaybackControls;",
+        ).methods.firstNotNullOfOrNull { method ->
+            val list = method.implementation?.instructions?.toList() ?: return@firstNotNullOfOrNull null
+            val at = list.indexOfFirst {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.let { ref ->
+                    ref.definingClass == TIME_BAR && ref.name == heights.name && ref.parameterTypes.isEmpty()
+                } == true
+            }
+            if (at < 0 || at + 1 >= list.size) return@firstNotNullOfOrNull null
+            ((list[at + 1] as? ReferenceInstruction)?.reference as? MethodReference)
+                ?.takeIf { it.definingClass == TIME_BAR && it.parameterTypes.isEmpty() }
+        } ?: throw PatchException("Couldn't find the seek bar's setup")
+        fun timeBarBridge(name: String, parameters: List<String>, returnType: String, body: String) = Fingerprint(
+            definingClass = EXTENSION_CLASS,
+            name = name,
+            returnType = returnType,
+            parameters = parameters,
+        ).method.addInstructions(0, body)
+        timeBarBridge(
+            "seekBarGrows",
+            listOf("Landroid/view/View;"),
+            "Z",
+            """
+                check-cast p0, $TIME_BAR
+                iget-boolean p0, p0, $grows
+                return p0
+            """,
+        )
+        timeBarBridge(
+            "seekBarSetUp",
+            listOf("Landroid/view/View;"),
+            "V",
+            """
+                check-cast p0, $TIME_BAR
+                invoke-virtual { p0 }, $heightsReference
+                invoke-virtual { p0 }, $TIME_BAR->${after.name}()V
+                return-void
+            """,
+        )
 
         // Every player state change asks the extension first; it may keep the player open.
         PlayerStateFingerprint.method.apply {
