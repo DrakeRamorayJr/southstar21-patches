@@ -278,7 +278,7 @@ Community talks to the southstar21 Patches server ([southstar21-patches-communit
 
 ### Mascot
 
-Beta, off by default: select it in Morphe Manager, then switch it on in the settings menu. A little drawn friend that lives on the tab bar.
+Beta. It's included by default, and stays out of sight until you switch it on in the settings menu. A little drawn friend that lives on the tab bar.
 
 - **Five characters** (Mochi, Bitsy, Bean, Boo and Loaf) in seven colors, with a few things to wear. The first time it's switched on, a hello sheet lets you pick one and name it.
 - **Three homes:** on the tab bar (it hops to the tab you open and rides the bar as it shrinks), a floating bubble tucked into the screen edge, or along the edges.
