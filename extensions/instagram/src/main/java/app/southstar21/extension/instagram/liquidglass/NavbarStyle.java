@@ -151,6 +151,8 @@ final class NavbarStyle {
     /** The glass highlight moves as the phone tilts. */
     final boolean tiltLight;
     final boolean shrinkOnScroll;
+    /** Scroll hides the bar. Off means shrink, including when the choice was never stored. */
+    final boolean hideOnScroll;
     /** Changes whenever any value does. */
     final int version;
 
@@ -205,6 +207,7 @@ final class NavbarStyle {
         Integer hole = overrides != null ? overrides.get(DEMO_VIDEO_HOLE) : null;
         demoVideoHole = hole != null && hole != 0;
         shrinkOnScroll = b(LiquidGlassNavBarPatch.SHRINK_ON_SCROLL);
+        hideOnScroll = choice(LiquidGlassNavBarPatch.SCROLL_ACTION) == LiquidGlassNavBarPatch.SCROLL_HIDE;
     }
 
     private int i(IntSetting setting) {
@@ -215,6 +218,13 @@ final class NavbarStyle {
     private boolean b(app.southstar21.extension.instagram.settings.BooleanSetting setting) {
         Integer value = overrides != null ? overrides.get(setting.key) : null;
         return value != null ? value != 0 : setting.get();
+    }
+
+    private int choice(ChoiceSetting setting) {
+        Integer value = overrides != null ? overrides.get(setting.key) : null;
+        int index = value != null ? value : setting.get();
+        if (index < 0 || index >= setting.labels.length) return setting.getDefault();
+        return index;
     }
 
     /** The current values. Cheap: rebuilt only after a setting changed. */

@@ -32,7 +32,7 @@ final class TouchRouter implements InvocationHandler {
     private boolean tracking;
     private boolean dragging;
     private float downX;
-    // Vertical travel of a gesture on the content, for minimizing the bar on scroll.
+    // Vertical travel of a gesture on the content, for shrinking or hiding the bar on scroll.
     private float lastRawX, lastRawY, scrollDx, scrollDy;
 
     private TouchRouter(Window.Callback window, LiquidGlassLens lens) {

@@ -241,6 +241,26 @@ final class LiquidGlassLens extends View {
     private final Spring press = new Spring(560f, 0.62f, 0.002f);
     /** 0 = full bar, 1 = shrunk while scrolling. */
     private final Spring minimize = new Spring(260f, 0.86f, 0.002f);
+    /** 0 = bar in place, 1 = slid off the bottom (Hide). Same stiffness family as {@link #minimize}. */
+    private final Spring hide = new Spring(260f, 0.86f, 0.002f);
+    /** Translation Hide itself added. Other writers of the bar's translationY are not part of this. */
+    private float appliedHide;
+    /**
+     * Hide is driving the shrunk amount. Stays set while that spring returns to rest after
+     * Hide is no longer the choice, so the bar grows back on the same spring.
+     */
+    private boolean hideDrivesShrink;
+    /** The translationY Hide last wrote, NaN until the first apply. */
+    private float lastHideWrite = Float.NaN;
+    /** When {@link #hide} last stepped, and how many times, so pre-draw can step if drawing did not. */
+    private long hideSteppedAt;
+    private int hideStepSerial;
+    private int hideAppliedSerial = -1;
+    /** A settings preview. Scroll there keeps shrinking, so the bar never leaves the card. */
+    private boolean preview;
+    /** Pixels of system navigation bar below the bar's parent. The controller fills this in. */
+    private java.util.function.IntSupplier belowScreen = () -> 0;
+    private int reelsTabId = Integer.MIN_VALUE;
     private float appliedMinimize = -1f;
     /** iOS style: 1 while a finger is on the bar, for its zoom and liquid glass. */
     private final Spring hold = new Spring(300f, 0.6f, 0.002f);
@@ -371,6 +391,8 @@ final class LiquidGlassLens extends View {
 
     void dragTo(float localX) {
         dragging = true;
+        // A drag along the bar is not a content scroll. Bring a hiding bar back.
+        if (hide.target != 0f) hide.target = 0f;
         if (southstar21) {
             x.target = clampX(dragAnchor + localX);
             lean.snap(lean.value + localX - dragLastX);
@@ -508,18 +530,161 @@ final class LiquidGlassLens extends View {
     /**
      * Content was scrolled by a finger moving {@code dy} px (negative = content scrolls down).
      * Like iOS Instagram, scrolling down shrinks the bar and scrolling back up restores it.
+     * Hide, when that is the choice, shrinks the bar and slides it off on one spring.
      */
     void onContentScroll(float dy) {
+        if (scrollHides()) {
+            hideOnContentScroll(dy);
+            return;
+        }
         float target = dy < 0 && style().shrinkOnScroll ? 1f : 0f;
         if (minimize.target == target) return;
         minimize.target = target;
         startAnimating();
     }
 
+    /** Hide is the active choice: master switch on, not a preview. */
+    boolean scrollHides() {
+        return !preview && style().shrinkOnScroll && style().hideOnScroll;
+    }
+
+    /** Hide may move the bar. Reels swipes page reels, and a drag on the bar is the selection. */
+    private boolean hideAllowed() {
+        return scrollHides() && !reelsSelected() && !dragging;
+    }
+
+    private void hideOnContentScroll(float dy) {
+        // Shrink's own spring stays parked at 0. Hide's spring drives the shrunk amount.
+        float target = dy < 0 && !reelsSelected() && !dragging ? 1f : 0f;
+        if (hide.target == target) return;
+        hide.target = target;
+        startAnimating();
+    }
+
     void expand() {
+        if (hide.target != 0f) {
+            hide.target = 0f;
+            startAnimating();
+        }
         if (minimize.target == 0f) return;
         minimize.target = 0f;
         startAnimating();
+    }
+
+    /** The settings preview never slides its bar away. */
+    void setPreview(boolean preview) {
+        this.preview = preview;
+    }
+
+    /** @param px system navigation bar inset under the bar's parent, in px */
+    void setBelowScreen(java.util.function.IntSupplier px) {
+        belowScreen = px != null ? px : () -> 0;
+    }
+
+    /** 0 = in place, 1 = fully slid off by Hide. */
+    float hideProgress() {
+        float v = hide.value;
+        if (v < 0f) return 0f;
+        return v > 1f ? 1f : v;
+    }
+
+    /** Translation Hide has applied, in px. Zero when Hide is not moving the bar. */
+    float hideTranslation() {
+        return appliedHide;
+    }
+
+    /**
+     * Moves the bar by Hide's own translation and nothing else. A translationY written by
+     * Instagram or another patch is left as they set it. Called from pre-draw, on the UI thread.
+     */
+    void applyScrollHide() {
+        // Hide is no longer the choice, or Reels or a drag forbids it: spring back.
+        if (hide.target != 0f && !hideAllowed()) {
+            hide.target = 0f;
+            startAnimating();
+        }
+        // Drawing steps the spring. If that did not happen since the last apply, step here.
+        if (!hide.isAtRest() && hideStepSerial == hideAppliedSerial) stepHide(hideDt());
+        hideAppliedSerial = hideStepSerial;
+        if (bar.getHeight() <= 0) {
+            if (!hide.isAtRest()) postInvalidateOnAnimation();
+            return;
+        }
+        float progress = hideProgress();
+        float want = progress > 0f ? hideDistance() * progress : 0f;
+        float current = bar.getTranslationY();
+        // Someone replaced translationY outright. Don't add our offset on top of theirs.
+        if (!Float.isNaN(lastHideWrite) && Math.abs(current - lastHideWrite) > 0.5f) {
+            appliedHide = 0f;
+            lastHideWrite = current;
+            if (hide.value != 0f || hide.target != 0f) hide.snap(0f);
+            return;
+        }
+        float foreign = current - appliedHide;
+        // Already slid off by something else, and we have not moved it. Leave it.
+        if (want > 0f && appliedHide == 0f && foreign >= bar.getHeight()) {
+            hide.snap(0f);
+            lastHideWrite = current;
+            return;
+        }
+        float next = foreign + want;
+        if (next != current) bar.setTranslationY(next);
+        appliedHide = want;
+        lastHideWrite = bar.getTranslationY();
+        // The lens follows the bar. sync() does this too; doing it here covers a step after sync.
+        float ty = bar.getTranslationY() + bar.getTop() - extraTop / 2f - getTop();
+        if (getTranslationY() != ty) setTranslationY(ty);
+        if (!hide.isAtRest()) postInvalidateOnAnimation();
+    }
+
+    private void stepHide(float dt) {
+        hide.step(dt);
+        hideSteppedAt = System.nanoTime();
+        hideStepSerial++;
+    }
+
+    private float hideDt() {
+        long now = System.nanoTime();
+        return hideSteppedAt == 0 ? 1f / 120f : Math.min((now - hideSteppedAt) / 1e9f, 1f / 30f);
+    }
+
+    /** The drop isn't drawn (no tab yet, or the pill isn't measured). Hide still has to finish. */
+    private void stepHideWhileUndrawn() {
+        if (hide.isAtRest()) return;
+        stepHide(hideDt());
+        applyScrollHide();
+    }
+
+    /**
+     * How far the unscaled bar must travel to clear the screen: its layout height, the gap
+     * under it, the system navigation inset, and the lens and shadow that hang past the view.
+     * Shrink scales around the bottom center and does not change {@code getHeight()}, so the
+     * shorter visual bar still ends past {@code translationY >= height}.
+     */
+    private float hideDistance() {
+        int margin = 0;
+        ViewGroup.LayoutParams lp = bar.getLayoutParams();
+        if (lp instanceof ViewGroup.MarginLayoutParams) {
+            margin = Math.max(0, ((ViewGroup.MarginLayoutParams) lp).bottomMargin);
+        }
+        float gap = Math.max(0, style().bottomGapDp) * density;
+        float inset = Math.max(0, belowScreen.getAsInt());
+        float overhang = extraTop + 6f * density;
+        float dist = bar.getHeight() + margin + gap + inset + overhang;
+        return Math.max(bar.getHeight() + 1f, dist);
+    }
+
+    /** The Reels tab is selected. Vertical swipes there page reels, they don't scroll a feed. */
+    private boolean reelsSelected() {
+        if (reelsTabId == Integer.MIN_VALUE) {
+            reelsTabId = getResources().getIdentifier("clips_tab", "id", "com.instagram.android");
+        }
+        if (reelsTabId == 0) return false;
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            View child = bar.getChildAt(i);
+            if (child.getId() == reelsTabId && (child.isSelected() || child.isActivated())) return true;
+        }
+        return false;
     }
 
     /** This view's x of the center of the {@code index}th visible tab, or NaN if there's none. */
@@ -670,6 +835,11 @@ final class LiquidGlassLens extends View {
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         updateTilt(visibility);
+        // Pause and resume both come through here. Don't come back with the bar still slid off.
+        if (hide.value != 0f || hide.target != 0f || appliedHide != 0f) {
+            hide.snap(0f);
+            applyScrollHide();
+        }
     }
 
     /** Called by the controller every pre-draw to follow the bar around. */
@@ -743,9 +913,17 @@ final class LiquidGlassLens extends View {
     /**
      * Scales the whole bar down around its bottom center while content scrolls, like iOS
      * Instagram: the pill and all five tabs shrink together and stay tappable.
+     * In Hide mode the amount is the hide spring, so the bar shrinks while it slides.
      */
     private void applyMinimize(View selected) {
-        float m = Math.max(0f, Math.min(1f, minimize.value));
+        boolean hides = scrollHides();
+        if (hides) hideDrivesShrink = true;
+        else if (hide.isAtRest()) hideDrivesShrink = false;
+        // Park Shrink's spring so it cannot race the hide spring. On the way out of Hide,
+        // keep following hide until it rests, then Shrink's own value (still 0) takes over.
+        if (hides && (minimize.value != 0f || minimize.target != 0f)) minimize.snap(0f);
+        float raw = hides || hideDrivesShrink ? hide.value : minimize.value;
+        float m = raw < 0f ? 0f : (raw > 1f ? 1f : raw);
         float swell = 1f;
         float leanPx = 0f;
         if (southstar21) {
@@ -809,6 +987,7 @@ final class LiquidGlassLens extends View {
         x.tune(on ? 1000f : 420f, on ? 1f : 0.68f);
         press.tune(on ? 1000f : 560f, on ? 1f : 0.62f);
         minimize.tune(on ? 420f : 260f, 0.86f);
+        hide.tune(on ? 420f : 260f, 0.86f);
         dropScaleX.snap(1f);
         dropScaleY.snap(1f);
         squash.snap(0f);
@@ -889,7 +1068,8 @@ final class LiquidGlassLens extends View {
     // region Animation
 
     private boolean isAnimating() {
-        return returnAt != 0 || !x.isAtRest() || !press.isAtRest() || !width.isAtRest() || !minimize.isAtRest() || !hold.isAtRest()
+        return returnAt != 0 || !x.isAtRest() || !press.isAtRest() || !width.isAtRest()
+                || !minimize.isAtRest() || !hide.isAtRest() || !hold.isAtRest()
                 || !rubber.isAtRest() || pendingClick != null
                 || southstar21 && (!dropScaleX.isAtRest() || !dropScaleY.isAtRest() || !squash.isAtRest()
                 || !lean.isAtRest() || !glow.isAtRest() || settleOnArrival);
@@ -907,6 +1087,7 @@ final class LiquidGlassLens extends View {
         x.step(dt);
         press.step(dt);
         minimize.step(dt);
+        stepHide(dt);
         // iOS: the bar's zoom and liquid glass follow the finger, softly and a little springy.
         hold.target = tracking && !southstar21 ? 1f : 0f;
         hold.step(dt);
@@ -979,9 +1160,16 @@ final class LiquidGlassLens extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (bar.getVisibility() != VISIBLE || lastSelected == null && !tracking) return;
+        // The drop isn't drawn with no tab selected. Hide still has to finish its spring.
+        if (bar.getVisibility() != VISIBLE || lastSelected == null && !tracking) {
+            stepHideWhileUndrawn();
+            return;
+        }
         updatePill();
-        if (pill.isEmpty()) return;
+        if (pill.isEmpty()) {
+            stepHideWhileUndrawn();
+            return;
+        }
         step();
         if (southstar21) {
             drawDrop(canvas);

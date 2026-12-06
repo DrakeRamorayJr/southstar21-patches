@@ -124,6 +124,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
      */
     void install(boolean preview) {
         this.preview = preview;
+        lens.setPreview(preview);
+        lens.setBelowScreen(() -> bottomInset);
         basePadLeft = bar.getPaddingLeft();
         basePadTop = bar.getPaddingTop();
         basePadRight = bar.getPaddingRight();
@@ -163,6 +165,9 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         if (!preview && LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.HEADER_BLUR)) {
             headerBlur = new HeaderBlurController(bar.getRootView(), density,
                     LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS));
+            // 0 while Shrink is the choice, so the header is not moved.
+            headerBlur.setHideProgress(lens::hideProgress);
+            headerBlur.setHideActive(lens::scrollHides);
         }
 
         glassReels = LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.REELS_BLUR)
@@ -431,12 +436,17 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             }
             if (headerBlur != null) {
                 try {
-                    boolean shown = isBarShown();
+                    // Our slide is not the bar leaving: don't rescan when translationY crosses the height.
+                    boolean shown = barShownForLayout();
                     if (shown && !barWasShown) headerBlur.rescanSoon();
                     barWasShown = shown;
                     if (headerBlur.onPreDraw(isDark(), live)) relaidOut = true;
                 } catch (Throwable t) {
                     // Keep the bar working if the header can't be handled.
+                    try {
+                        headerBlur.release();
+                    } catch (Throwable ignored) {
+                    }
                     headerBlur = null;
                     android.util.Log.e(LiquidGlassNavBarPatch.TAG, "Disabling the header blur", t);
                 }
@@ -445,8 +455,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                 try {
                     // Slid off by another patch (HushGram's Hide the tab bar on Reels), the reels still
                     // fill the screen and shrink above sheets; only the strip under the bar goes.
-                    boolean slidOff = isBarSlidOff();
-                    boolean on = reelsBehindBar(solid) && (isBarShown() || slidOff) && isReelsSelected();
+                    // Our own slide keeps the strip on the bar's layout position. Hide springs
+                    // back on Reels, so this only covers that return.
+                    boolean ourHide = ourHideSlide()
+                            && bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0;
+                    boolean slidOff = isBarSlidOff() && !ourHide;
+                    boolean on = reelsBehindBar(solid) && (isBarShown() || ourHide || slidOff)
+                            && isReelsSelected();
                     ViewGroup parent = (ViewGroup) bar.getParent();
                     parent.getLocationInWindow(location);
                     // A little above the pill, from its layout position: the bar shrinking while
@@ -564,6 +579,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         stripNativeTabHighlights();
         updateSystemBarInsets();
         enforceGeometry();
+        // Before margins, blur and the floating stack, so they see this frame's slide.
+        lens.applyScrollHide();
         enforceContentMargins();
         enforceEdgeBlurs(live);
         enforceFloating();
@@ -573,7 +590,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private void enforceFloating() {
         if (instants == null) return;
         int limit = FloatingAboveBar.NO_LIMIT;
-        if (isBarShown()) {
+        // The blur stays put while Hide slides the bar, so pinned views stay above it too.
+        if (barShownForLayout()) {
             // Where the blur above the pill starts, in layout positions (the bar shrinking while
             // scrolling mustn't move what sits above it); a little into its faint top edge.
             ViewGroup parent = (ViewGroup) bar.getParent();
@@ -630,6 +648,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         if (bottomBlur == null) return;
         boolean barShown = bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0;
         boolean dark = isDark();
+        // Layout height, not the hide translation and not the shrunk scale. The blur stays
+        // where it is while the bar slides off.
         int height = bar.getHeight() + bottomInset + bottomBlur.extraTop;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bottomBlur.getLayoutParams();
         if (lp.height != height || lp.bottomMargin != -bottomInset) {
@@ -903,6 +923,20 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                 && bar.getTranslationY() < bar.getHeight();
     }
 
+    /** Hide itself is sliding or holding this bar off screen. */
+    private boolean ourHideSlide() {
+        return lens.hideTranslation() > 0f || lens.hideProgress() > 0f;
+    }
+
+    /**
+     * The bar's slot is still occupied: content margins, the clip, pinned corner views,
+     * and the header rescan. Our slide counts. Another patch's slide does not.
+     */
+    private boolean barShownForLayout() {
+        if (ourHideSlide() && bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0) return true;
+        return isBarShown();
+    }
+
     /**
      * The bar is there but slid all the way off the screen, as other patches hide it. Instagram
      * hides it itself by taking it away (gone), as over a reel opened from a post.
@@ -959,7 +993,7 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
      * navigation bar again, or the reel's comment box ends up under the gesture pill.
      */
     private int contentMarginTarget() {
-        return !isBarShown() ? 0 : contentBehindBar() ? -bottomInset : appliedHeight;
+        return !barShownForLayout() ? 0 : contentBehindBar() ? -bottomInset : appliedHeight;
     }
 
     /**
@@ -988,7 +1022,7 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
      * clip the content to its own bounds, as it is without the patch.
      */
     private void clipWhileBarHidden(View child) {
-        if (!isBarShown()) {
+        if (!barShownForLayout()) {
             android.graphics.Rect clip = child.getClipBounds();
             if (clip == null || clip.left != 0 || clip.top != 0
                     || clip.right != child.getWidth() || clip.bottom != child.getHeight()) {
