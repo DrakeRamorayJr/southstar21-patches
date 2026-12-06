@@ -54,7 +54,9 @@ fun instagramChangelog(): String {
             val name = scope.groupValues[1]
             if (otherApps.any { name.equals(it, ignoreCase = true) }) continue
             text = text.removeRange(scope.range)
-            if (!name.equals("Instagram", ignoreCase = true)) text = "$name: $text"
+            // "Instagram - Mascot" reads as "Mascot: ..." here, where everything is Instagram.
+            val patch = name.removePrefix("Instagram - ")
+            if (!name.equals("Instagram", ignoreCase = true)) text = "$patch: $text"
         }
         if (text.isNotBlank()) items.add(kind!! to text.trim())
     }
