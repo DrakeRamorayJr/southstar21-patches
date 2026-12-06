@@ -22,8 +22,8 @@ private const val EXTENSION_CLASS =
 val youTubeMusicNotificationTweaksPatch = bytecodePatch(
     name = "Notification tweaks",
     description = "Puts the repeat button in the playback notification where the like button was, and can " +
-        "leave the album art out of the notification and the lock screen. Pick them in the southstar21 " +
-        "Patches menu in the top bar. " +
+        "leave the album art out of the notification and the lock screen, with a plain color in its place. " +
+        "Pick them in the southstar21 Patches menu in the top bar. " +
         "Requires Morphe Patches with GmsCore support, applied together in Expert mode.",
     default = false,
 ) {

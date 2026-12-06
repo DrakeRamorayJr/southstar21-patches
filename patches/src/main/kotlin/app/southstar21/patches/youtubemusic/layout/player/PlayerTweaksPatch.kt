@@ -1,14 +1,18 @@
 package app.southstar21.patches.youtubemusic.layout.player
 
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.southstar21.patches.youtubemusic.misc.extension.markYouTubeMusicPatchIncluded
 import app.southstar21.patches.youtubemusic.misc.extension.requireGmsCoreSupport
 import app.southstar21.patches.youtubemusic.misc.extension.youTubeMusicSharedExtensionPatch
+import app.southstar21.patches.youtubemusic.misc.litho.ElementEncodeFingerprint
+import app.southstar21.patches.youtubemusic.misc.litho.youTubeMusicComponentFilterPatch
 import app.southstar21.patches.youtubemusic.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
@@ -19,19 +23,26 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val EXTENSION_CLASS =
     "Lapp/southstar21/extension/youtubemusic/player/PlayerTweaksPatch;"
+private const val BUTTONS_CLASS =
+    "Lapp/southstar21/extension/youtubemusic/player/ButtonOrder;"
+private const val FADE_CLASS =
+    "Lapp/southstar21/extension/youtubemusic/player/PlayerFade;"
 
 @Suppress("unused")
 val youTubeMusicPlayerTweaksPatch = bytecodePatch(
     name = "Player tweaks",
     description = "Adds player options to the southstar21 Patches menu in the top bar: the buttons under the " +
-        "song with only their icons, no album art in the player and the mini player, bigger times under " +
-        "the seek bar, and the player staying open when you start a mix from it. " +
+        "song with only their icons, without dislike or in your own order, hiding or resizing the album art in the player and the mini player, " +
+        "bigger times under the seek bar, fading songs in and out, the player staying open when you start " +
+        "a mix from it, and " +
+        "seeking from the mini player. " +
         "Requires Morphe Patches with GmsCore support, applied together in Expert mode.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
 
-    dependsOn(youTubeMusicSharedExtensionPatch)
+    // The component filter hides the dislike button.
+    dependsOn(youTubeMusicSharedExtensionPatch, youTubeMusicComponentFilterPatch)
 
     execute {
         // The times' text size, once YouTube Music has set up the paint.
@@ -60,11 +71,22 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
             )
         }
 
-        // Touches on the main layout, to notice taps on the buttons under the song.
-        WatchWhileLayoutTouchFingerprint.method.addInstructions(
-            0,
-            "invoke-static/range { p1 .. p1 }, $EXTENSION_CLASS->onPlayerTouch(Landroid/view/MotionEvent;)V",
-        )
+        // Touches on the main layout, to notice taps on the buttons under the song, and to
+        // seek with a drag along the mini player's progress line (those touches the extension
+        // keeps: the layout reports them handled without passing them on).
+        WatchWhileLayoutTouchFingerprint.method.apply {
+            val first = implementation!!.instructions.first()
+            addInstructionsWithLabels(
+                0,
+                """
+                    invoke-static/range { p1 .. p1 }, $EXTENSION_CLASS->onPlayerTouch(Landroid/view/MotionEvent;)Z
+                    move-result v0
+                    if-eqz v0, :pass
+                    return v0
+                """,
+                ExternalLabel("pass", first),
+            )
+        }
 
         // The labels of the buttons under the song: every text a Litho text component builds
         // goes through the extension, with the component's context set just before.
@@ -135,17 +157,172 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
                 """,
             )
 
+            // The button order sets a moved button's start and end margins once its style is
+            // applied: through the node the style is applied to, and its method setting a margin
+            // in dp at an edge (the one of its two (int, float) methods that calls its own
+            // (int, int) one).
+            val nodeHolder = parameterTypes[4].toString()
+            val nodeGetter = classDefBy(nodeHolder).methods.single {
+                it.parameterTypes.isEmpty() && it.returnType.startsWith("L") &&
+                    it.returnType != "Ljava/lang/Object;"
+            }
+            val nodeType = nodeGetter.returnType
+            val marginDp = classDefBy(nodeType).methods.single { method ->
+                method.parameterTypes.map { it.toString() } == listOf("I", "F") && method.returnType == "V" &&
+                    method.implementation?.instructions?.any {
+                        val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == nodeType &&
+                            ref.parameterTypes.map { type -> type.toString() } == listOf("I", "I")
+                    } == true
+            }
+            Fingerprint(
+                definingClass = BUTTONS_CLASS,
+                name = "margin",
+                returnType = "V",
+                parameters = listOf("Ljava/lang/Object;", "I", "F"),
+            ).method.addInstructions(
+                0,
+                """
+                    check-cast p0, $nodeHolder
+                    invoke-interface { p0 }, $nodeGetter
+                    move-result-object p0
+                    invoke-virtual { p0, p1, p2 }, $marginDp
+                    return-void
+                """,
+            )
+            val end = instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+            if (end < 0) throw PatchException("Couldn't find where the layout style is done")
+            // Jumps to the return land on the new first instruction.
+            replaceInstruction(end, "invoke-static { }, $BUTTONS_CLASS->styled()V")
+            addInstruction(end + 1, "return-void")
+
             val first = implementation!!.instructions.first()
             addInstructions(
                 0,
                 """
                     invoke-static/range { p2 .. p2 }, $EXTENSION_CLASS->lithoTextContext(Ljava/lang/Object;)V
-                    invoke-static/range { p4 .. p4 }, $EXTENSION_CLASS->layoutStyle(Ljava/lang/Object;)Ljava/lang/Object;
+                    invoke-static/range { p4 .. p5 }, $EXTENSION_CLASS->layoutStyle(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
                     move-result-object p4
                     if-nez p4, :apply
                     return-void
                 """,
                 ExternalLabel("apply", first),
+            )
+        }
+
+        // The buttons' order: as Elements converts the bar's children, each one it reads by index
+        // goes through the extension, which may hand it another child's index. The slot the
+        // result goes in doesn't change, so the bar shows them in the extension's order.
+        ChildrenConverterFingerprint.method.apply {
+            val elementType = parameterTypes[2].toString()
+            val element = classDefBy(elementType)
+            val count = element.methods.single { it.parameterTypes.isEmpty() && it.returnType == "I" }
+            val childAt = element.methods.single {
+                it.parameterTypes.map { type -> type.toString() } == listOf("I") && it.returnType == elementType
+            }
+            val index = instructions.indexOfFirst {
+                it.opcode == Opcode.INVOKE_INTERFACE &&
+                    ((it as ReferenceInstruction).reference as MethodReference).name == childAt.name &&
+                    (it.reference as MethodReference).definingClass == elementType
+            }
+            if (index < 0) throw PatchException("Couldn't find where children are read")
+            val call = instructions[index] as Instruction35c
+            if (call.registerC > 15 || call.registerD > 15) throw PatchException("Unexpected registers for children")
+            // Once it's read, the index goes back to the slot's, so the child is converted as the
+            // one in that slot.
+            val result = instructions[index + 1]
+            if (result.opcode != Opcode.MOVE_RESULT_OBJECT ||
+                (result as OneRegisterInstruction).registerA in listOf(call.registerC, call.registerD)
+            ) {
+                throw PatchException("Unexpected read of children")
+            }
+            addInstructions(
+                index + 2,
+                """
+                    invoke-static { v${call.registerC}, v${call.registerD} }, $BUTTONS_CLASS->slotIndex(Ljava/lang/Object;I)I
+                    move-result v${call.registerD}
+                """,
+            )
+            addInstructions(
+                index,
+                """
+                    invoke-static { v${call.registerC}, v${call.registerD} }, $BUTTONS_CLASS->childIndex(Ljava/lang/Object;I)I
+                    move-result v${call.registerD}
+                """,
+            )
+            addInstructions(
+                0,
+                "invoke-static/range { p2 .. p3 }, $BUTTONS_CLASS->prepare(Ljava/lang/Object;Ljava/lang/Object;)V",
+            )
+
+            // The step converting each child: notes which slot a bar button is converted for.
+            val convert = instructions.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+                .firstOrNull {
+                    it.definingClass == definingClass && it.parameterTypes.size == 8 &&
+                        it.parameterTypes[2].toString() == elementType
+                } ?: throw PatchException("Couldn't find the child conversion")
+            mutableClassDefBy(definingClass).methods.single {
+                it.name == convert.name && it.parameterTypes == convert.parameterTypes
+            }.addInstructions(0, "invoke-static/range { p3 .. p3 }, $BUTTONS_CLASS->converting(Ljava/lang/Object;)V")
+
+            // Bridges for the extension to read an element's children and their data.
+            val encode = ElementEncodeFingerprint.method
+            fun bridge(name: String, parameters: List<String>, returnType: String, body: String) = Fingerprint(
+                definingClass = BUTTONS_CLASS,
+                name = name,
+                returnType = returnType,
+                parameters = parameters,
+            ).method.addInstructions(0, body)
+            bridge(
+                "childCount",
+                listOf("Ljava/lang/Object;"),
+                "I",
+                """
+                    check-cast p0, $elementType
+                    invoke-interface { p0 }, $count
+                    move-result p0
+                    return p0
+                """,
+            )
+            bridge(
+                "child",
+                listOf("Ljava/lang/Object;", "I"),
+                "Ljava/lang/Object;",
+                """
+                    check-cast p0, $elementType
+                    invoke-interface { p0, p1 }, $childAt
+                    move-result-object p0
+                    return-object p0
+                """,
+            )
+            bridge(
+                "bytes",
+                listOf("Ljava/lang/Object;"),
+                "[B",
+                """
+                    check-cast p0, ${encode.definingClass}
+                    invoke-virtual { p0 }, $encode
+                    move-result-object p0
+                    return-object p0
+                """,
+            )
+        }
+
+        // The fades: the volume the audio output gives its track, scaled by the extension.
+        AudioSinkVolumeFingerprint.method.apply {
+            val index = instructions.indexOfFirst {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.let { reference ->
+                    reference.definingClass == "Landroid/media/AudioTrack;" && reference.name == "setVolume"
+                } == true
+            }
+            val call = instructions[index] as Instruction35c
+            if (call.registerC > 15 || call.registerD > 15) throw PatchException("Unexpected registers for the volume")
+            addInstructions(
+                index,
+                """
+                    invoke-static { v${call.registerC}, v${call.registerD} }, $FADE_CLASS->volume(Landroid/media/AudioTrack;F)F
+                    move-result v${call.registerD}
+                """,
             )
         }
 

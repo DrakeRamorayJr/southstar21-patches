@@ -1,6 +1,7 @@
 package app.southstar21.extension.youtubemusic.notification;
 
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.media.MediaMetadata;
 import android.util.Log;
 
@@ -24,7 +25,9 @@ import app.southstar21.extension.youtubemusic.settings.Settings;
  * Repeat is YouTube Music's own button, so pressing it works as in the app: off, all, one.
  * <p>
  * The album art reaches the system twice: in the session's metadata and as the notification's
- * large icon. Both go through this class.
+ * large icon. Both go through this class. Without the art the system picks a color of its own
+ * for the player (some phones a bright green), so the art is swapped for a plain picture in the
+ * chosen color instead: the album's own color (picked from the art), black or dark grey.
  */
 @SuppressWarnings("unused")
 public final class NotificationTweaksPatch {
@@ -41,6 +44,22 @@ public final class NotificationTweaksPatch {
             MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
             MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
     };
+
+    /** What shows instead of the art, in the menu's order. */
+    public static final String[] ART_COLOR_NAMES = {"System", "Album color", "Black", "Dark grey"};
+    /** The order the menu lists them in, by their stored value. */
+    public static final int[] ART_COLOR_ORDER = {1, 2, 3, 0};
+    private static final int ART_SYSTEM = 0, ART_ALBUM = 1, ART_BLACK = 2;
+    private static final int DARK_GREY = 0xFF1C1C1E;
+    /** The plain picture's size: small, but large enough for the system to sample it. */
+    private static final int PLAIN_SIZE = 64;
+
+    /** The last plain picture, and the art it was made for, so a song makes it once. */
+    private static Bitmap plain;
+    private static int plainColor;
+    private static Bitmap plainFor;
+    /** The color picked for the art last seen in the metadata (the large icon is the same art). */
+    private static int albumColor = DARK_GREY;
 
     /** The method that gives a button's action name, per button class. */
     private static final Map<Class<?>, Method> idMethods = new HashMap<>();
@@ -110,14 +129,22 @@ public final class NotificationTweaksPatch {
 
     /**
      * Called by the patch with the metadata YouTube Music gives its media session. Without the
-     * album art, if asked; the title, artist and duration stay.
+     * album art, if asked: the plain picture in its place (or nothing, for the system's own
+     * look). The title, artist and duration stay.
      */
     public static MediaMetadata metadata(MediaMetadata metadata) {
         try {
             if (!isIncluded() || metadata == null || !Settings.notificationHideArt()) return metadata;
+            Bitmap art = null;
+            for (String key : ART_KEYS) {
+                if (art == null && metadata.containsKey(key)) art = metadata.getBitmap(key);
+            }
+            Bitmap replacement = replacement(art);
             MediaMetadata.Builder builder = new MediaMetadata.Builder(metadata);
             for (String key : ART_KEYS) {
-                if (metadata.containsKey(key)) builder.putBitmap(key, null);
+                if (metadata.containsKey(key) || replacement != null && !key.equals(MediaMetadata.METADATA_KEY_DISPLAY_ICON)) {
+                    builder.putBitmap(key, replacement);
+                }
             }
             for (String key : ART_URI_KEYS) {
                 if (metadata.containsKey(key)) builder.putString(key, null);
@@ -131,10 +158,67 @@ public final class NotificationTweaksPatch {
 
     /**
      * Called by the patch with the album art YouTube Music puts on the playback notification as
-     * its large icon. The system shows it when the session has no art, so it goes too.
+     * its large icon. The system shows it when the session has no art, so it's swapped too.
      */
     public static Bitmap largeIcon(Bitmap art) {
-        if (!isIncluded()) return art;
-        return Settings.notificationHideArt() ? null : art;
+        try {
+            if (!isIncluded() || !Settings.notificationHideArt()) return art;
+            return replacement(art);
+        } catch (Throwable t) {
+            Log.e(YouTubeMusicHooks.TAG, "Notification art", t);
+            return null;
+        }
+    }
+
+    /** The plain picture for this art in the chosen color, or null for none (the system's look). */
+    private static synchronized Bitmap replacement(Bitmap art) {
+        int choice = Settings.notificationArtColor();
+        if (choice == ART_SYSTEM) return null;
+        int color;
+        if (choice == ART_ALBUM) {
+            if (art != null && art != plainFor && !art.isRecycled()) {
+                albumColor = albumColor(art);
+                plainFor = art;
+            }
+            color = albumColor;
+        } else {
+            color = choice == ART_BLACK ? Color.BLACK : DARK_GREY;
+        }
+        if (plain == null || plainColor != color) {
+            Bitmap bitmap = Bitmap.createBitmap(PLAIN_SIZE, PLAIN_SIZE, Bitmap.Config.ARGB_8888);
+            bitmap.eraseColor(color);
+            plain = bitmap;
+            plainColor = color;
+        }
+        return plain;
+    }
+
+    /**
+     * The art's color: the average of its more colorful pixels (grey ones count for little),
+     * darkened so white text stays readable on it, as the system does with album colors.
+     */
+    private static int albumColor(Bitmap art) {
+        Bitmap small = Bitmap.createScaledBitmap(art, 24, 24, true);
+        float[] hsv = new float[3];
+        double r = 0, g = 0, b = 0, total = 0;
+        for (int y = 0; y < small.getHeight(); y++) {
+            for (int x = 0; x < small.getWidth(); x++) {
+                int pixel = small.getPixel(x, y);
+                Color.colorToHSV(pixel, hsv);
+                // Colorful, not too dark: those carry the album's color.
+                double weight = 0.05 + hsv[1] * hsv[1] * Math.min(1f, hsv[2] * 2f);
+                r += Color.red(pixel) * weight;
+                g += Color.green(pixel) * weight;
+                b += Color.blue(pixel) * weight;
+                total += weight;
+            }
+        }
+        if (small != art) small.recycle();
+        if (total <= 0) return DARK_GREY;
+        int average = Color.rgb((int) (r / total), (int) (g / total), (int) (b / total));
+        Color.colorToHSV(average, hsv);
+        hsv[2] = Math.min(hsv[2], 0.38f);
+        hsv[1] = Math.min(hsv[1], 0.75f);
+        return Color.HSVToColor(hsv);
     }
 }

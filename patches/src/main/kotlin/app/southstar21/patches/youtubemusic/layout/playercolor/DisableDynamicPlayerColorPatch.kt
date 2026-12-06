@@ -19,8 +19,8 @@ private const val EXTENSION_CLASS =
 val youTubeMusicDisableDynamicPlayerColorPatch = bytecodePatch(
     name = "Disable dynamic player color",
     description = "Keeps the full player's background one neutral color instead of changing with each " +
-        "song's album art, and the Up next sheet too if you like. Switch it on and pick the color " +
-        "(YouTube Music's default, black or dark grey) in the southstar21 Patches menu in the top bar. " +
+        "song's album art, and the Up next sheet and the lyrics too if you like. Switch it on and pick the color " +
+        "(YouTube Music's default, black, dark grey or your own) in the southstar21 Patches menu in the top bar. " +
         "Requires Morphe Patches with GmsCore support, applied together in Expert mode.",
     default = false,
 ) {
