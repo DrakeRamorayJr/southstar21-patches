@@ -1,3 +1,13 @@
+## [1.7.0-dev.13](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.12...v1.7.0-dev.13) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **Instagram:** Let sheets be pulled down over lists of rows ([90244ee](https://github.com/southstar21dev/southstar21-patches/commit/90244ee64d171f27775feb0b683a456114e83a6b))
+
+### ✨ New Features
+
+* **Instagram - Community themes:** Report bugs from the app, synced with GitHub issues ([d7c4067](https://github.com/southstar21dev/southstar21-patches/commit/d7c4067ae7bfd7dc399970b00844176ceb7c18f2))
+
 ## [1.7.0-dev.12](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.11...v1.7.0-dev.12) (2026-12-06)
 
 ### 🐛 Bug Fixes
