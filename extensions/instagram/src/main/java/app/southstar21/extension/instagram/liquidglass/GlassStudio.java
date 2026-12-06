@@ -103,6 +103,7 @@ final class GlassStudio {
             settings.add(GlassLook.PART_RIM[i]);
         }
         settings.add(GlassLook.HEADER_REACH);
+        settings.add(GlassLook.EDGE_ONLY);
         settings.add(LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS);
         settings.add(LiquidGlassNavBarPatch.WHITE_HEADER_TITLE);
         settings.add(GlassLook.REELS_STRIP);
@@ -548,6 +549,8 @@ final class GlassStudio {
         partCard.addView(onRow);
         if (part == GlassLook.HEADER) {
             partCard.addView(slider(GlassLook.HEADER_REACH, "Reach"), sliderLp());
+            partCard.addView(toggle(GlassLook.EDGE_ONLY, "Edge only",
+                    "A thin lip of blur at the top and bottom of the screen"));
             partCard.addView(toggle(LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS, "Glass buttons",
                     "Round glass behind the header icons"));
             partCard.addView(toggle(LiquidGlassNavBarPatch.WHITE_HEADER_TITLE, "White title",
@@ -1258,6 +1261,9 @@ final class GlassStudio {
     private static final String[][][] HELP_PARTS = {
             {{"Header glass", "The top of Home blurs what scrolls under it, fading out below."},
                     {"Reach", "How far below the header the blur reaches."},
+                    {"Edge only", "On, the blur at the top of the screen and behind the bar shrinks to a thin "
+                            + "lip at the very edge, so more of the feed stays visible. Off, it reaches as far "
+                            + "as it always has."},
                     {"Glass buttons", "Round glass behind the new post and heart buttons."},
                     {"White title", "\"For you\" turns white with a soft shadow once posts scroll under it, "
                             + "so it reads over dark photos."}},

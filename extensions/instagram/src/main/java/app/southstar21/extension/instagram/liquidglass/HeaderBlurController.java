@@ -377,7 +377,10 @@ final class HeaderBlurController {
         // The header row sits over the content itself (its buttons have their glass circles).
         // Its tail follows the Glass studio's Reach, so read that before sizing it.
         h.blur.syncLook();
-        int height = inset + cameraBottom(h.page) + h.blur.extraTop;
+        // Edge only is a lip at the physical top. The stories tray still fills the whole status
+        // bar: a lip there would leave the feed showing through the solid header.
+        int cover = inset + cameraBottom(h.page);
+        int height = h.blur.edgeOnly() && tray == 0 ? h.blur.edgeBandPx() : cover + h.blur.extraTop;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) h.blur.getLayoutParams();
         if ((wrapper.getHeight() > 0 && lp.height != height) || lp.topMargin != -inset) {
             if (wrapper.getHeight() > 0) lp.height = height;
@@ -394,7 +397,8 @@ final class HeaderBlurController {
         // Like iOS, there's no edge effect at the top of the list: nothing is under the header
         // yet, and the tail would soften the stories. It comes in over the first stretch of
         // scrolling, following the finger.
-        float strength = tray != 0 ? 1f : scrolledFraction(scroller, h.blur.extraTop);
+        float strength = tray != 0 ? 1f : scrolledFraction(scroller,
+                h.blur.edgeOnly() ? h.blur.edgeBandPx() : h.blur.extraTop);
         if (h.blur.getAlpha() != strength) h.blur.setAlpha(strength);
 
         boolean shown = h.page.isShown() && wrapper.getHeight() > 0 && onScreen(h.page) && strength > 0f;

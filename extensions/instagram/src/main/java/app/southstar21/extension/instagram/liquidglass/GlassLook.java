@@ -38,6 +38,12 @@ public final class GlassLook {
     /** How far below the header the blur reaches. */
     public static final IntSetting HEADER_REACH = step("glass_look_header_reach", "Reach",
             "How far below the header the blur reaches.", false, 5);
+    /**
+     * The blur at the top of the screen and behind the bar is only a thin lip at the screen's
+     * edge. Off, both look as they did before this existed.
+     */
+    public static final BooleanSetting EDGE_ONLY = new BooleanSetting("glass_look_edge_only",
+            "Edge only", "A thin lip of blur at the top and bottom of the screen.", false, false);
     /** How tall the frosted strip under a reel's caption is. */
     public static final IntSetting REELS_STRIP = step("glass_look_reels_strip", "Strip height",
             "How tall the frosted strip under a reel's caption is.", true, 5);
@@ -169,6 +175,11 @@ public final class GlassLook {
     /** From half to one and a half times today's, 1 at the default step 5. */
     public static float headerReach() {
         return 0.5f + get(HEADER_REACH) / 10f;
+    }
+
+    /** True while {@link #EDGE_ONLY} is on: a thin lip at the screen's edge, not the long band. */
+    public static boolean edgeOnly() {
+        return get(EDGE_ONLY);
     }
 
     /** From half to one and a half times today's, 1 at the default step 5. */
