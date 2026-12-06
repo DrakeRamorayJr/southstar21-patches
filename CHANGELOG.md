@@ -1,3 +1,10 @@
+## [1.7.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0...v1.7.1) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **Instagram - Community:** Ask for a bug report title of at least 3 words, without "bug:" ([9fee5cc](https://github.com/southstar21dev/southstar21-patches/commit/9fee5cce2e67bd74dbd7143c0191ce2d79c96a67))
+* **Instagram:** Show the whole minor version in What's new after updating from an older version ([e7d7559](https://github.com/southstar21dev/southstar21-patches/commit/e7d7559199cf8fafc8804651d3876814ae3194f4))
+
 ## [1.7.1-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0...v1.7.1-dev.1) (2026-12-06)
 
 ### 🐛 Bug Fixes
