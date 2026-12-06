@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T00:50:03",
-  "description": "## [1.7.0-dev.10](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.9...v1.7.0-dev.10) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **YouTube Music:** Build with Morphe Patcher 2.8.2 ([7b417ce](https://github.com/southstar21dev/southstar21-patches/commit/7b417ce8a32fa7b56bce6813601cdbcc31a9766c))\n\n### ✨ New Features\n\n* **YouTube Music:** Add a thicker seek bar and bold times to Player tweaks ([41c7ddb](https://github.com/southstar21dev/southstar21-patches/commit/41c7ddb4a01418e2b0f9af38ce395f6c11e2dfa3))\n* **YouTube Music:** Settings redesign, Hide Home shelves, Library tweaks and more player options ([#50](https://github.com/southstar21dev/southstar21-patches/issues/50)) ([1f7f10f](https://github.com/southstar21dev/southstar21-patches/commit/1f7f10ff1e4bf16e794e90ee9ea6939ea2ab4195))",
-  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.7.0-dev.10/patches-1.7.0-dev.10.mpp",
+  "created_at": "2026-12-06T01:06:25",
+  "description": "## [1.7.0-dev.11](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.10...v1.7.0-dev.11) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* Keep a patch's own switch when resetting its page ([246341f](https://github.com/southstar21dev/southstar21-patches/commit/246341fc21f9aebe3a613bdcce4d270fce86f012))\n\n### ✨ New Features\n\n* **Mascot:** Add a little drawn friend that lives on the tab bar ([7ccaed9](https://github.com/southstar21dev/southstar21-patches/commit/7ccaed94c6d5de90e18ec9e597f1386b1c4fd91c))\n* Use one Beta badge across the settings ([1cf81d5](https://github.com/southstar21dev/southstar21-patches/commit/1cf81d5e00fa4fed7c519abc853f40630e313067))",
+  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.7.0-dev.11/patches-1.7.0-dev.11.mpp",
   "signature_download_url": "",
-  "version": "1.7.0-dev.10"
+  "version": "1.7.0-dev.11"
 }

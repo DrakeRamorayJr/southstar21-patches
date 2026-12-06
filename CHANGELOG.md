@@ -1,3 +1,14 @@
+## [1.7.0-dev.11](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.10...v1.7.0-dev.11) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* Keep a patch's own switch when resetting its page ([246341f](https://github.com/southstar21dev/southstar21-patches/commit/246341fc21f9aebe3a613bdcce4d270fce86f012))
+
+### ✨ New Features
+
+* **Mascot:** Add a little drawn friend that lives on the tab bar ([7ccaed9](https://github.com/southstar21dev/southstar21-patches/commit/7ccaed94c6d5de90e18ec9e597f1386b1c4fd91c))
+* Use one Beta badge across the settings ([1cf81d5](https://github.com/southstar21dev/southstar21-patches/commit/1cf81d5e00fa4fed7c519abc853f40630e313067))
+
 ## [1.7.0-dev.10](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.9...v1.7.0-dev.10) (2026-12-06)
 
 ### 🐛 Bug Fixes
