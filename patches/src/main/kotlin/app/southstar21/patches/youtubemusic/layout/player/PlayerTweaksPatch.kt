@@ -76,7 +76,7 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
         // keeps: the layout reports them handled without passing them on).
         WatchWhileLayoutTouchFingerprint.method.apply {
             val first = implementation!!.instructions.first()
-            addInstructionsWithLabels(
+            addInstructions(
                 0,
                 """
                     invoke-static/range { p1 .. p1 }, $EXTENSION_CLASS->onPlayerTouch(Landroid/view/MotionEvent;)Z

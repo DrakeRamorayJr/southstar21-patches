@@ -2,7 +2,6 @@ package app.southstar21.patches.youtubemusic.layout.library
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
@@ -130,7 +129,7 @@ val youTubeMusicLibraryTweaksPatch = bytecodePatch(
                 name = "browseId",
                 returnType = "Ljava/lang/String;",
                 parameters = listOf("Ljava/lang/Object;", "Ljava/lang/Object;", "I"),
-            ).method.addInstructionsWithLabels(
+            ).method.addInstructions(
                 0,
                 """
                     check-cast p0, ${has.parameterTypes[0]}

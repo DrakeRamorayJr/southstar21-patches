@@ -1,6 +1,6 @@
 package app.southstar21.patches.youtubemusic.misc.litho
 
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
@@ -41,7 +41,7 @@ val youTubeMusicComponentFilterPatch = bytecodePatch {
             } else {
                 "iget-object v$buffer, v$buffer, $emptyField\nmove-object/from16 v$returned, v$buffer"
             }
-            addInstructionsWithLabels(
+            addInstructions(
                 returnIndex,
                 """
                     move-object/from16 v$context, p2
