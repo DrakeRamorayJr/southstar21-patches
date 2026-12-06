@@ -1,21 +1,11 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/logo-dark.svg">
-    <img alt="southstar21.dev" src=".github/readme/logo-light.svg" width="400">
-  </picture>
-</p>
-
-<h3 align="center">southstar21's patches for Instagram and YouTube Music.</h3>
-
-<p align="center">
-  Patches with Morphe. Pick them in Morphe Manager, then switch and tune each one from a menu inside the app.
+  <img alt="southstar21.dev: patches for Instagram and YouTube Music, with real Liquid Glass refracted by AGSL shaders. Patched with Morphe, tuned from a menu inside the app." src=".github/readme/banner.webp" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://morphe.software/add-source?github=southstar21dev/southstar21-patches"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-add-to-morphe-dark.svg"><img alt="Add to Morphe" src=".github/readme/button-add-to-morphe-light.svg" height="88"></picture></a>
-  <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-changelog-dark.svg"><img alt="Changelog" src=".github/readme/button-changelog-light.svg" height="88"></picture></a>
-  <br>
-  <a href="https://ko-fi.com/southstar21dev"><img alt="Buy me a coffee on Ko-fi" src=".github/readme/button-kofi.svg" height="67"></a>
+  <a href="https://morphe.software/add-source?github=southstar21dev/southstar21-patches"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-add-to-morphe-dark.svg"><img alt="Add to Morphe" src=".github/readme/button-add-to-morphe-light.svg" height="70"></picture></a>
+  <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-changelog-dark.svg"><img alt="Changelog" src=".github/readme/button-changelog-light.svg" height="70"></picture></a>
+  <a href="https://ko-fi.com/southstar21dev"><img alt="Buy me a coffee on Ko-fi" src=".github/readme/button-kofi.svg" height="66"></a>
 </p>
 
 <p align="center">
@@ -28,15 +18,6 @@
   <img alt="Instagram 457.0.0.55.73" src="https://img.shields.io/badge/457.0.0.55.73-0B0B0F?style=flat&labelColor=30363d&logo=instagram&logoColor=white">
   <img alt="YouTube Music 9.46.51" src="https://img.shields.io/badge/9.46.51-0B0B0F?style=flat&labelColor=30363d&logo=youtubemusic&logoColor=white">
   <!-- APP_BADGES_END -->
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/instagram-dark.gif">
-    <img alt="Scrolling the Instagram feed under the Liquid Glass tab bar, then dragging the glass selection from Home to Search and back" src=".github/readme/instagram-light.gif" width="220">
-  </picture>
-  <img alt="YouTube Music Charts scrolling under the Liquid Glass tab bar with the docked mini player, then dragging the glass selection between tabs" src=".github/readme/youtube-music.gif" width="220">
-  <a href="https://star-history.com/#southstar21dev/southstar21-patches&Date"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=southstar21dev/southstar21-patches&type=Date&theme=dark"><img alt="Star history" src="https://api.star-history.com/svg?repos=southstar21dev/southstar21-patches&type=Date" width="330"></picture></a>
 </p>
 
 ## What you get
@@ -65,6 +46,10 @@
         <li>Player, notification, Home and Library tweaks</li>
       </ul>
     </td>
+  </tr>
+  <tr>
+    <td align="center" valign="middle"><img alt="The Instagram Liquid Glass tab bar over scrolling text, bending and mirroring the lines at its rim and under the selected tab" src=".github/readme/instagram-bar.png" width="100%"></td>
+    <td align="center" valign="middle"><img alt="The YouTube Music glass tab bar with the mini player docked above it and the song's cover beside the tabs" src=".github/readme/youtube-music-bar.png" width="100%"></td>
   </tr>
 </table>
 
@@ -439,6 +424,12 @@ YouTube Music gets the same menu, in its dark colors, behind a sliders button ne
 ## Contributing
 
 Bug reports, ideas and code are welcome. On Instagram, the quickest way to report a bug is **Report a bug** in the settings menu. See [CONTRIBUTING.md](CONTRIBUTING.md) for the other ways to report a bug, request a feature, build the patches and add your own.
+
+## Star history
+
+<p align="center">
+  <a href="https://star-history.com/#southstar21dev/southstar21-patches&Date"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=southstar21dev/southstar21-patches&type=Date&theme=dark"><img alt="Star history" src="https://api.star-history.com/svg?repos=southstar21dev/southstar21-patches&type=Date" width="600"></picture></a>
+</p>
 
 ## Support
 
