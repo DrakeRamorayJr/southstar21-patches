@@ -1,3 +1,10 @@
+## [1.7.0-dev.14](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.13...v1.7.0-dev.14) (2026-12-06)
+
+### ✨ New Features
+
+* **Instagram - Community:** Rename Community themes to Community, with bug reports in its description ([1cd1de3](https://github.com/southstar21dev/southstar21-patches/commit/1cd1de325fb8c007370f35fac41a55162c30eb99))
+* **Spotify:** Drop the Spotify patch ([0e51ad3](https://github.com/southstar21dev/southstar21-patches/commit/0e51ad386cdb26ec25a7a684b3930a82dd4c002b))
+
 ## [1.7.0-dev.13](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.12...v1.7.0-dev.13) (2026-12-06)
 
 ### 🐛 Bug Fixes
