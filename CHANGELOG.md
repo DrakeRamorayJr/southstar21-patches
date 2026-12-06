@@ -1,4 +1,4 @@
-## [1.7.3-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.2...v1.7.3-dev.1) (2026-12-06)
+## [1.7.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.2...v1.7.3) (2026-12-06)
 
 ### 🐛 Bug Fixes
 
