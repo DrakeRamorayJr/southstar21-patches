@@ -79,6 +79,11 @@ public final class PatchIcons {
                 + "<circle cx=\"9.5\" cy=\"12.4\" r=\"1.35\" fill=\"C\"/><circle cx=\"14.5\" cy=\"12.4\" r=\"1.35\" fill=\"C\"/>"
                 + "<path d=\"M10.9 15.2c.6.5 1.6.5 2.2 0\" stroke=\"C\" stroke-width=\"1.4\"/>"
                 + "<circle cx=\"18.8\" cy=\"5\" r=\"1.7\" fill=\"w\"/>");
+        // A chunky bug: a solid body, softer legs and feelers, a faint line down its back.
+        TILES.put(Icons.Glyph.BUG, "<path d=\"M4 9.5l3 1.6M4 15h3M4.8 20l2.8-2.2M20 9.5l-3 1.6M20 15h-3M19.2 20l-2.8-2.2"
+                + "M9.4 4.4l1.2 2M14.6 4.4l-1.2 2\" stroke=\"w\" stroke-width=\"2\"/>"
+                + "<path d=\"M12 6.6c-2.9 0-5 2.4-5 5.6v2.6c0 3 2.2 5.4 5 5.4s5-2.4 5-5.4v-2.6c0-3.2-2.1-5.6-5-5.6z\" fill=\"W\"/>"
+                + "<path d=\"M12 10v9.6\" stroke=\"C\" stroke-opacity=\".45\" stroke-width=\"1.4\"/>");
         // The rest, in the same style.
         TILES.put(Icons.Glyph.PATCH, "<rect x=\"3.4\" y=\"3.4\" width=\"17.2\" height=\"17.2\" rx=\"5.6\" fill=\"w\"/>"
                 + "<path d=\"M12 7.6v8.8M7.6 12h8.8\" stroke=\"W\" stroke-width=\"3\"/>");
@@ -185,6 +190,20 @@ public final class PatchIcons {
         LINES.put("external", "<path d=\"M14 4.5h5.5V10M19.2 4.8l-8 8M17.5 13.5v5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5V8A1.5 1.5 0 0 1 6 6.5h5\"/>");
         LINES.put("stop", "<circle cx=\"12\" cy=\"12\" r=\"8.4\"/><path d=\"M6.2 6.2l11.6 11.6\"/>");
         LINES.put("tick", "<path d=\"M5 12.5l4.5 4.5L19 7.5\"/>");
+        // Bug reports.
+        LINES.put("bug", "<path d=\"M12 7.2c-2.8 0-4.8 2.3-4.8 5.3v2.4c0 2.9 2.1 5.1 4.8 5.1s4.8-2.2 4.8-5.1v-2.4c0-3-2-5.3-4.8-5.3z\"/>"
+                + "<path d=\"M12 11v9M9.6 4.6l1.2 2.2M14.4 4.6l-1.2 2.2M4.2 10.4l3 1.4M3.8 15h3.4M4.8 19.6l2.6-2"
+                + "M19.8 10.4l-3 1.4M20.2 15h-3.4M19.2 19.6l-2.6-2\"/>");
+        LINES.put("globe", "<circle cx=\"12\" cy=\"12\" r=\"8.4\"/><path d=\"M3.8 12h16.4M12 3.6c2.3 2.4 3.4 5.2 3.4 8.4"
+                + "s-1.1 6-3.4 8.4M12 3.6C9.7 6 8.6 8.8 8.6 12s1.1 6 3.4 8.4\"/>");
+        LINES.put("image", "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"3\"/><circle cx=\"9\" cy=\"10\" r=\"1.8\"/>"
+                + "<path d=\"M4 17l5-4.6 4 3.4 3-2.4 4.4 3.6\"/>");
+        LINES.put("phone", "<rect x=\"6.5\" y=\"2.8\" width=\"11\" height=\"18.4\" rx=\"2.6\"/><path d=\"M10.6 18h2.8\"/>");
+        LINES.put("nouser", "<circle cx=\"12\" cy=\"8.6\" r=\"3.6\"/><path d=\"M5 20a7 7 0 0 1 14 0\"/><path d=\"M4 4l16 16\"/>");
+        LINES.put("leave", "<path d=\"M14 4.5h3.5A1.5 1.5 0 0 1 19 6v12a1.5 1.5 0 0 1-1.5 1.5H14\"/><path d=\"M10 8l-4 4 4 4M6 12h9\"/>");
+        LINES.put("octocat", "<path d=\"M9 19c-4 1.3-4-2-5.5-2.5M14.5 21v-3.2c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6"
+                + "a4.7 4.7 0 0 0-1.3-3.3 4.3 4.3 0 0 0-.1-3.3s-1-.3-3.4 1.3a11.7 11.7 0 0 0-6.2 0C6.1 2.9 5.1 3.2 5.1 3.2"
+                + "a4.3 4.3 0 0 0-.1 3.3 4.7 4.7 0 0 0-1.3 3.3c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21\"/>");
     }
 
     // endregion

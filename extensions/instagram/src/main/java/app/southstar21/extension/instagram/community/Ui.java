@@ -477,6 +477,11 @@ final class Ui {
 
     /** It didn't work: why, and a way to try again. */
     View problem(String message, Runnable retry) {
+        return problem(message, "Try again", retry);
+    }
+
+    /** A message where a list would be, with a button to load it again if that could help. */
+    View problem(String message, String action, Runnable retry) {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -485,7 +490,7 @@ final class Ui {
         t.setGravity(Gravity.CENTER);
         box.addView(t);
         if (retry != null) {
-            TextView again = smallButton("Try again", false, retry);
+            TextView again = smallButton(action, false, retry);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
             lp.topMargin = dp(12);
             box.addView(again, lp);

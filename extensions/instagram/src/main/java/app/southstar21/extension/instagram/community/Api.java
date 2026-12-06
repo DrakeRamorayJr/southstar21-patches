@@ -37,6 +37,34 @@ import app.southstar21.extension.instagram.settings.Settings;
  */
 public final class Api {
     public static final String BASE = "https://patches.southstar21.dev";
+
+    /** Where calls go: {@link #BASE}, or a test copy of the server, read once per start. */
+    private static volatile String server;
+
+    /**
+     * The server calls go to. A test copy can be set over adb, which apps and people without it
+     * can't do: {@code adb shell setprop debug.southstar21.server https://example.trycloudflare.com},
+     * then restart Instagram. Only https addresses count; clear it with an empty value.
+     */
+    static String server() {
+        String s = server;
+        if (s != null) return s;
+        s = BASE;
+        try {
+            Process p = new ProcessBuilder("getprop", "debug.southstar21.server").redirectErrorStream(true).start();
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line = r.readLine();
+                String set = line != null ? line.trim().replaceAll("/+$", "") : "";
+                if (set.startsWith("https://") && set.length() > 8 && !set.contains(" ")) s = set;
+            }
+            p.waitFor();
+        } catch (Exception ignored) {
+            // The real server.
+        }
+        server = s;
+        return s;
+    }
     private static final String REDIRECT = BASE + "/api/oauth2-redirect";
 
     private static final String KEY_TOKEN = "community_token";
@@ -60,7 +88,7 @@ public final class Api {
         void done(T value, String error);
     }
 
-    private interface Work<T> {
+    interface Work<T> {
         T run() throws Exception;
     }
 
@@ -209,6 +237,8 @@ public final class Api {
             p.edit().remove(KEY_AGREED).remove(KEY_AGREED_AT).remove(KEY_CONSENT).remove(KEY_INSTALL)
                     .remove(KEY_ASKED).apply();
         }
+        // Without the install's id the server can't list those reports for this phone any more.
+        Bugs.forget();
     }
 
     /** Whether the "create an account?" question was answered once. */
@@ -285,7 +315,7 @@ public final class Api {
 
     // region Calls
 
-    private static <T> void async(Work<T> work, Callback<T> callback) {
+    static <T> void async(Work<T> work, Callback<T> callback) {
         IO.execute(() -> {
             T value = null;
             String error = null;
@@ -302,7 +332,7 @@ public final class Api {
         });
     }
 
-    private static String q(String value) {
+    static String q(String value) {
         try {
             return URLEncoder.encode(value, "UTF-8");
         } catch (Exception e) {
@@ -316,13 +346,13 @@ public final class Api {
     }
 
     /** Calls the server: a JSONObject, JSONArray or null (no content). */
-    private static Object call(String method, String path, JSONObject body, boolean auth) throws Failure {
+    static Object call(String method, String path, JSONObject body, boolean auth) throws Failure {
         // The promise on the first-open notice and in the policy, kept here: nothing goes out
         // before the policy as it is now is agreed to, whichever page or sheet asks.
         if (!consented()) throw new Failure(0, "Open Community and agree to the privacy policy first.");
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(BASE + path).openConnection();
+            c = (HttpURLConnection) new URL(server() + path).openConnection();
             c.setRequestMethod(method);
             c.setConnectTimeout(10_000);
             c.setReadTimeout(15_000);
@@ -364,10 +394,83 @@ public final class Api {
         return s.toString();
     }
 
+    /** A file sent with {@link #upload}: its form field, file name, type and where to read it. */
+    static final class FilePart {
+        final String field, name, mime;
+        final Uri uri;
+
+        FilePart(String field, String name, String mime, Uri uri) {
+            this.field = field;
+            this.name = name;
+            this.mime = mime;
+            this.uri = uri;
+        }
+    }
+
+    /**
+     * Posts multipart/form-data: {@code data} as a JSON part named "data", then the files. Same
+     * consent check and answers as {@link #call}. The files are streamed, never held in memory.
+     */
+    static Object upload(String path, JSONObject data, List<FilePart> files, boolean auth) throws Failure {
+        if (!consented()) throw new Failure(0, "Open Community and agree to the privacy policy first.");
+        android.content.Context context = Settings.applicationOrNull();
+        if (context == null) throw new Failure(0, "Something went wrong. Try again.");
+        String boundary = "----southstar21" + Long.toHexString(new SecureRandom().nextLong());
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(server() + path).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(10_000);
+            // Up to 40 MB of screenshots on a slow connection.
+            c.setReadTimeout(120_000);
+            c.setDoOutput(true);
+            c.setChunkedStreamingMode(64 * 1024);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            String token = auth ? token() : null;
+            if (token != null) c.setRequestProperty("Authorization", token);
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"data\"\r\n"
+                        + "Content-Type: application/json; charset=utf-8\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                out.write(data.toString().getBytes(StandardCharsets.UTF_8));
+                out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                byte[] buf = new byte[64 * 1024];
+                for (FilePart f : files) {
+                    String name = f.name.replaceAll("[\"\\\\\r\n]", "_");
+                    out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + f.field
+                            + "\"; filename=\"" + name + "\"\r\nContent-Type: " + f.mime + "\r\n\r\n")
+                            .getBytes(StandardCharsets.UTF_8));
+                    try (InputStream in = context.getContentResolver().openInputStream(f.uri)) {
+                        if (in == null) throw new IOException("Can't open " + f.uri);
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                    out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                }
+                out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            }
+            int status = c.getResponseCode();
+            InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+            String text = in != null ? read(in) : "";
+            if (status >= 400) {
+                if (status == 401 && auth) signOut();
+                throw new Failure(status, message(status, text));
+            }
+            if (text.trim().isEmpty()) return null;
+            return new JSONTokener(text).nextValue();
+        } catch (Failure f) {
+            throw f;
+        } catch (IOException | JSONException | SecurityException e) {
+            throw new Failure(0, "Can't reach Community right now. Check your connection and try again.");
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     /** What to tell the person: the server's own words where it explains, else something plain. */
     private static String message(int status, String text) {
-        if (status == 429) return "That's a lot at once. Wait a minute and try again.";
         if (status == 401) return "You were signed out. Sign in again to carry on.";
+        if (status == 413) return "That's too big to send. Try fewer or smaller screenshots.";
         String server = null;
         try {
             JSONObject o = new JSONObject(text);
@@ -383,6 +486,12 @@ public final class Api {
             }
             if (server == null) server = o.optString("message", null);
         } catch (JSONException ignored) {
+        }
+        // The bug report limit explains itself ("You've sent 3 reports today..."); PocketBase's own
+        // limiter only says "Too Many Requests".
+        if (status == 429) {
+            return server != null && !server.isEmpty() && !server.contains("Too Many Requests") ? server
+                    : "That's a lot at once. Wait a minute and try again.";
         }
         if (server != null && status == 400 && !server.startsWith("Failed")) return server;
         if (status == 404) return "That isn't in Community any more.";
@@ -569,6 +678,8 @@ public final class Api {
             Account me = account();
             if (me != null) call("DELETE", "/api/collections/users/records/" + q(me.id), null, true);
             signOut();
+            // Your bug reports went with the account.
+            Bugs.forget();
             return true;
         }, callback);
     }
@@ -621,7 +732,7 @@ public final class Api {
             }
             if (chosen == null) throw new Failure(0, "Signing in with that isn't available right now.");
 
-            HttpURLConnection stream = (HttpURLConnection) new URL(BASE + "/api/realtime").openConnection();
+            HttpURLConnection stream = (HttpURLConnection) new URL(server() + "/api/realtime").openConnection();
             flow.stream = stream;
             try {
                 stream.setRequestProperty("Accept", "text/event-stream");
