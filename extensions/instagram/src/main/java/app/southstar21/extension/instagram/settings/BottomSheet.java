@@ -91,7 +91,39 @@ public final class BottomSheet {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         liftLp.leftMargin = liftLp.rightMargin = liftLp.bottomMargin = inset;
         // Holds the sheet and rides up with the keyboard, apart from the sheet's own slide and drag.
-        FrameLayout lift = new FrameLayout(activity);
+        // It also takes a drag down that starts on a row or a list, once the list can't scroll up
+        // any more, so the sheet comes down from anywhere on it, not only from its empty parts.
+        int slop = android.view.ViewConfiguration.get(activity).getScaledTouchSlop();
+        float[] down = new float[2];
+        // The sheet's own drag, started on a part of it that takes no touch of its own.
+        boolean[] direct = {false};
+        View.OnTouchListener[] drag = new View.OnTouchListener[1];
+        FrameLayout lift = new FrameLayout(activity) {
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        down[0] = e.getRawX();
+                        down[1] = e.getRawY();
+                        direct[0] = false;
+                        return false;
+                    case MotionEvent.ACTION_MOVE: {
+                        if (direct[0] || drag[0] == null) return false;
+                        float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+                        if (dy <= slop || dy < Math.abs(dx) * 1.5f
+                                || claimsVertical(content, down[0], down[1])) return false;
+                        // From here the drag is the sheet's: what was pressed under it lets go.
+                        MotionEvent start = MotionEvent.obtain(e);
+                        start.setAction(MotionEvent.ACTION_DOWN);
+                        drag[0].onTouch(content, start);
+                        start.recycle();
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            }
+        };
         // The sheet slides and is dragged inside it: never cut it off at the holder's edges.
         lift.setClipChildren(false);
         frame.setClipChildren(false);
@@ -179,9 +211,10 @@ public final class BottomSheet {
         // Dragging the sheet down: it follows the finger, the dim fades with it.
         float[] startY = new float[1];
         VelocityTracker[] tracker = new VelocityTracker[1];
-        content.setOnTouchListener((v, event) -> {
+        drag[0] = (v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    direct[0] = v == content;
                     uncover.run();
                     content.animate().cancel();
                     startY[0] = event.getRawY() - content.getTranslationY();
@@ -220,7 +253,10 @@ public final class BottomSheet {
                 default:
                     return true;
             }
-        });
+        };
+        content.setOnTouchListener(drag[0]);
+        // Once it has taken a drag over from a row or a list, the rest of it comes here.
+        lift.setOnTouchListener(drag[0]);
 
         sheet.setContentView(frame);
         Window window = sheet.getWindow();
@@ -314,6 +350,27 @@ public final class BottomSheet {
                 app.unregisterActivityLifecycleCallbacks(watch);
             }
         });
+    }
+
+    /**
+     * Whether something under the point wants the vertical drag itself: a list that can still
+     * scroll up, a text field with more lines above, or a wheel picker.
+     */
+    private static boolean claimsVertical(View v, float rawX, float rawY) {
+        if (v.getVisibility() != View.VISIBLE) return false;
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        if (rawX < at[0] || rawY < at[1] || rawX >= at[0] + v.getWidth() || rawY >= at[1] + v.getHeight()) {
+            return false;
+        }
+        if (v.canScrollVertically(-1) || v instanceof WheelPicker) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                if (claimsVertical(g.getChildAt(i), rawX, rawY)) return true;
+            }
+        }
+        return false;
     }
 
     /** Far enough down that the card, and the gap under it, are off the screen. */
