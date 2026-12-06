@@ -56,6 +56,8 @@ public final class SettingsMenu {
     private static final int RED = 0xFFFF3B30;
     private static final int ORANGE = 0xFFFF9500;
     private static final int PURPLE = 0xFFAF52DE;
+    /** Bug reports' own color, as on their tile. */
+    private static final int BUG_RED = 0xFFE5484D;
     private static final long PUSH_MS = 320;
 
     private final Activity activity;
@@ -1175,6 +1177,11 @@ public final class SettingsMenu {
                 true, app.southstar21.extension.instagram.community.CommunityPatch.isIncluded()
                         ? "Glass themes from other people" : "Glass themes from other people. Needs its patch.",
                 null, p.text, true, this::openCommunity));
+        community.addView(homeDivider(true));
+        community.addView(homeRow(PatchIcons.tile(Icons.Glyph.BUG, BUG_RED, density, 34), true, "Report a bug",
+                true, app.southstar21.extension.instagram.community.Community.canReport()
+                        ? "No account needed. You can follow it here once it's on GitHub."
+                        : "Opens an issue form on GitHub", null, p.text, true, this::openBugReports));
         list.addView(community);
 
         List<PatchSettings> patches = Settings.includedPatches();
@@ -1445,6 +1452,28 @@ public final class SettingsMenu {
             push(this::buildCommunityPage, true);
             return;
         }
+        communityPages().open();
+    }
+
+    /** Report a bug: Community's bug pages, or GitHub's own form without the Community patch. */
+    private void openBugReports() {
+        if (!app.southstar21.extension.instagram.community.Community.canReport()) {
+            app.southstar21.extension.instagram.community.Community.openNewIssue(activity);
+            return;
+        }
+        communityPages().openBugs();
+    }
+
+    /** A new bug report about {@code patch}, from the foot of its page. */
+    private void reportBug(PatchSettings patch) {
+        if (!app.southstar21.extension.instagram.community.Community.canReport()) {
+            app.southstar21.extension.instagram.community.Community.openNewIssue(activity);
+            return;
+        }
+        communityPages().reportBug(patch.title);
+    }
+
+    private app.southstar21.extension.instagram.community.Pages communityPages() {
         if (communityPages == null) {
             communityPages = app.southstar21.extension.instagram.community.Community.pages(activity,
                     new app.southstar21.extension.instagram.community.Host() {
@@ -1474,7 +1503,7 @@ public final class SettingsMenu {
                         }
                     });
         }
-        communityPages.open();
+        return communityPages;
     }
 
     /** Builds the page on top again in place, scrolled where it was. */
@@ -1744,11 +1773,75 @@ public final class SettingsMenu {
             list.addView(reset, resetLp);
         }
 
+        addSomethingWrong(list, patch);
+
         View built = TextUtils.isEmpty(patch.aboutWhat)
                 ? page("Patches", patch.title, list, null)
                 : page("Patches", patch.title, list, null, topButton("help", "What " + patch.title + " is",
                 () -> push(() -> buildAboutPage(patch), true)));
         return tagged(built, patch.title, tile);
+    }
+
+    /**
+     * The foot of a patch's page, "Something wrong?": a bug report about it, and the issues
+     * already open on GitHub for it (how many, once Community's privacy policy is agreed to).
+     */
+    private void addSomethingWrong(LinearLayout list, PatchSettings patch) {
+        try {
+            list.addView(sectionHeader("Something wrong?"));
+            LinearLayout card = cardView();
+            boolean inApp = app.southstar21.extension.instagram.community.Community.canReport();
+            card.addView(footerRow("bug", "Report a bug with " + patch.title, inApp
+                    ? "Opens a report with this patch and its settings filled in."
+                    : "Opens an issue form on GitHub.", null, () -> reportBug(patch)));
+            card.addView(dividerView(true));
+            TextView[] count = new TextView[1];
+            View known = footerRow("list", "Known issues", "Open on GitHub for " + patch.title
+                    + ". Yours may be there already.", count, () -> app.southstar21.extension.instagram.community
+                    .Community.openKnownIssues(activity, patch.title));
+            card.addView(known);
+            list.addView(card);
+            app.southstar21.extension.instagram.community.Community.knownIssues(patch.title, (open, error) -> {
+                if (open == null || !known.isAttachedToWindow() && known.getParent() == null) return;
+                View sub = known.findViewWithTag("row_sub");
+                if (sub instanceof TextView) {
+                    ((TextView) sub).setText((open == 1 ? "1 open" : open + " open") + " on GitHub for "
+                            + patch.title + ". Yours may be there already.");
+                }
+                if (count[0] != null && open > 0) {
+                    count[0].setText(open + " open");
+                    count[0].setVisibility(View.VISIBLE);
+                }
+            });
+        } catch (Throwable t) {
+            android.util.Log.e("southstar21", "Something wrong? failed", t);
+        }
+    }
+
+    /** A row of "Something wrong?": a line icon, words, a count pill if asked for, and a chevron. */
+    private View footerRow(String icon, String title, String summary, TextView[] pill, Runnable onClick) {
+        Fluid.Palette p = pal();
+        LinearLayout row = settingRow(lineIcon(icon), 22, 0);
+        row.setMinimumHeight(dp(62));
+        row.addView(labels(title, summary, false), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (pill != null) {
+            TextView count = Fluid.text(activity, "", 12, p.accent, Fluid.BOLD);
+            count.setSingleLine(true);
+            count.setBackground(Fluid.pill((p.accent & 0x00FFFFFF) | 0x1F000000));
+            count.setPadding(dp(9), dp(4), dp(9), dp(4));
+            count.setVisibility(View.GONE);
+            LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            countLp.leftMargin = dp(10);
+            row.addView(count, countLp);
+            pill[0] = count;
+        }
+        row.addView(chevron());
+        row.setOnClickListener(v -> {
+            if (!animating) onClick.run();
+        });
+        return row;
     }
 
     /**

@@ -44,7 +44,7 @@ final class Sheets {
     // region Sheet frames
 
     /** A sheet's card, as the garage's: its rounded top, its handle, and a title if given. */
-    private LinearLayout sheetCard(String title) {
+    LinearLayout sheetCard(String title) {
         LinearLayout content = new LinearLayout(ui.activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(18));
@@ -69,30 +69,30 @@ final class Sheets {
         return content;
     }
 
-    private Runnable present(View content, boolean typing, Runnable onDismiss) {
+    Runnable present(View content, boolean typing, Runnable onDismiss) {
         return BottomSheet.present(ui.activity, content, ui.dark ? 0.45f : 0.3f, ui.dark, typing, onDismiss);
     }
 
     /** Closes a sheet, then runs {@code next} once it's gone: a sheet never opens over one leaving. */
-    private void after(Runnable close, Runnable next) {
+    void after(Runnable close, Runnable next) {
         close.run();
         if (next != null) ui.activity.getWindow().getDecorView().postDelayed(next, 300);
     }
 
-    private LinearLayout.LayoutParams below(int topDp) {
+    LinearLayout.LayoutParams below(int topDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = ui.dp(topDp);
         return lp;
     }
 
-    private LinearLayout.LayoutParams buttonBelow(int topDp) {
+    LinearLayout.LayoutParams buttonBelow(int topDp) {
         LinearLayout.LayoutParams lp = ui.buttonLp(0);
         lp.topMargin = ui.dp(topDp);
         return lp;
     }
 
-    private TextView centeredNote(String value, float sp, int topDp) {
+    TextView centeredNote(String value, float sp, int topDp) {
         TextView t = ui.text(value, sp, ui.text2, false);
         t.setGravity(Gravity.CENTER);
         t.setLineSpacing(0, 1.2f);
@@ -101,7 +101,7 @@ final class Sheets {
     }
 
     /** A link in words under a sheet's buttons: Not now, Cancel. */
-    private TextView textLink(String label, Runnable onClick) {
+    TextView textLink(String label, Runnable onClick) {
         TextView t = ui.text(label, 15, ui.ink, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(4));
@@ -111,6 +111,19 @@ final class Sheets {
     }
 
     /** Are you sure: what happens, Cancel and the red button. {@code yes} runs once it's closed. */
+    /** A question with two plain answers: {@code no} just closes, {@code yes} runs {@code then}. */
+    void ask(String title, String message, String no, String yes, Runnable then) {
+        LinearLayout card = sheetCard(title);
+        card.addView(centeredNote(message, 14, 8));
+        LinearLayout buttons = new LinearLayout(ui.activity);
+        Runnable[] close = new Runnable[1];
+        buttons.addView(ui.button(no, Ui.SECONDARY, () -> close[0].run()), ui.buttonLp(1));
+        buttons.addView(new View(ui.activity), new LinearLayout.LayoutParams(ui.dp(10), 1));
+        buttons.addView(ui.button(yes, Ui.PRIMARY, () -> after(close[0], then)), ui.buttonLp(1));
+        card.addView(buttons, below(20));
+        close[0] = present(card, false, null);
+    }
+
     void confirm(String title, String message, String action, Runnable yes) {
         LinearLayout card = sheetCard(title);
         card.addView(centeredNote(message, 14, 8));
@@ -173,7 +186,8 @@ final class Sheets {
         terms.setText(agreed
                 ? linked("You agreed to the privacy policy" + since() + ".", "privacy policy",
                 () -> after(close[0], () -> policy(null)))
-                : linked("Nothing is sent until you agree. By tapping Agree and continue you accept the privacy policy.",
+                : linked("Nothing is sent until you agree. By tapping Agree and continue you accept the privacy policy, "
+                + "which covers bug reports too: agreeing turns them on as well.",
                 "privacy policy", () -> after(close[0], () -> policy(agree))));
         terms.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         terms.setHighlightColor(Color.TRANSPARENT);
@@ -212,13 +226,33 @@ final class Sheets {
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, ui.dp(12), 0, 0);
         content.addView(title);
-        content.addView(centeredNote("Community themes, updated " + Privacy.UPDATED, 14, 4));
+        content.addView(centeredNote("Community themes and bug reports, version " + Privacy.VERSION + ", updated "
+                + Privacy.UPDATED, 14, 4));
         TextView intro = centeredNote("What the server at patches.southstar21.dev keeps, and why. It's part of "
                 + "the app, so reading it sends nothing.", 14, 10);
         intro.setTextColor(ui.text1);
         content.addView(intro);
+        content.addView(bothBox("One policy for Community and bug reports", Privacy.INTRO), below(14));
+        String leave = Privacy.LEAVE.startsWith("You can always leave: ")
+                ? Privacy.LEAVE.substring("You can always leave: ".length()) : Privacy.LEAVE;
+        if (!leave.isEmpty()) leave = Character.toUpperCase(leave.charAt(0)) + leave.substring(1);
+        content.addView(leaveCard(leave), below(10));
+        // What the latest version added gets a New next to its heading.
+        java.util.Set<String> fresh = new java.util.HashSet<>();
+        for (String[] change : Privacy.changesSince(Privacy.VERSION - 1)) fresh.add(change[0]);
         for (Privacy.Section section : Privacy.SECTIONS) {
-            content.addView(ui.heading(section.title, null, null), fill());
+            View heading = ui.heading(section.title, null, null);
+            if (fresh.contains(section.title) && heading instanceof LinearLayout) {
+                LinearLayout h = (LinearLayout) heading;
+                h.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+                TextView pill = ui.pill("New", Ui.ACCENT);
+                LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                pillLp.leftMargin = ui.dp(8);
+                h.addView(pill, pillLp);
+            }
+            content.addView(heading, fill());
             if (section.intro != null) content.addView(sheetNote(section.intro, 0, 10), fill());
             LinearLayout panel = ui.panel();
             for (int i = 0; i < section.items.length; i++) {
@@ -267,47 +301,193 @@ final class Sheets {
     }
 
     /**
-     * The policy changed since it was agreed to: what changed, then agree again (which runs
-     * {@code open}), read it first, or stop using Community. Nothing is sent meanwhile.
+     * The policy changed since it was agreed to (board K3, second): what's new, the one agreement
+     * for both Community and bug reports, how to leave, and Agree to both (which runs {@code open}).
+     * Not now sends nothing, the themes on the phone keep working.
      */
     void policyChanged(Runnable open) {
-        LinearLayout body = sheetCard(null);
+        LinearLayout card = sheetCard(null);
+        LinearLayout body = new LinearLayout(ui.activity);
+        body.setOrientation(LinearLayout.VERTICAL);
         body.setGravity(Gravity.CENTER_HORIZONTAL);
-        body.addView(tile(app.southstar21.extension.instagram.settings.Icons.Glyph.SHIELD, Ui.ACCENT));
+        body.addView(badge("shield", Ui.ACCENT, 60, 30));
         TextView title = ui.text("The privacy policy changed", 22, ui.text1, true);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, ui.dp(14), 0, 0);
+        title.setPadding(0, ui.dp(12), 0, 0);
         body.addView(title);
-        java.util.List<String[]> changes = Privacy.changesSince(Api.agreedVersion());
-        body.addView(centeredNote(changes.isEmpty() ? "Read what's new before you carry on."
-                : "Since you agreed" + since() + ":", 15, 6));
+        int agreed = Api.agreedVersion();
+        TextView lead = centeredNote(agreed == 1
+                ? "You agreed to it for Community" + since() + ". It now covers bug reports too, so it asks again first."
+                : "It changed since you agreed to it" + since() + ", so it asks again first.", 15, 6);
+        lead.setTextColor(ui.text1);
+        body.addView(lead);
+        body.addView(bothBox("One agreement for both", "Agreeing keeps Community themes on and turns on bug "
+                + "reports. Not now turns off both until you agree; nothing is sent."), below(14));
+        java.util.List<String[]> changes = Privacy.changesSince(agreed);
         if (!changes.isEmpty()) {
+            body.addView(listLabel("What's new"), fill());
             LinearLayout list = ui.panel();
             for (int i = 0; i < changes.size(); i++) {
                 if (i > 0) list.addView(ui.hairline(Ui.indent(true)));
                 String[] c = changes.get(i);
-                list.addView(ui.infoRow("restart", ui.text1, c[0], ui.text1, c.length > 1 ? c[1] : null, null));
+                String icon = c[0].contains("GitHub") ? "at" : "plus";
+                list.addView(ui.infoRow(icon, ui.ink, c[0], ui.text1, c.length > 1 ? c[1] : null, null));
             }
-            body.addView(list, below(14));
+            body.addView(list, fill());
+            if (agreed == 1) body.addView(sheetNote("Nothing else changed for themes.", 10, 0), fill());
         }
-        body.addView(centeredNote("Until you agree again, Community sends nothing. The themes on your phone keep "
-                + "working.", 13, 14));
+        body.addView(leaveCard(), below(12));
         Runnable[] close = new Runnable[1];
-        Runnable agree = () -> {
+        Runnable agree = agreeAndThen(open);
+        body.addView(textLink("Read the whole policy", () -> after(close[0], () -> policy(agree))));
+        card.addView(capped(body, 0.7f), fill());
+        card.addView(agreeButtons(close, agree), below(14));
+        close[0] = present(card, false, null);
+    }
+
+    /** Before a bug report: the bug variant of the first-open notice, or what changed if an older policy was agreed to. */
+    void agreeBugs(Runnable then) {
+        if (Api.agreedToOlder()) policyChanged(then);
+        else bugFirstOpen(then);
+    }
+
+    /**
+     * Board K3: what a report is and what it sends, and that agreeing turns on Community too (one
+     * policy, one agreement). Nothing is sent before Agree to both, which runs {@code then}.
+     */
+    void bugFirstOpen(Runnable then) {
+        LinearLayout card = sheetCard(null);
+        LinearLayout body = new LinearLayout(ui.activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.addView(tile(app.southstar21.extension.instagram.settings.Icons.Glyph.BUG, Ui.RED));
+        TextView title = ui.text("Report a bug", 24, ui.text1, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(12), 0, 0);
+        body.addView(title);
+        TextView lead = centeredNote("Tell me what's broken. No account needed.", 15, 6);
+        lead.setTextColor(ui.text1);
+        body.addView(lead);
+        body.addView(bothBox("Agreeing turns on Community too", "Bug reports and Community themes share one "
+                + "privacy policy and one agreement. Agree, and you can send reports and browse, try and add themes. "
+                + "Both talk to the southstar21 Patches server."), below(14));
+        LinearLayout glance = ui.panel();
+        glance.addView(ui.infoRow("globe", ui.text1, "A report becomes a public issue on GitHub", ui.text1,
+                "What you write and the phone details you leave on. You see all of it before it's sent.", null));
+        glance.addView(ui.hairline(Ui.indent(true)));
+        glance.addView(ui.infoRow("shield", ui.text1, "Your Instagram account is never used", ui.text1,
+                "Not linked, read or sent.", null));
+        glance.addView(ui.hairline(Ui.indent(true)));
+        glance.addView(ui.infoRow("octocat", ui.text1, "Your name only if you want it", ui.text1,
+                "Sign in with GitHub and turn on Mention me. Off by default.", null));
+        body.addView(glance, below(10));
+        body.addView(leaveCard(), below(10));
+        Runnable[] close = new Runnable[1];
+        Runnable agree = agreeAndThen(then);
+        body.addView(textLink("Privacy policy", () -> after(close[0], () -> policy(agree))));
+        card.addView(capped(body, 0.7f), fill());
+        card.addView(agreeButtons(close, agree), below(14));
+        close[0] = present(card, false, null);
+    }
+
+    private Runnable agreeAndThen(Runnable then) {
+        return () -> {
             Api.consent();
             changed.run();
-            if (open != null) open.run();
+            if (then != null) then.run();
         };
+    }
+
+    /** Not now (nothing is sent) and Agree to both. */
+    private LinearLayout agreeButtons(Runnable[] close, Runnable agree) {
         LinearLayout buttons = new LinearLayout(ui.activity);
-        buttons.addView(ui.button("Read it", Ui.SECONDARY, () -> after(close[0], () -> policy(agree))),
-                ui.buttonLp(1));
+        buttons.addView(ui.button("Not now", Ui.SECONDARY, () -> {
+            close[0].run();
+            toast("Nothing was sent");
+        }), ui.buttonLp(1));
         buttons.addView(new View(ui.activity), new LinearLayout.LayoutParams(ui.dp(10), 1));
-        buttons.addView(ui.button("Agree", Ui.PRIMARY, () -> after(close[0], agree)), ui.buttonLp(1.6f));
-        body.addView(buttons, below(16));
-        TextView stop = textLink("Stop using Community", () -> after(close[0], () -> stopUsing(null)));
-        stop.setTextColor(Ui.RED);
-        body.addView(stop);
-        close[0] = present(body, false, null);
+        buttons.addView(ui.button("Agree to both", Ui.PRIMARY, () -> after(close[0], agree)), ui.buttonLp(1.6f));
+        return buttons;
+    }
+
+    /**
+     * The one agreement for both, centered in a panel: the bug and Community tiles joined by a
+     * grey plus, then what agreeing means.
+     */
+    LinearLayout bothBox(String title, String text) {
+        LinearLayout box = ui.panel();
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(16));
+        LinearLayout logos = new LinearLayout(ui.activity);
+        logos.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView bug = new ImageView(ui.activity);
+        bug.setImageDrawable(app.southstar21.extension.instagram.settings.PatchIcons.tile(
+                app.southstar21.extension.instagram.settings.Icons.Glyph.BUG, Ui.RED, ui.density, 34));
+        logos.addView(bug, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        ImageView plus = ui.iconView(Ui.PLUS_SMALL, ui.text3, 16);
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(ui.dp(16), ui.dp(16));
+        plusLp.leftMargin = plusLp.rightMargin = ui.dp(8);
+        logos.addView(plus, plusLp);
+        ImageView people = new ImageView(ui.activity);
+        people.setImageDrawable(app.southstar21.extension.instagram.settings.PatchIcons.tile(
+                app.southstar21.extension.instagram.settings.Icons.Glyph.COMMUNITY, Ui.PURPLE, ui.density, 34));
+        logos.addView(people, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        box.addView(logos);
+        TextView t = ui.text(title, 16, ui.text1, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, ui.dp(12), 0, 0);
+        box.addView(t);
+        TextView s = ui.text(text, 13, ui.text2, false);
+        s.setGravity(Gravity.CENTER);
+        s.setLineSpacing(0, 1.2f);
+        s.setPadding(0, ui.dp(3), 0, 0);
+        box.addView(s);
+        return box;
+    }
+
+    /** Its own panel: you can always leave, and where. */
+    LinearLayout leaveCard() {
+        return leaveCard("Turn off bug reports and Community whenever you like, in your Profile tab. Nothing more "
+                + "is sent after that. Have an account? Delete it there too, with everything you shared.");
+    }
+
+    LinearLayout leaveCard(String body) {
+        LinearLayout card = ui.panel();
+        card.addView(ui.infoRow("leave", ui.text1, "You can always leave", ui.text1, body, null));
+        return card;
+    }
+
+    /** A line icon on a soft circle of its color, at the top of a sheet. */
+    FrameLayout badge(String icon, int color, int sizeDp, int iconDp) {
+        FrameLayout badge = new FrameLayout(ui.activity);
+        badge.setBackground(ui.round((color & 0x00FFFFFF) | (ui.dark ? 0x33000000 : 0x24000000), ui.dp(sizeDp / 2f)));
+        ImageView i = new ImageView(ui.activity);
+        android.graphics.drawable.Drawable d = app.southstar21.extension.instagram.settings.PatchIcons.line(icon,
+                ui.dark && color == Ui.ACCENT ? ui.ink : color, ui.density, iconDp, 1.8f);
+        i.setImageDrawable(d != null ? d : ui.icon(icon, color));
+        badge.addView(i, new FrameLayout.LayoutParams(ui.dp(iconDp), ui.dp(iconDp), Gravity.CENTER));
+        badge.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp)));
+        return badge;
+    }
+
+    /**
+     * {@code content} in a scroller no taller than {@code fraction} of the screen: a sheet's
+     * middle, so its buttons stay in reach on a small screen.
+     */
+    android.widget.ScrollView capped(View content, float fraction) {
+        int max = Math.round(ui.activity.getResources().getDisplayMetrics().heightPixels * fraction);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(ui.activity) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int h = View.MeasureSpec.getMode(heightSpec) == View.MeasureSpec.UNSPECIFIED ? max
+                        : Math.min(max, View.MeasureSpec.getSize(heightSpec));
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(content);
+        return scroll;
     }
 
     // endregion
@@ -317,19 +497,22 @@ final class Sheets {
     /** Asks before stopping: what goes, what stays. {@code done} runs once it's stopped. */
     void stopUsing(Runnable done) {
         boolean signedIn = Api.account() != null;
+        String reports = "The list of your bug reports on this phone. The reports stay on the server and GitHub; "
+                + "delete them first if you want them gone.";
         String[][] goes = signedIn
-                ? new String[][]{{"Your sign-in on this phone"}, {"Your agreement to the privacy policy"}}
-                : new String[][]{{"Your agreement to the privacy policy"}};
+                ? new String[][]{{"Your sign-in on this phone"}, {"Your agreement to the privacy policy"}, {reports}}
+                : new String[][]{{"Your agreement to the privacy policy"}, {reports}};
         String[][] stays = signedIn
                 ? new String[][]{{"Themes you added, and your builds"},
                 {"Your account and shared themes on the server. Delete them in Danger zone first if you want them gone."}}
                 : new String[][]{{"Themes you added, and your builds"}};
         danger(app.southstar21.extension.instagram.settings.PatchIcons.line("stop", Ui.RED, ui.density, 28),
-                "Stop using Community?", "Nothing more is sent until you open Community and agree again.",
+                "Stop using Community?", "Community and bug reports both turn off. Nothing more is sent until you "
+                        + "agree again.",
                 "Goes", goes, "Stays", stays, null, "Stop using", () -> {
                     Api.withdraw();
                     changed.run();
-                    toast("Community is off. Nothing more is sent.");
+                    toast("Community and bug reports are off. Nothing more is sent.");
                     if (done != null) done.run();
                 });
     }
@@ -341,7 +524,8 @@ final class Sheets {
         danger(app.southstar21.extension.instagram.settings.PatchIcons.line("trash", Ui.RED, ui.density, 28),
                 "Delete your account?", "This can't be undone.",
                 "Deleted for good", new String[][]{{"Your account, " + me.handle},
-                        {"The themes you shared, and their ratings and adds"}, {"Your ratings of other themes"}},
+                        {"The themes you shared, and their ratings and adds"}, {"Your ratings of other themes"},
+                        {"Your bug reports. Their issues on GitHub say \"Removed by the reporter\"."}},
                 "Stays on this phone", new String[][]{{"Builds you saved, and themes you added from others"}},
                 "They leave the backups within 14 days. You're signed out once it's done.", "Delete for good",
                 () -> Api.deleteAccount((ok, error) -> {
@@ -382,7 +566,7 @@ final class Sheets {
         close[0] = present(card, false, null);
     }
 
-    private TextView listLabel(String label) {
+    TextView listLabel(String label) {
         TextView t = ui.text(label, 13, ui.text2, true);
         t.setPadding(ui.dp(14), ui.dp(16), ui.dp(14), ui.dp(6));
         return t;
@@ -413,19 +597,19 @@ final class Sheets {
     // region Small parts
 
     /** A patch-style colored icon, 60dp, at the top of a sheet. */
-    private ImageView tile(app.southstar21.extension.instagram.settings.Icons.Glyph glyph, int color) {
+    ImageView tile(app.southstar21.extension.instagram.settings.Icons.Glyph glyph, int color) {
         ImageView icon = new ImageView(ui.activity);
         icon.setImageDrawable(app.southstar21.extension.instagram.settings.PatchIcons.tile(glyph, color, ui.density, 60));
         icon.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60)));
         return icon;
     }
 
-    private LinearLayout.LayoutParams fill() {
+    LinearLayout.LayoutParams fill() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     /** A quiet note in a sheet, lined up with the panels' words. */
-    private TextView sheetNote(String value, int topDp, int bottomDp) {
+    TextView sheetNote(String value, int topDp, int bottomDp) {
         TextView t = ui.text(value, 13, ui.text2, false);
         t.setLineSpacing(0, 1.2f);
         t.setPadding(ui.dp(16), ui.dp(topDp), ui.dp(16), ui.dp(bottomDp));
@@ -433,7 +617,7 @@ final class Sheets {
     }
 
     /** {@code text} with {@code part} in the accent, bold, and tappable if {@code onClick}. */
-    private CharSequence linked(String text, String part, Runnable onClick) {
+    CharSequence linked(String text, String part, Runnable onClick) {
         android.text.SpannableString s = new android.text.SpannableString(text);
         int at = text.indexOf(part);
         if (at < 0) return s;
@@ -497,7 +681,7 @@ final class Sheets {
         body.addView(github, buttonBelow(10));
         body.addView(textLink("Continue without an account", () -> close[0].run()));
         body.addView(centeredNote("You can still browse, try and add themes, but you'll miss the three above. "
-                + "Sign in any time from You in the gallery.", 12, 4));
+                + "Sign in any time from Profile in the gallery.", 12, 4));
         close[0] = present(body, false, null);
     }
 
@@ -589,6 +773,11 @@ final class Sheets {
         }
     }
 
+    /** Straight to signing in with GitHub, for Mention me on a bug report. */
+    void signInWithGitHub(Runnable then) {
+        signIn("Sign in with GitHub", then, "github");
+    }
+
     /** Straight to a provider's sign-in (from board 23), with board 29's sheet showing the wait. */
     private void signInWith(String provider, Runnable then) {
         signIn(null, then, provider);
@@ -602,7 +791,7 @@ final class Sheets {
 
     // region Your name and picture
 
-    /** Pick a handle and one of the avatars: right after signing up ({@code first}), or from You. */
+    /** Pick a handle and one of the avatars: right after signing up ({@code first}), or from Profile. */
     void profile(boolean first, Runnable then) {
         Api.Account me = Api.account();
         if (me == null) return;
@@ -857,7 +1046,7 @@ final class Sheets {
                 hideKeyboard(name);
                 close[0].run();
                 changed.run();
-                toast("Sent. You'll see in You when it goes live.");
+                toast("Sent. You'll see in Profile when it goes live.");
             });
         });
         card.addView(send, buttonBelow(16));
@@ -904,7 +1093,7 @@ final class Sheets {
         }
     }
 
-    private void hideKeyboard(View view) {
+    void hideKeyboard(View view) {
         InputMethodManager imm = (InputMethodManager) ui.activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
     }

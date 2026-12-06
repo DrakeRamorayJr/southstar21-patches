@@ -35,7 +35,7 @@ import app.southstar21.extension.instagram.settings.Fluid;
 
 /**
  * Community's pages in the settings menu: the gallery, a theme, the leaderboards, a creator and
- * You. A page is built again when you come back to it, so everything it shows is kept here and
+ * Profile, and the bug report pages ({@link BugPages}). A page is built again when you come back to it, so everything it shows is kept here and
  * the network only fills in what isn't yet.
  */
 public final class Pages {
@@ -44,6 +44,7 @@ public final class Pages {
     private final Ui ui;
     private final Host host;
     private final Sheets sheets;
+    private final BugPages bugs;
 
     // What's been loaded.
     private static final String TRENDING = "Trending", NEW = "New", TOP = "Top";
@@ -70,6 +71,36 @@ public final class Pages {
             mine = null;
             host.refresh();
         });
+        this.bugs = new BugPages(ui, host, sheets);
+    }
+
+    /**
+     * From the menu's Report a bug row: the notice and the privacy policy until they're agreed to
+     * (or what changed, if an older policy was), then Report a bug and your reports.
+     */
+    public void openBugs() {
+        try {
+            if (!Api.consented()) {
+                sheets.agreeBugs(bugs::openReports);
+                return;
+            }
+            bugs.openReports();
+        } catch (Throwable t) {
+            android.util.Log.e("southstar21", "Bug reports failed to open", t);
+        }
+    }
+
+    /** From a patch's page: a new report about {@code patch}, agreeing first if needed. */
+    public void reportBug(String patch) {
+        try {
+            if (!Api.consented()) {
+                sheets.agreeBugs(() -> bugs.openForm(patch, false));
+                return;
+            }
+            bugs.openForm(patch, false);
+        } catch (Throwable t) {
+            android.util.Log.e("southstar21", "Bug report failed to open", t);
+        }
     }
 
     /**
@@ -221,20 +252,20 @@ public final class Pages {
         list.addView(about);
         list.addView(ui.footer("Community is in beta, so things may still change."));
 
-        // Share yours (your bar or a saved build; signs in first if needed), and You.
+        // Share yours (your bar or a saved build; signs in first if needed), and Profile.
         View share = ui.roundButton(ui.topIcon("share"), "Share a build", sheets::pickBuild);
         Api.Account me = Api.account();
         View you;
         if (me != null) {
             ImageView a = new ImageView(ui.activity);
             a.setImageDrawable(Avatars.drawable(me.avatar));
-            a.setContentDescription("You");
+            a.setContentDescription("Profile");
             a.setClickable(true);
             a.setOnClickListener(v -> openYou());
             Fluid.press(a, 0.92f, 0.92f);
             you = a;
         } else {
-            you = ui.roundButton(ui.topIcon("person"), "You", this::openYou);
+            you = ui.roundButton(ui.topIcon("person"), "Profile", this::openYou);
         }
         return ui.page("Community", list, host::back, share, you);
     }
@@ -1097,12 +1128,12 @@ public final class Pages {
 
     // endregion
 
-    // region You (board 30)
+    // region Profile (board 30, once You)
 
     private View you() {
         LinearLayout list = ui.list();
         Api.Account me = Api.account();
-        list.addView(ui.title("You", null));
+        list.addView(ui.title("Profile", null));
         if (me == null) {
             LinearLayout card = ui.card();
             card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1122,7 +1153,7 @@ public final class Pages {
             list.addView(card, topMargin(14));
             list.addView(ui.footer("Browsing, trying and adding themes works without an account."));
             addPrivacy(list, false);
-            return ui.page("You", list, host::back);
+            return ui.page("Profile", list, host::back);
         }
 
         LinearLayout profile = ui.card();
@@ -1164,13 +1195,13 @@ public final class Pages {
         account.addView(out);
         list.addView(account);
         addPrivacy(list, true);
-        return ui.page("You", list, host::back);
+        return ui.page("Profile", list, host::back);
     }
 
     /**
-     * You's Privacy section (the policy and when it was agreed to, the server's code, what this
-     * phone sends and why) and its Danger zone: stop using Community, and delete the account if
-     * signed in. Each asks first.
+     * Profile's Privacy section (the policy and when it was agreed to, the server's code, what this
+     * phone sends and why) and its Danger zone: stop using Community and bug reports, and delete
+     * the account if signed in. Each asks first.
      */
     private void addPrivacy(LinearLayout list, boolean signedIn) {
         list.addView(ui.heading("Privacy", null, null));
@@ -1196,9 +1227,10 @@ public final class Pages {
         privacy.addView(ui.infoRow("hash", ui.text1, "What this phone sends", ui.text1, signedIn
                 ? "A random id made for this install, when you add a theme, so each install counts once in its "
                 + "adds. Your sign-in, when you share or rate, so your themes show your handle and each account "
-                + "rates a theme once."
+                + "rates a theme once. A bug report, only when you send one, with what Review showed you."
                 : "A random id made for this install, when you add a theme, so each install counts once in its "
-                + "adds. Nothing else while you're signed out.", null));
+                + "adds, and with a bug report, so this phone can list yours. A bug report, only when you send "
+                + "one, with what Review showed you. Nothing else.", null));
         list.addView(privacy);
 
         LinearLayout dangerHeading = (LinearLayout) ui.heading("Danger zone", null, null);
@@ -1206,15 +1238,16 @@ public final class Pages {
         list.addView(dangerHeading);
         LinearLayout zone = ui.card();
         zone.addView(ui.infoRow("stop", Ui.RED, "Stop using Community", Ui.RED, signedIn
-                ? "Signs you out and takes back your agreement. Nothing more is sent until you agree again. "
-                + "Your account stays until you delete it."
-                : "Takes back your agreement. Nothing more is sent until you agree again; themes you added stay.",
+                ? "Turns off Community and bug reports: signs you out and takes back your agreement. Nothing more "
+                + "is sent until you agree again. Your account stays until you delete it."
+                : "Turns off Community and bug reports: takes back your agreement. Nothing more is sent until you "
+                + "agree again; themes you added stay.",
                 () -> sheets.stopUsing(this::leave)));
         if (signedIn) {
             zone.addView(ui.hairline(Ui.indent(true)));
             zone.addView(ui.infoRow(Ui.TRASH, Ui.RED, "Delete my account and themes", Ui.RED,
-                    "Your account, the themes you shared and your ratings, all at once. Asks first. They leave "
-                    + "the backups within 14 days.", () -> sheets.deleteAccount(() -> {
+                    "Your account, the themes you shared, your ratings and your bug reports, all at once. Asks "
+                    + "first. They leave the backups within 14 days.", () -> sheets.deleteAccount(() -> {
                         mine = null;
                         replaceYou();
                     })));
@@ -1222,9 +1255,10 @@ public final class Pages {
         list.addView(zone);
     }
 
-    /** Out of Community, back to the menu, once it's stopped: You, then the gallery. */
+    /** Out of Community, back to the menu, once it's stopped: Profile, then the gallery. */
     private void leave() {
         mine = null;
+        bugs.reset();
         lists.clear();
         featured = null;
         featuredLoaded = false;

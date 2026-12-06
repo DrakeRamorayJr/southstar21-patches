@@ -49,6 +49,8 @@ public final class Icons {
         COMMUNITY,
         /** A round little creature with two eyes, for the mascot. */
         MASCOT,
+        /** A bug, for reporting one. */
+        BUG,
     }
 
     /** A white glyph on a rounded square filled with a soft gradient of {@code color}. */
@@ -260,6 +262,17 @@ public final class Icons {
                     canvas.drawPath(path, stroke);
                     canvas.drawCircle(s * 0.42f, s * 0.5f, s * 0.045f, solid);
                     canvas.drawCircle(s * 0.58f, s * 0.5f, s * 0.045f, solid);
+                    break;
+                }
+                case BUG: {
+                    rect.set(s * 0.37f, s * 0.36f, s * 0.63f, s * 0.78f);
+                    canvas.drawRoundRect(rect, s * 0.13f, s * 0.13f, solid);
+                    canvas.drawLine(s * 0.24f, s * 0.46f, s * 0.36f, s * 0.52f, stroke);
+                    canvas.drawLine(s * 0.76f, s * 0.46f, s * 0.64f, s * 0.52f, stroke);
+                    canvas.drawLine(s * 0.24f, s * 0.66f, s * 0.36f, s * 0.64f, stroke);
+                    canvas.drawLine(s * 0.76f, s * 0.66f, s * 0.64f, s * 0.64f, stroke);
+                    canvas.drawLine(s * 0.42f, s * 0.22f, s * 0.46f, s * 0.32f, stroke);
+                    canvas.drawLine(s * 0.58f, s * 0.22f, s * 0.54f, s * 0.32f, stroke);
                     break;
                 }
                 case NEWS: {
