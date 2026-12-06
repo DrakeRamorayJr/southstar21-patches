@@ -1,3 +1,14 @@
+## [1.7.0-dev.10](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.9...v1.7.0-dev.10) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** Build with Morphe Patcher 2.8.2 ([7b417ce](https://github.com/southstar21dev/southstar21-patches/commit/7b417ce8a32fa7b56bce6813601cdbcc31a9766c))
+
+### ✨ New Features
+
+* **YouTube Music:** Add a thicker seek bar and bold times to Player tweaks ([41c7ddb](https://github.com/southstar21dev/southstar21-patches/commit/41c7ddb4a01418e2b0f9af38ce395f6c11e2dfa3))
+* **YouTube Music:** Settings redesign, Hide Home shelves, Library tweaks and more player options ([#50](https://github.com/southstar21dev/southstar21-patches/issues/50)) ([1f7f10f](https://github.com/southstar21dev/southstar21-patches/commit/1f7f10ff1e4bf16e794e90ee9ea6939ea2ab4195))
+
 ## [1.7.0-dev.9](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.8...v1.7.0-dev.9) (2026-12-05)
 
 ### ✨ New Features

@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T23:34:15",
-  "description": "## [1.7.0-dev.9](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.8...v1.7.0-dev.9) (2026-12-05)\n\n### ✨ New Features\n\n* **Community themes:** Agree to the privacy policy in the app ([74aa12e](https://github.com/southstar21dev/southstar21-patches/commit/74aa12e9572e8af633716b45094be159ec98ba66))\n* Include Community themes and Conscious gate by default ([d73fb87](https://github.com/southstar21dev/southstar21-patches/commit/d73fb87b4c3d02c92987d4b3812276bf76f99467))",
-  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.7.0-dev.9/patches-1.7.0-dev.9.mpp",
+  "created_at": "2026-12-06T00:50:03",
+  "description": "## [1.7.0-dev.10](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.0-dev.9...v1.7.0-dev.10) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **YouTube Music:** Build with Morphe Patcher 2.8.2 ([7b417ce](https://github.com/southstar21dev/southstar21-patches/commit/7b417ce8a32fa7b56bce6813601cdbcc31a9766c))\n\n### ✨ New Features\n\n* **YouTube Music:** Add a thicker seek bar and bold times to Player tweaks ([41c7ddb](https://github.com/southstar21dev/southstar21-patches/commit/41c7ddb4a01418e2b0f9af38ce395f6c11e2dfa3))\n* **YouTube Music:** Settings redesign, Hide Home shelves, Library tweaks and more player options ([#50](https://github.com/southstar21dev/southstar21-patches/issues/50)) ([1f7f10f](https://github.com/southstar21dev/southstar21-patches/commit/1f7f10ff1e4bf16e794e90ee9ea6939ea2ab4195))",
+  "download_url": "https://github.com/southstar21dev/southstar21-patches/releases/download/v1.7.0-dev.10/patches-1.7.0-dev.10.mpp",
   "signature_download_url": "",
-  "version": "1.7.0-dev.9"
+  "version": "1.7.0-dev.10"
 }
