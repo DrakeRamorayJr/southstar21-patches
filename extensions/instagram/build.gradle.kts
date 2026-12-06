@@ -9,6 +9,7 @@ extension {
 fun instagramChangelog(): String {
     val file = rootProject.file("CHANGELOG.md")
     if (!file.exists()) return ""
+    // Spotify is gone, but older releases in CHANGELOG.md still have its lines.
     val otherApps = listOf("YouTube Music", "Spotify")
     val out = StringBuilder()
     var version: String? = null
