@@ -14,6 +14,8 @@
 <p align="center">
   <a href="https://morphe.software/add-source?github=southstar21dev/southstar21-patches"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-add-to-morphe-dark.svg"><img alt="Add to Morphe" src=".github/readme/button-add-to-morphe-light.svg" height="88"></picture></a>
   <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-changelog-dark.svg"><img alt="Changelog" src=".github/readme/button-changelog-light.svg" height="88"></picture></a>
+  <br>
+  <a href="https://ko-fi.com/southstar21dev"><img alt="Buy me a coffee on Ko-fi" src=".github/readme/button-kofi.svg" height="67"></a>
 </p>
 
 <p align="center">
@@ -437,6 +439,10 @@ YouTube Music gets the same menu, in its dark colors, behind a sliders button ne
 ## Contributing
 
 Bug reports, ideas and code are welcome. On Instagram, the quickest way to report a bug is **Report a bug** in the settings menu. See [CONTRIBUTING.md](CONTRIBUTING.md) for the other ways to report a bug, request a feature, build the patches and add your own.
+
+## Support
+
+The patches are free. If they make your apps nicer to use and you'd like to say thanks, you can [buy me a coffee on Ko-fi](https://ko-fi.com/southstar21dev).
 
 ## Credits
 
