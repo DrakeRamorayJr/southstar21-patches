@@ -1,6 +1,7 @@
 package app.southstar21.extension.instagram.settings;
 
 import android.app.Activity;
+import android.app.Application;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
@@ -171,7 +172,8 @@ public final class BottomSheet {
         dim.setOnClickListener(v -> close[0].run());
         sheet.setOnDismissListener(d -> {
             uncover.run();
-            if (onDismiss != null) onDismiss.run();
+            // Not when it went with its activity (see dismissWithActivity): nothing ran then before.
+            if (onDismiss != null && !activity.isDestroyed()) onDismiss.run();
         });
 
         // Dragging the sheet down: it follows the finger, the dim fades with it.
@@ -241,6 +243,7 @@ public final class BottomSheet {
             }
         }
         content.setVisibility(View.INVISIBLE);
+        dismissWithActivity(activity, sheet);
         sheet.show();
         content.post(() -> {
             content.setTranslationY(away(content, lift, liftLp, density));
@@ -250,6 +253,67 @@ public final class BottomSheet {
             dim.animate().alpha(dimAmount).setDuration(300).start();
         });
         return close[0];
+    }
+
+    /**
+     * Dismisses {@code dialog}, a window over {@code activity}, when the activity is destroyed
+     * (recreated when the system theme or the font size changes): left up, the system takes its
+     * window away and logs it as leaked. Call it just before showing the dialog; it stops
+     * watching once the dialog's window is gone. Its dismiss listener runs after the activity
+     * is destroyed: check {@link Activity#isDestroyed} there before touching the activity.
+     */
+    public static void dismissWithActivity(Activity activity, Dialog dialog) {
+        Application app = activity.getApplication();
+        Window window = dialog.getWindow();
+        if (app == null || window == null) return;
+        Application.ActivityLifecycleCallbacks watch = new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityDestroyed(Activity destroyed) {
+                if (destroyed != activity) return;
+                app.unregisterActivityLifecycleCallbacks(this);
+                try {
+                    if (dialog.isShowing()) dialog.dismiss();
+                } catch (Throwable ignored) {
+                    // Already taken off the screen.
+                }
+            }
+
+            @Override
+            public void onActivityCreated(Activity a, android.os.Bundle state) {
+            }
+
+            @Override
+            public void onActivityStarted(Activity a) {
+            }
+
+            @Override
+            public void onActivityResumed(Activity a) {
+            }
+
+            @Override
+            public void onActivityPaused(Activity a) {
+            }
+
+            @Override
+            public void onActivityStopped(Activity a) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity a, android.os.Bundle state) {
+            }
+        };
+        app.registerActivityLifecycleCallbacks(watch);
+        window.getDecorView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                v.removeOnAttachStateChangeListener(this);
+                app.unregisterActivityLifecycleCallbacks(watch);
+            }
+        });
     }
 
     /** Far enough down that the card, and the gap under it, are off the screen. */

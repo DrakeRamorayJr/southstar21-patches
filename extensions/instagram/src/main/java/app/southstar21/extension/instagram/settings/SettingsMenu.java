@@ -151,6 +151,16 @@ public final class SettingsMenu {
 
     private boolean startOnChangelog;
 
+    /** Opens the menu on {@code patch}'s page, with the patch list behind it. */
+    public static void showPatch(Activity activity, PatchSettings patch) {
+        Settings.init(activity);
+        SettingsMenu menu = new SettingsMenu(activity);
+        menu.startOnPatch = patch;
+        menu.open(false);
+    }
+
+    private PatchSettings startOnPatch;
+
     /** Opens the menu on the Compatibility page, with the patch list behind it. */
     public static void showCompatibility(Activity activity) {
         Settings.init(activity);
@@ -268,7 +278,13 @@ public final class SettingsMenu {
         push(this::buildPatchList, false);
         if (compatibility) push(this::buildCompatibilityPage, false);
         if (startOnChangelog) push(this::buildChangelogPage, false);
+        if (startOnPatch != null) {
+            PatchSettings patch = startOnPatch;
+            push(() -> buildPatchPage(patch), false);
+        }
         root.setAlpha(0f);
+        // Recreated under it (a new system theme): the menu goes with its activity, not leaked.
+        BottomSheet.dismissWithActivity(activity, dialog);
         dialog.show();
         updateBackCallback();
         root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -1204,7 +1220,7 @@ public final class SettingsMenu {
             app.addView(homeRow(PatchIcons.line("reset", red, density, 22), false, "Reset all settings", null, null,
                     red, false, () -> confirm(
                             "Reset all settings?",
-                            "Every patch goes back to its defaults and is switched on.",
+                            "Every patch goes back to its defaults, switched on or off as it comes.",
                             "Reset", () -> {
                                 for (PatchSettings patch : patches) patch.reset();
                                 markRestartNeeded();
@@ -1710,12 +1726,13 @@ public final class SettingsMenu {
         addGroups(list, patch, patch.groups, dependent, false);
         setEnabled(dependent, patch.enabled.get());
 
-        // Nothing to mark or reset on a page that's only the patch's own switch.
-        if (patch.allSettings().size() > 1) {
+        // Nothing to mark or reset on a page that's only the patch's own switch. The reset leaves
+        // that switch as it is: a patch that's off by default isn't turned off by it.
+        if (!patch.pageSettings().isEmpty()) {
             list.addView(footnote("A dot marks a setting you changed from its default. Long press a row to reset "
                     + "just that one."));
-            View reset = pillButton("Reset to defaults", false, () -> resetWithUndo(patch.allSettings(),
-                    patch.title + " reset to defaults", patch::reset, true));
+            View reset = pillButton("Reset to defaults", false, () -> resetWithUndo(patch.pageSettings(),
+                    patch.title + " reset to defaults", patch::resetSettings));
             LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
             resetLp.topMargin = dp(18);
             list.addView(reset, resetLp);
@@ -1740,7 +1757,7 @@ public final class SettingsMenu {
         View reset = pillButton("Reset to defaults", false, () -> resetWithUndo(page.settings,
                 page.title + " reset to defaults", () -> {
                     for (Setting setting : page.settings) setting.reset();
-                }, false));
+                }));
         LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         resetLp.topMargin = dp(22);
         list.addView(reset, resetLp);
@@ -3277,6 +3294,8 @@ public final class SettingsMenu {
         undo.setBackground(Fluid.pill(p.dark ? 0x26FFFFFF : 0xE6FFFFFF));
         undo.setOnClickListener(v -> {
             Runnable action = undoAction;
+            // Taken first: a second tap while the bar fades out does nothing.
+            undoAction = null;
             hideUndo();
             if (action != null) action.run();
         });
@@ -3287,7 +3306,26 @@ public final class SettingsMenu {
         return glass;
     }
 
-    /** Shows {@code message} with an Undo button for four seconds. */
+    /**
+     * How long the Undo bar stays. Four seconds was too short to read the bar and reach for its
+     * button, so a late tap found it gone and the reset stayed. Longer still if the phone's
+     * accessibility settings ask for more time to act.
+     */
+    private int undoTimeoutMs() {
+        int base = 8000;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager am = (android.view.accessibility.AccessibilityManager)
+                    activity.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (am != null) {
+                return Math.max(base, am.getRecommendedTimeoutMillis(base,
+                        android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
+                                | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS));
+            }
+        }
+        return base;
+    }
+
+    /** Shows {@code message} with an Undo button for {@link #undoTimeoutMs()}. */
     private void showUndo(String message, Runnable undo) {
         undoAction = undo;
         // As far in from the sides as the restart bar.
@@ -3304,16 +3342,32 @@ public final class SettingsMenu {
         undoBar.setAlpha(0f);
         undoBar.setTranslationY(dp(24));
         undoBar.animate().translationY(0f).alpha(1f).setDuration(320).setInterpolator(SHEET_EASE).start();
-        root.postDelayed(hideUndoLater, 4000);
+        root.postDelayed(hideUndoLater, undoTimeoutMs());
     }
 
     private void hideUndo() {
         root.removeCallbacks(hideUndoLater);
-        undoAction = null;
-        if (undoBar.getVisibility() != View.VISIBLE) return;
+        if (undoBar.getVisibility() != View.VISIBLE) {
+            undoAction = null;
+            return;
+        }
+        // Undo still works while the bar is fading out: it's on screen, so a tap on it counts.
+        // Showing it again cancels this, end action included.
         undoBar.animate().cancel();
         undoBar.animate().translationY(dp(24)).alpha(0f).setDuration(220).setInterpolator(SHEET_EASE)
-                .withEndAction(() -> undoBar.setVisibility(View.GONE)).start();
+                .withEndAction(() -> {
+                    undoAction = null;
+                    undoBar.setVisibility(View.GONE);
+                }).start();
+    }
+
+    /**
+     * Saves a text field that's being edited, as leaving it does. Rebuilding the page takes the
+     * field away, and losing focus then would save its text over what was just reset or restored.
+     */
+    private void commitFocusedEdit() {
+        View focused = root == null ? null : root.findFocus();
+        if (focused != null) focused.clearFocus();
     }
 
     /** Keeps the Undo bar above the restart banner when both show. */
@@ -3331,12 +3385,13 @@ public final class SettingsMenu {
      * Resets {@code settings} right away, without asking first, and offers to undo it: their
      * stored values are kept until the Undo bar goes.
      */
-    private void resetWithUndo(List<Setting> settings, String message, Runnable reset, boolean patchSwitch) {
+    private void resetWithUndo(List<Setting> settings, String message, Runnable reset) {
+        commitFocusedEdit();
         boolean anyChanged = false;
         for (Setting s : settings) {
             if (s.isChanged()) anyChanged = true;
         }
-        if (!anyChanged && !patchSwitch) {
+        if (!anyChanged) {
             Toast.makeText(activity, "Everything here is already at its default.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -3347,6 +3402,7 @@ public final class SettingsMenu {
         for (Map.Entry<Setting, Object> e : before.entrySet()) trackChange(e.getKey(), e.getValue(), currentValue(e.getKey()));
         replaceTop();
         showUndo(message, () -> {
+            commitFocusedEdit();
             Map<Setting, Object> reset2 = restartValues(settings);
             snapshot.restore();
             for (Map.Entry<Setting, Object> e : reset2.entrySet()) trackChange(e.getKey(), e.getValue(), currentValue(e.getKey()));
