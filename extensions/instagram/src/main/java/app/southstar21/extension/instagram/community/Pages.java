@@ -128,7 +128,7 @@ public final class Pages {
     }
 
     /**
-     * Without the Community themes patch: what it is, and how to get it. On the kit like the rest,
+     * Without the Community patch: what it is, and how to get it. On the kit like the rest,
      * for the menu's Community row.
      */
     static View unavailable(android.app.Activity activity, Runnable back) {
@@ -147,7 +147,7 @@ public final class Pages {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, ui.dp(14), 0, 0);
         card.addView(t);
-        TextView s = ui.text("To use it, patch Instagram again with the Community themes patch turned on. "
+        TextView s = ui.text("To use it, patch Instagram again with the Community patch turned on. "
                 + "Nothing goes to the server until you open Community and agree.", 14, ui.text2, false);
         s.setGravity(Gravity.CENTER);
         s.setPadding(0, ui.dp(6), 0, 0);

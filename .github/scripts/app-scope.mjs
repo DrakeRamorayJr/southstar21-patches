@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 export const APPS = {
     instagram: 'Instagram',
     youtubemusic: 'YouTube Music',
+    // No Spotify patches any more, but commits that touched its folders are still in the history.
     spotify: 'Spotify',
 };
 

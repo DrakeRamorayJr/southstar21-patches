@@ -12,7 +12,7 @@ public final class Community {
         return new Pages(activity, host);
     }
 
-    /** The menu's Community page without the Community themes patch: what it is, and how to get it. */
+    /** The menu's Community page without the Community patch: what it is, and how to get it. */
     public static android.view.View unavailablePage(Activity activity, Runnable back) {
         return Pages.unavailable(activity, back);
     }
