@@ -101,6 +101,11 @@ final class HeaderBlurController {
         long buttonsFoundAt;
         /** Scroll speed tracking: a list item and where it was last frame. */
         float reveal;
+        /**
+         * Status bar inset last measured while the page was sitting still. A story scales the
+         * feed, and the window position during that move is not a new inset.
+         */
+        int restInset;
         /** The header row's fill while the stories tray hangs below it (see trayColor). */
         final ColorDrawable solid = new ColorDrawable();
         /** The white we give the title and its chevron. */
@@ -151,6 +156,9 @@ final class HeaderBlurController {
         final WeakReference<View> container, list;
         private int baseMargin, basePadding;
         private int appliedMargin = Integer.MIN_VALUE, appliedPadding = Integer.MIN_VALUE;
+        /** One correction for a run of inset changes, measured from before the first of them. */
+        private View.OnLayoutChangeListener placeKeeper;
+        private int placeBefore, placeBeforeList, placeOriginPadding, placeOriginMargin, placeLimit;
 
         TopShift(View container, View list) {
             this.container = new WeakReference<>(container);
@@ -171,11 +179,11 @@ final class HeaderBlurController {
             appliedPadding = padding;
             if (l.getPaddingTop() == padding && lp.topMargin == margin) return false;
             // Depending on timing a list keeps its items' old coordinates across the change, which
-            // moves them by up to the inset. Note where the first item is on screen and scroll it
-            // back there once the list has been laid out again.
+            // moves them by up to the inset. Note where the first item is and scroll it back
+            // there once the list has been laid out again.
             View anchor = l instanceof ViewGroup && ((ViewGroup) l).getChildCount() > 0
                     ? ((ViewGroup) l).getChildAt(0) : null;
-            if (anchor != null) keepInPlace(l, anchor);
+            if (anchor != null) keepInPlace(l, anchor, margin, padding);
             if (l.getPaddingTop() != padding) {
                 l.setPadding(l.getPaddingLeft(), padding, l.getPaddingRight(), l.getPaddingBottom());
             }
@@ -186,24 +194,50 @@ final class HeaderBlurController {
             return true;
         }
 
-        private static void keepInPlace(View list, View anchor) {
-            int[] at = new int[2];
-            anchor.getLocationInWindow(at);
-            final int before = at[1];
-            list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                @Override
-                public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                    v.removeOnLayoutChangeListener(this);
-                    // Scroll after this layout pass has finished positioning the items.
-                    v.post(() -> {
-                        if (anchor.getParent() != v || !v.isAttachedToWindow()) return;
-                        int[] now = new int[2];
-                        anchor.getLocationInWindow(now);
-                        int drift = now[1] - before;
-                        if (drift != 0) v.scrollBy(0, drift);
-                    });
-                }
-            });
+        /**
+         * Scrolls the first item back after the margin and padding change. The distance is taken
+         * from the layout, not the window: opening and closing a story scales and translates the
+         * feed, and that move is not a scroll. One correction covers a whole run of inset changes.
+         * A drag or a fling, or the item moving inside the list by more than the padding did, is
+         * left alone.
+         */
+        private void keepInPlace(View list, View anchor, int margin, int padding) {
+            if (placeKeeper == null) {
+                View c = container.get();
+                placeBefore = laidOutY(anchor);
+                placeBeforeList = laidOutY(list);
+                placeOriginPadding = list.getPaddingTop();
+                placeOriginMargin = c != null && c.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
+                        ? ((ViewGroup.MarginLayoutParams) c.getLayoutParams()).topMargin : margin;
+                placeLimit = 0;
+                placeKeeper = new View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                        v.removeOnLayoutChangeListener(this);
+                        final int before = placeBefore;
+                        final int beforeList = placeBeforeList;
+                        final int originPadding = placeOriginPadding;
+                        final int limit = placeLimit;
+                        placeKeeper = null;
+                        // Scroll after this layout pass has finished positioning the items.
+                        v.post(() -> {
+                            if (anchor.getParent() != v || !v.isAttachedToWindow()) return;
+                            int within = (laidOutY(anchor) - laidOutY(v)) - (before - beforeList);
+                            int paddingDelta = Math.abs(v.getPaddingTop() - originPadding);
+                            // Moving inside the list, past the padding we just set, is a scroll.
+                            if (Math.abs(within) > paddingDelta + 2) return;
+                            if (fingerScrolling(v) && Math.abs(within) > 2) return;
+                            int drift = laidOutY(anchor) - before;
+                            if (drift == 0 || Math.abs(drift) > limit) return;
+                            v.scrollBy(0, drift);
+                        });
+                    }
+                };
+                list.addOnLayoutChangeListener(placeKeeper);
+            }
+            int paddingDelta = Math.abs(padding - placeOriginPadding);
+            int marginDelta = Math.abs(margin - placeOriginMargin);
+            placeLimit = Math.max(placeLimit, paddingDelta + marginDelta + 2);
         }
     }
 
@@ -361,7 +395,7 @@ final class HeaderBlurController {
         if (h.divider != null && h.divider.getAlpha() != 0f) h.divider.setAlpha(0f);
         if (glassButtons) enforceButtons(h, dark);
 
-        int inset = statusBarInset(h.page);
+        int inset = insetFor(h);
         View scroller = scroller(h);
         enforceTitle(h, scroller, tray != 0);
         if (h.shift != null && h.shift.apply(inset)) relaidOut = true;
@@ -506,7 +540,13 @@ final class HeaderBlurController {
      */
     private float updateReveal(Header h, long now) {
         View list = h.scroller != null ? h.scroller.get() : null;
-        h.reveal = list == null ? 0f : scrolledFraction(list, Math.round(REVEAL_RANGE_DP * density));
+        if (list == null) {
+            h.reveal = 0f;
+            return 0f;
+        }
+        // While a story is scaling the feed, the list's offset is the transition's, not a scroll.
+        if (scaled(h.page)) return h.reveal;
+        h.reveal = scrolledFraction(list, Math.round(REVEAL_RANGE_DP * density));
         return h.reveal;
     }
 
@@ -723,6 +763,53 @@ final class HeaderBlurController {
         }
         page.getLocationInWindow(location);
         return Math.max(0, top - Math.round(location[1] - page.getTranslationY()));
+    }
+
+    /**
+     * The inset to lay the header out with. While a story scales the page, keep the last inset
+     * measured at rest: the window position follows the scale, and applying that as a new inset
+     * shifts the list and leaves it scrolled by about the status bar after the story closes.
+     */
+    private int insetFor(Header h) {
+        if (scaled(h.page)) return h.restInset;
+        h.restInset = statusBarInset(h.page);
+        return h.restInset;
+    }
+
+    /** The page or one of its parents is scaled, as the feed is while a story opens or closes. */
+    private static boolean scaled(View view) {
+        for (View cur = view; cur != null; ) {
+            if (Math.abs(cur.getScaleX() - 1f) > 0.004f || Math.abs(cur.getScaleY() - 1f) > 0.004f) return true;
+            ViewParent parent = cur.getParent();
+            cur = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    /**
+     * Where {@code view} sits from the layout tree alone. A translation or a scale, which a
+     * story applies to the feed, does not move it, so it can't be mistaken for a scroll.
+     */
+    private static int laidOutY(View view) {
+        int y = 0;
+        for (View cur = view; cur != null; ) {
+            y += cur.getTop();
+            ViewParent parent = cur.getParent();
+            if (!(parent instanceof View)) break;
+            y -= ((View) parent).getScrollY();
+            cur = (View) parent;
+        }
+        return y;
+    }
+
+    /** The list is being dragged or flung. RecyclerView reports it; a list without it is idle. */
+    private static boolean fingerScrolling(View list) {
+        try {
+            java.lang.reflect.Method method = list.getClass().getMethod("getScrollState");
+            return ((Integer) method.invoke(list)) != 0;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /**
