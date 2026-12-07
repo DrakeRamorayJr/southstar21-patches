@@ -47,6 +47,7 @@ public final class LineIcons {
                 {"liquid_glass_glass_while_dragging", "hand"}, {"liquid_glass_glassy_pill", "pill"},
                 {"liquid_glass_extend_content", "layers"}, {"liquid_glass_solid_reels", "reels"},
                 {"liquid_glass_shrink_on_scroll", "shrink"}, {"liquid_glass_scroll_action", "scroll"},
+                {"liquid_glass_hide_status_bar", "eye"},
                 {"liquid_glass_blur_videos", "video"},
                 {"liquid_glass_header_blur", "blur"}, {"liquid_glass_header_white_title", "type"},
                 {"liquid_glass_header_buttons", "buttons"}, {"liquid_glass_reels_blur", "reels"},

@@ -78,6 +78,9 @@ public final class LiquidGlassNavBarPatch {
             .help("What scrolling down does while Shrink while scrolling is on. Shrink makes the bar "
                     + "smaller. Hide slides the whole bar off the bottom of the screen. Scrolling up "
                     + "or switching tab brings it back. Shrunk size only applies to Shrink.");
+    static final BooleanSetting HIDE_STATUS_BAR = new BooleanSetting("liquid_glass_hide_status_bar",
+            "Hide status bar", "Also hide the Android status bar while the bar is hidden.", false, false)
+            .help("Only works with When scrolling set to Hide. Swipe down from the top edge to peek at the status bar.");
 
     static final BooleanSetting BLUR_VIDEOS = new BooleanSetting("liquid_glass_blur_videos",
             "Blur videos behind the bar", "Plays videos so the glass can see them, and blurs them like the rest "
@@ -180,6 +183,7 @@ public final class LiquidGlassNavBarPatch {
             LiquidGlassNavBarPatch::isIncluded,
             new SettingsGroup("Behavior", EXTEND_CONTENT, SOLID_REELS.shownWhen(EXTEND_CONTENT), SHRINK_ON_SCROLL,
                     SCROLL_ACTION.shownWhen(SHRINK_ON_SCROLL),
+                    HIDE_STATUS_BAR.shownWhen(SHRINK_ON_SCROLL),
                     NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL),
                     SWITCH_AFTER_GLIDE, HAPTICS, BLUR_VIDEOS))
             .header(NavbarPreview::styleCards)

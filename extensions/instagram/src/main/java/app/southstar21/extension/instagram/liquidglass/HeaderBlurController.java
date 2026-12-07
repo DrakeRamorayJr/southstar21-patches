@@ -41,12 +41,15 @@ import java.util.function.BooleanSupplier;
  * blur starts there. The header itself stays where it is.
  * <p>
  * Every size is measured from the live views and window insets each frame, so any font size,
- * display size, font or cutout works without constants.
+ * display size, font or cutout works without constants. While this patch has hidden the status
+ * bar, those two top measurements stay at the last values taken with the status bar shown.
  */
 final class HeaderBlurController {
     private static final long SCAN_INTERVAL_MS = 500;
     /** After a full screen page closes, look for the header every frame for this long. */
     private static final long EAGER_SCAN_MS = 600;
+    /** Drop a frozen status-bar inset this long after show, if the live inset never returns. */
+    private static final long STATUS_BAR_UNFREEZE_MS = 600;
     /** How far from the top of the feed the circles fade in. */
     private static final float REVEAL_RANGE_DP = 32f;
     /** How far the glass circles stay from the screen's sides. */
@@ -85,6 +88,23 @@ final class HeaderBlurController {
     private FloatSupplier hideProgress = () -> 0f;
     /** True only while Hide is the scroll choice. Shrink stays false, so the title is not moved. */
     private BooleanSupplier hideActive = () -> false;
+    /**
+     * True while the bar patch has hidden the status bar, or for the first 600 ms of a request.
+     * The top inset then keeps the last value measured with the status bar shown.
+     */
+    private BooleanSupplier statusBarFrozen = () -> false;
+    /**
+     * The hide ladder gave up and the status bar is still shown. The next read drops the hold
+     * and uses the live inset, so the header is not left offset.
+     */
+    private BooleanSupplier statusBarFreezeAbort = () -> false;
+    /** Last raw top (status bar and cutout) measured for {@link #statusBarInset} while shown. */
+    private int frozenInset = -1;
+    /** Last raw top measured for {@link #cameraBottom} while the status bar was shown. */
+    private int frozenCamera = -1;
+    /** Keep {@link #frozenInset} and {@link #frozenCamera} after show, until the live top returns. */
+    private boolean statusBarHold;
+    private long statusBarUnfreezeAt;
     private long lastScan;
     private long scanEveryFrameUntil;
     /** This frame changed a size, margin or padding (a stale frame would show the old layout). */
@@ -263,6 +283,16 @@ final class HeaderBlurController {
     /** Hide is the scroll choice. The wordmark is held hidden only while this is true. */
     void setHideActive(BooleanSupplier active) {
         if (active != null) hideActive = active;
+    }
+
+    /** The bar calls this with true only while a status-bar hide is in effect or starting. */
+    void setStatusBarFrozen(BooleanSupplier frozen) {
+        if (frozen != null) statusBarFrozen = frozen;
+    }
+
+    /** The bar calls this with true when the hide gave up and the status bar is still shown. */
+    void setStatusBarFreezeAbort(BooleanSupplier abort) {
+        if (abort != null) statusBarFreezeAbort = abort;
     }
 
     /** Same shape as a float supplier. {@code java.util.function} has no float form. */
@@ -868,6 +898,7 @@ final class HeaderBlurController {
         } else {
             top = insets.getSystemWindowInsetTop();
         }
+        top = freezeTop(top, true);
         page.getLocationInWindow(location);
         return Math.max(0, top - Math.round(location[1] - page.getTranslationY()));
     }
@@ -885,11 +916,57 @@ final class HeaderBlurController {
         } else {
             top = insets.getSystemWindowInsetTop();
         }
+        top = freezeTop(top, false);
         if (top <= 0) return 0;
         page.getLocationInWindow(location);
         // Ignore the page's own slide (pager animations) when measuring where it sits.
         int y = Math.round(location[1] - page.getTranslationY());
         return y > 0 && y <= top + Math.round(4 * density) ? y : 0;
+    }
+
+    /**
+     * The raw top inset to feed {@link #statusBarInset} or {@link #cameraBottom}. While the
+     * status bar is hidden by the bar patch, and until that inset is back after show, this
+     * returns the last top measured with the status bar shown. The live value is recorded
+     * whenever the status bar is not hidden. After show, the freeze ends when the live top is
+     * back at that value, or after {@link #STATUS_BAR_UNFREEZE_MS}.
+     *
+     * @param camera true for {@link #cameraBottom}, false for {@link #statusBarInset}
+     */
+    private int freezeTop(int live, boolean camera) {
+        if (statusBarFreezeAbort.getAsBoolean()) {
+            statusBarHold = false;
+            statusBarUnfreezeAt = 0;
+            if (camera) frozenCamera = live;
+            else frozenInset = live;
+            return live;
+        }
+        if (statusBarFrozen.getAsBoolean()) {
+            statusBarHold = true;
+            statusBarUnfreezeAt = 0;
+            int kept = camera ? frozenCamera : frozenInset;
+            if (kept < 0) kept = camera ? frozenInset : frozenCamera;
+            if (kept < 0) kept = live;
+            if (camera) frozenCamera = kept;
+            else frozenInset = kept;
+            return kept;
+        }
+        if (statusBarHold) {
+            long now = SystemClock.uptimeMillis();
+            if (statusBarUnfreezeAt == 0) statusBarUnfreezeAt = now + STATUS_BAR_UNFREEZE_MS;
+            int mark = frozenInset >= 0 ? frozenInset : frozenCamera;
+            if (frozenCamera > mark) mark = frozenCamera;
+            if (mark < 0 || live >= mark || now >= statusBarUnfreezeAt) {
+                statusBarHold = false;
+                statusBarUnfreezeAt = 0;
+            } else {
+                int kept = camera ? frozenCamera : frozenInset;
+                return kept >= 0 ? kept : live;
+            }
+        }
+        if (camera) frozenCamera = live;
+        else frozenInset = live;
+        return live;
     }
 
     /**

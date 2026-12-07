@@ -168,6 +168,8 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             // 0 while Shrink is the choice, so the header is not moved.
             headerBlur.setHideProgress(lens::hideProgress);
             headerBlur.setHideActive(lens::scrollHides);
+            headerBlur.setStatusBarFrozen(lens::statusBarFrozenForHeader);
+            headerBlur.setStatusBarFreezeAbort(lens::statusBarFreezeAbort);
         }
 
         glassReels = LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.REELS_BLUR)
@@ -294,6 +296,9 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private void setPaused(boolean paused) {
         if (this.paused == paused) return;
         this.paused = paused;
+        // The settings menu covers the feed. Put the status bar back; do not hide it again
+        // until the next scroll down.
+        if (paused) lens.releaseStatusBar();
         lens.setTiltPaused(paused);
         if (!paused) wake();
     }

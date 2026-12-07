@@ -153,6 +153,8 @@ final class NavbarStyle {
     final boolean shrinkOnScroll;
     /** Scroll hides the bar. Off means shrink, including when the choice was never stored. */
     final boolean hideOnScroll;
+    /** Hide also hides the Android status bar. Off unless the user turns it on. */
+    final boolean hideStatusBar;
     /** Changes whenever any value does. */
     final int version;
 
@@ -208,6 +210,7 @@ final class NavbarStyle {
         demoVideoHole = hole != null && hole != 0;
         shrinkOnScroll = b(LiquidGlassNavBarPatch.SHRINK_ON_SCROLL);
         hideOnScroll = choice(LiquidGlassNavBarPatch.SCROLL_ACTION) == LiquidGlassNavBarPatch.SCROLL_HIDE;
+        hideStatusBar = b(LiquidGlassNavBarPatch.HIDE_STATUS_BAR);
     }
 
     private int i(IntSetting setting) {

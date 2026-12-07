@@ -8,6 +8,8 @@
 package app.southstar21.extension.instagram.liquidglass;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -22,11 +24,13 @@ import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.os.Build;
+import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.Window;
 
 /**
  * The iOS 26 selection "droplet", drawn in a view stacked above the tab bar.
@@ -258,6 +262,24 @@ final class LiquidGlassLens extends View {
     private int hideAppliedSerial = -1;
     /** A settings preview. Scroll there keeps shrinking, so the bar never leaves the card. */
     private boolean preview;
+    /** Status bar hidden with the bar. One instance, so show and hide share one restore path. */
+    private final StatusBarHider statusBar = new StatusBarHider();
+    /**
+     * This hide edge already ran {@code hide()} on an attached, focused window.
+     * A frame that cannot hide yet leaves this false, so the next frame retries.
+     */
+    private boolean statusHideArmed;
+    /** Latched while the bar is hidden, so a missed scroll edge cannot show the status bar early. */
+    private boolean statusLatched;
+    /** syncStatusBar threw. Further calls wait out this uptime before trying again. */
+    private long statusSyncCooldown;
+    /** A delayed draw is already queued so an idle window can finish the status-bar ladder. */
+    private boolean statusWakePosted;
+    /** Idle retries while a hide has not started. Capped so a window that never focuses does not draw forever. */
+    private int statusWakes;
+    private Application statusWatchApp;
+    private Activity statusWatchActivity;
+    private Application.ActivityLifecycleCallbacks statusWatch;
     /** Pixels of system navigation bar below the bar's parent. The controller fills this in. */
     private java.util.function.IntSupplier belowScreen = () -> 0;
     private int reelsTabId = Integer.MIN_VALUE;
@@ -571,9 +593,10 @@ final class LiquidGlassLens extends View {
         startAnimating();
     }
 
-    /** The settings preview never slides its bar away. */
+    /** The settings preview never slides its bar away, and never hides the status bar. */
     void setPreview(boolean preview) {
         this.preview = preview;
+        if (preview) statusBar.release("preview");
     }
 
     /** @param px system navigation bar inset under the bar's parent, in px */
@@ -598,6 +621,14 @@ final class LiquidGlassLens extends View {
      * Instagram or another patch is left as they set it. Called from pre-draw, on the UI thread.
      */
     void applyScrollHide() {
+        try {
+            applyScrollHideBody();
+        } finally {
+            syncStatusBar();
+        }
+    }
+
+    private void applyScrollHideBody() {
         // Hide is no longer the choice, or Reels or a drag forbids it: spring back.
         if (hide.target != 0f && !hideAllowed()) {
             hide.target = 0f;
@@ -635,6 +666,195 @@ final class LiquidGlassLens extends View {
         float ty = bar.getTranslationY() + bar.getTop() - extraTop / 2f - getTop();
         if (getTranslationY() != ty) setTranslationY(ty);
         if (!hide.isAtRest()) postInvalidateOnAnimation();
+    }
+
+    /**
+     * The header keeps its top inset while a hide is really in effect, or for the first 600 ms
+     * of the request. A ladder that gave up with the bar still shown returns false.
+     */
+    boolean statusBarFrozenForHeader() {
+        return statusBar.freezeForHeader();
+    }
+
+    /** The hide ladder gave up and the status bar is still shown. */
+    boolean statusBarFreezeAbort() {
+        return statusBar.freezeAbort();
+    }
+
+    /** Show the status bar now. This hide edge stays spent until the bar scrolls back. */
+    void releaseStatusBar() {
+        statusBar.release("paused");
+    }
+
+    /**
+     * Hide the status bar while the floating bar is hidden on the feed, and show it when the
+     * bar is back or the feed no longer owns the window. Runs from pre-draw. The decision
+     * follows the spring, so a missed scroll sample cannot leave the status bar shown.
+     * {@code hide()} still runs only on an attached, focused window; later frames keep it.
+     */
+    private void syncStatusBar() {
+        long now = SystemClock.uptimeMillis();
+        if (now < statusSyncCooldown) {
+            wakeStatusBar();
+            return;
+        }
+        try {
+            syncStatusBarBody();
+        } catch (Throwable ignored) {
+            statusSyncCooldown = now + 5000;
+        }
+        wakeStatusBar();
+    }
+
+    /**
+     * The ladder times out by frame time. If the feed stops drawing, queue one draw so the
+     * next step still runs. At most one wakeup is posted.
+     */
+    private void wakeStatusBar() {
+        if (preview || statusWakePosted || !statusLatched) return;
+        boolean waiting = !statusHideArmed && !statusBlocked() && feedShowsBar();
+        if (waiting && statusWakes >= 40) waiting = false;
+        if (!waiting && !statusBar.needsFrame()) return;
+        statusWakePosted = true;
+        statusWakes++;
+        bar.postDelayed(() -> {
+            statusWakePosted = false;
+            if (!isAttachedToWindow() || !statusLatched) return;
+            bar.invalidate();
+        }, 250);
+    }
+
+    /**
+     * Hide follows the bar on screen, not the last scroll sample. A scroll that starts at the
+     * top can miss that sample; the bar being off screen does not.
+     */
+    private boolean wantStatusHidden() {
+        if (preview || !scrollHides() || reelsSelected() || dragging) {
+            statusLatched = false;
+            return false;
+        }
+        if (statusBlocked()) {
+            statusLatched = false;
+            return false;
+        }
+        float progress = hideProgress();
+        float dist = bar.getHeight() > 0 ? hideDistance() : 0f;
+        boolean mostly = progress >= 0.5f || (dist > 0f && appliedHide >= dist * 0.5f);
+        boolean back = progress <= 0.05f && (dist <= 0f || appliedHide <= dist * 0.05f);
+        if (statusLatched) {
+            if (back) statusLatched = false;
+        } else if (mostly) {
+            statusLatched = true;
+        }
+        return statusLatched;
+    }
+
+    private void syncStatusBarBody() {
+        if (preview) return;
+        if (!wantStatusHidden()) {
+            statusHideArmed = false;
+            statusWakes = 0;
+            statusBar.release("target");
+            return;
+        }
+        // Not measured yet: wait. Do not show or hide, and do not consume this edge.
+        if (bar.getVisibility() == VISIBLE && bar.getHeight() <= 0
+                && isAttachedToWindow() && getWindowVisibility() == VISIBLE) {
+            if (statusHideArmed) statusBar.tick(bar, statusWindow());
+            return;
+        }
+        if (!feedShowsBar()) {
+            statusBar.release("feed");
+            // Not attached yet: the next frame retries. A bar that has left the screen spends
+            // the edge so a hidden status bar is not left up over another page.
+            statusHideArmed = isAttachedToWindow();
+            return;
+        }
+        Window window = statusWindow();
+        if (statusBar.holdHidden(window, bar)) statusHideArmed = true;
+    }
+
+    /**
+     * The activity window that hosts the bar. The bar's own context is tried first, then the
+     * root view's context: Instagram sometimes wraps the context the view was built with.
+     */
+    private Window statusWindow() {
+        Activity activity = LiquidGlassController.activityOf(bar.getContext());
+        if (activity == null) {
+            View root = bar.getRootView();
+            if (root != null) activity = LiquidGlassController.activityOf(root.getContext());
+        }
+        if (activity != null) return activity.getWindow();
+        return BackdropSampler.windowOf(bar.getContext());
+    }
+
+    /** True when this scroll must leave the status bar shown. */
+    private boolean statusBlocked() {
+        NavbarStyle style = style();
+        if (!style.shrinkOnScroll) return true;
+        if (!style.hideOnScroll) return true;
+        if (!style.hideStatusBar) return true;
+        if (reelsSelected()) return true;
+        if (dragging) return true;
+        return false;
+    }
+
+    /** The feed bar is attached, visible, and its window is on screen. */
+    private boolean feedShowsBar() {
+        return isAttachedToWindow() && getWindowVisibility() == VISIBLE
+                && bar.getVisibility() == VISIBLE && bar.getHeight() > 0;
+    }
+
+    private void watchStatusBarActivity() {
+        if (preview || statusWatch != null) return;
+        Activity activity = LiquidGlassController.activityOf(getContext());
+        if (activity == null) return;
+        statusWatchActivity = activity;
+        statusWatchApp = activity.getApplication();
+        statusWatch = new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(Activity activity, android.os.Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityStarted(Activity activity) {
+            }
+
+            @Override
+            public void onActivityResumed(Activity activity) {
+            }
+
+            @Override
+            public void onActivityPaused(Activity activity) {
+                if (activity == statusWatchActivity) statusBar.release("activity");
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                if (activity == statusWatchActivity) statusBar.release("stopped");
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, android.os.Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(Activity activity) {
+                if (activity != statusWatchActivity) return;
+                statusBar.release("destroyed");
+                unwatchStatusBarActivity();
+            }
+        };
+        statusWatchApp.registerActivityLifecycleCallbacks(statusWatch);
+    }
+
+    private void unwatchStatusBarActivity() {
+        if (statusWatchApp != null && statusWatch != null) {
+            statusWatchApp.unregisterActivityLifecycleCallbacks(statusWatch);
+        }
+        statusWatch = null;
+        statusWatchApp = null;
+        statusWatchActivity = null;
     }
 
     private void stepHide(float dt) {
@@ -822,6 +1042,7 @@ final class LiquidGlassLens extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         updateTilt();
+        watchStatusBarActivity();
     }
 
     @Override
@@ -829,16 +1050,23 @@ final class LiquidGlassLens extends View {
         super.onDetachedFromWindow();
         // Still reads as attached here: let the sensor go regardless.
         updateTilt(GONE);
+        unwatchStatusBarActivity();
+        statusHideArmed = false;
+        statusBar.release("detached");
     }
 
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         updateTilt(visibility);
+        // The window left the screen. Show the status bar even if the hide spring was already 0.
+        if (visibility != VISIBLE) statusBar.release("window");
         // Pause and resume both come through here. Don't come back with the bar still slid off.
         if (hide.value != 0f || hide.target != 0f || appliedHide != 0f) {
             hide.snap(0f);
             applyScrollHide();
+        } else if (visibility != VISIBLE) {
+            statusHideArmed = false;
         }
     }
 
