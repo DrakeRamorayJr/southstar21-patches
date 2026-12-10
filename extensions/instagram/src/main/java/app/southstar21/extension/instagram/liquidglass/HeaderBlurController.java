@@ -105,6 +105,8 @@ final class HeaderBlurController {
         int lastInset;
         /** The header row's fill while the stories tray hangs below it (see trayColor). */
         final ColorDrawable solid = new ColorDrawable();
+        /** That fill's color while the tray is down, else 0: the glass circles refract it then. */
+        int trayFill;
         /** The white we give the title and its chevron. */
         final ColorStateList titleWhite = ColorStateList.valueOf(Color.WHITE);
         final PorterDuffColorFilter chevronWhite = new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
@@ -126,6 +128,13 @@ final class HeaderBlurController {
 
         /** What the glass circles refract: the page below the blur, in page coordinates. */
         void drawBackdrop(Canvas rc) {
+            // With the stories tray down the header is solid, and the feed scrolled behind it
+            // doesn't show: refracting the feed put a dark smear and bits of a post's photo in
+            // the circles.
+            if (trayFill != 0) {
+                rc.drawColor(trayFill);
+                return;
+            }
             int index = page.indexOfChild(blur);
             for (int i = 0; i < index; i++) {
                 View child = page.getChildAt(i);
@@ -355,6 +364,7 @@ final class HeaderBlurController {
         // while its stories tray hangs below the header, though: the tray is a solid panel, and
         // a see-through header above it showed the feed scrolled behind it as a smeared band.
         int tray = trayColor(h, dark);
+        h.trayFill = tray;
         clearBackground(wrapper);
         if (tray != 0) {
             h.solid.setColor(tray);
