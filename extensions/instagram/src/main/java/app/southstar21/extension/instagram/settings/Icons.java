@@ -51,6 +51,8 @@ public final class Icons {
         MASCOT,
         /** A bug, for reporting one. */
         BUG,
+        /** A paint palette with three dabs, for Look. */
+        PALETTE,
     }
 
     /** A white glyph on a rounded square filled with a soft gradient of {@code color}. */
@@ -262,6 +264,13 @@ public final class Icons {
                     canvas.drawPath(path, stroke);
                     canvas.drawCircle(s * 0.42f, s * 0.5f, s * 0.045f, solid);
                     canvas.drawCircle(s * 0.58f, s * 0.5f, s * 0.045f, solid);
+                    break;
+                }
+                case PALETTE: {
+                    canvas.drawCircle(s * 0.5f, s * 0.5f, s * 0.27f, stroke);
+                    canvas.drawCircle(s * 0.4f, s * 0.42f, s * 0.04f, solid);
+                    canvas.drawCircle(s * 0.56f, s * 0.38f, s * 0.04f, solid);
+                    canvas.drawCircle(s * 0.62f, s * 0.54f, s * 0.04f, solid);
                     break;
                 }
                 case BUG: {

@@ -41,6 +41,9 @@ final class ShareSheetGlass {
     private static final long HOST_LOOKUP_MS = 1000;
     /** Frames to keep looking for the share sheet inside new content that isn't one (yet). */
     private static final int MAX_CHECKS = 20;
+    /** After those frames, how often to look again, and for how long: a slow phone loads the comments late. */
+    private static final long LATE_CHECK_MS = 200;
+    private static final long LATE_CHECK_UNTIL_MS = 15000;
 
     private static final WeakHashMap<Activity, Boolean> watched = new WeakHashMap<>();
 
@@ -58,7 +61,7 @@ final class ShareSheetGlass {
     /** Resource ids, resolved once. 0 when Instagram doesn't have one. */
     static final class Ids {
         final int host, hostParent, dimmer, panel, share, recycler, stickySearch, searchRow, bottomControl,
-                reshareRow, reshareRowTop, buttonContainer, comments, commentField;
+                reshareRow, reshareRowTop, buttonContainer, comments, commentField, commentComposer;
         final int[] dividers;
 
         Ids(Activity activity) {
@@ -79,6 +82,8 @@ final class ShareSheetGlass {
             // The comment list's pull-to-dismiss frame: only the comments sheet has one.
             comments = id(res, pkg, "comment_overswipe_dismiss_container");
             commentField = id(res, pkg, "comment_composer_text_parent");
+            // Another way to tell the comments: some layouts have the composer without the pull-to-dismiss frame.
+            commentComposer = id(res, pkg, "comment_composer_parent_updated");
             dividers = new int[]{
                     id(res, pkg, "direct_private_share_title_divider"),
                     id(res, pkg, "direct_private_share_bottom_control_container_divider"),
@@ -104,6 +109,7 @@ final class ShareSheetGlass {
         private Session session;
         private WeakReference<View> checked;
         private int checks;
+        private long checkedSince, lastLateCheck;
 
         Watcher(Activity activity, View decor) {
             this.activity = activity;
@@ -209,13 +215,28 @@ final class ShareSheetGlass {
                 if (checked == null || checked.get() != content) {
                     checked = new WeakReference<>(content);
                     checks = 0;
+                    checkedSince = SystemClock.uptimeMillis();
                 }
-                if (checks >= MAX_CHECKS) return;
-                checks++;
+                if (checks >= MAX_CHECKS) {
+                    // The sheet's list can arrive long after its frame (slow phone, slow network).
+                    long now = SystemClock.uptimeMillis();
+                    if (now - checkedSince > LATE_CHECK_UNTIL_MS || now - lastLateCheck < LATE_CHECK_MS) return;
+                    lastLateCheck = now;
+                } else {
+                    checks++;
+                }
                 boolean isComments = false;
                 View found = share && ids.share != 0 ? content.findViewById(ids.share) : null;
                 if (found == null && comments && ids.comments != 0) {
                     found = content.findViewById(ids.comments);
+                    isComments = found != null;
+                }
+                if (found == null && comments && ids.commentField != 0) {
+                    found = content.findViewById(ids.commentField);
+                    isComments = found != null;
+                }
+                if (found == null && comments && ids.commentComposer != 0) {
+                    found = content.findViewById(ids.commentComposer);
                     isComments = found != null;
                 }
                 if (found == null) return;

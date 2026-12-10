@@ -43,6 +43,10 @@ public final class PatchIcons {
      */
     private static final Map<Icons.Glyph, String> TILES = new HashMap<>();
     private static final Map<String, String> LINES = new HashMap<>();
+    /** Tile shapes for the things two patch sets can both change, by the Compatibility page's kinds. */
+    private static final Map<String, String> TOPICS = new HashMap<>();
+    /** Kinds drawn with a patch's own tile shape. */
+    private static final Map<String, Icons.Glyph> TOPIC_GLYPHS = new HashMap<>();
 
     static {
         TILES.put(Icons.Glyph.GLASS, "<rect x=\"5\" y=\"2.8\" width=\"14\" height=\"18\" rx=\"3.6\" fill=\"w\"/>"
@@ -84,6 +88,11 @@ public final class PatchIcons {
                 + "M9.4 4.4l1.2 2M14.6 4.4l-1.2 2\" stroke=\"w\" stroke-width=\"2\"/>"
                 + "<path d=\"M12 6.6c-2.9 0-5 2.4-5 5.6v2.6c0 3 2.2 5.4 5 5.4s5-2.4 5-5.4v-2.6c0-3.2-2.1-5.6-5-5.6z\" fill=\"W\"/>"
                 + "<path d=\"M12 10v9.6\" stroke=\"C\" stroke-opacity=\".45\" stroke-width=\"1.4\"/>");
+        TILES.put(Icons.Glyph.PALETTE, "<path d=\"M12 2.8C17.2 2.8 21.2 6.5 21.2 11.3C21.2 14.3 18.8 15.8 16.4 15.8H14.5"
+                + "C13.4 15.8 12.8 16.8 13.3 17.7C13.9 18.7 13.5 20.1 12.2 20.3C6.6 20.6 2.8 17.4 2.8 12"
+                + "C2.8 6.9 7 2.8 12 2.8Z\" fill=\"W\"/>"
+                + "<circle cx=\"8\" cy=\"9.6\" r=\"1.5\" fill=\"C\"/><circle cx=\"12.6\" cy=\"7.4\" r=\"1.5\" fill=\"C\"/>"
+                + "<circle cx=\"16.6\" cy=\"10.4\" r=\"1.5\" fill=\"C\"/><circle cx=\"7.6\" cy=\"14.4\" r=\"1.5\" fill=\"C\"/>");
         // The rest, in the same style.
         TILES.put(Icons.Glyph.PATCH, "<rect x=\"3.4\" y=\"3.4\" width=\"17.2\" height=\"17.2\" rx=\"5.6\" fill=\"w\"/>"
                 + "<path d=\"M12 7.6v8.8M7.6 12h8.8\" stroke=\"W\" stroke-width=\"3\"/>");
@@ -194,10 +203,29 @@ public final class PatchIcons {
         LINES.put("bug", "<path d=\"M12 7.2c-2.8 0-4.8 2.3-4.8 5.3v2.4c0 2.9 2.1 5.1 4.8 5.1s4.8-2.2 4.8-5.1v-2.4c0-3-2-5.3-4.8-5.3z\"/>"
                 + "<path d=\"M12 11v9M9.6 4.6l1.2 2.2M14.4 4.6l-1.2 2.2M4.2 10.4l3 1.4M3.8 15h3.4M4.8 19.6l2.6-2"
                 + "M19.8 10.4l-3 1.4M20.2 15h-3.4M19.2 19.6l-2.6-2\"/>");
+        TOPICS.put("touch", "<rect x=\"2.6\" y=\"7.6\" width=\"18.8\" height=\"8.8\" rx=\"4.4\" fill=\"w\"/><circle cx=\"15.8\" cy=\"12\" r=\"3.3\" fill=\"W\"/><path d=\"M5.8 12h4.6\" stroke=\"W\" stroke-width=\"2.4\"/>");
+        TOPICS.put("scroll", "<rect x=\"5.4\" y=\"2.6\" width=\"13.2\" height=\"18.8\" rx=\"3.8\" fill=\"w\"/><path d=\"M9.2 8.8L12 6l2.8 2.8M9.2 15.2L12 18l2.8-2.8\" stroke=\"W\" stroke-width=\"2.4\"/>");
+        TOPICS.put("reels", "<rect x=\"3.2\" y=\"3.2\" width=\"17.6\" height=\"17.6\" rx=\"5.6\" fill=\"w\"/><path d=\"M9.4 7.6c0-.9 1-1.5 1.8-1l6.3 3.9c.8.5.8 1.6 0 2.1l-6.3 3.9c-.8.5-1.8-.1-1.8-1z\" fill=\"W\"/>");
+        TOPICS.put("expand", "<rect x=\"7\" y=\"7\" width=\"10\" height=\"10\" rx=\"2.6\" fill=\"w\"/><path d=\"M3.8 9V6a2.2 2.2 0 0 1 2.2-2.2h3M15 3.8h3a2.2 2.2 0 0 1 2.2 2.2v3M20.2 15v3a2.2 2.2 0 0 1-2.2 2.2h-3M9 20.2H6A2.2 2.2 0 0 1 3.8 18v-3\" stroke=\"W\" stroke-width=\"2.4\"/>");
+        TOPICS.put("video", "<rect x=\"2.6\" y=\"5.6\" width=\"13.4\" height=\"12.8\" rx=\"3.4\" fill=\"W\"/><path d=\"M17.4 10.2l3-2c.6-.4 1.4 0 1.4.8v6c0 .8-.8 1.2-1.4.8l-3-2z\" fill=\"w\"/><circle cx=\"7\" cy=\"10\" r=\"1.5\" fill=\"C\"/>");
+        TOPICS.put("moon", "<path d=\"M20.4 14.8A8.8 8.8 0 1 1 9.2 3.6a7.2 7.2 0 0 0 11.2 11.2z\" fill=\"W\"/><circle cx=\"17\" cy=\"5.4\" r=\"1.7\" fill=\"w\"/><circle cx=\"20.4\" cy=\"9.2\" r=\"1.1\" fill=\"w\"/>");
+        TOPICS.put("type", "<path d=\"M3.6 5.2h11.2M9.2 5.2v14\" stroke=\"W\" stroke-width=\"3\"/><path d=\"M14 11h6.4M17.2 11v8.2\" stroke=\"w\" stroke-width=\"2.6\"/>");
+        TOPICS.put("text", "<rect x=\"3.2\" y=\"4.2\" width=\"17.6\" height=\"5\" rx=\"2.5\" fill=\"W\"/><rect x=\"3.2\" y=\"11.4\" width=\"11.6\" height=\"3.2\" rx=\"1.6\" fill=\"w\"/><rect x=\"3.2\" y=\"16.6\" width=\"15\" height=\"3.2\" rx=\"1.6\" fill=\"w\"/>");
+        TOPICS.put("ring", "<circle cx=\"12\" cy=\"12\" r=\"8.2\" stroke=\"W\" stroke-width=\"2.8\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\" fill=\"w\"/>");
+        TOPICS.put("stories", "<circle cx=\"9.2\" cy=\"12\" r=\"6.6\" stroke=\"W\" stroke-width=\"2.6\"/><circle cx=\"9.2\" cy=\"12\" r=\"3.4\" fill=\"w\"/><circle cx=\"19.2\" cy=\"12\" r=\"2.6\" stroke=\"w\" stroke-width=\"1.8\"/>");
+        TOPICS.put("timer", "<rect x=\"2.8\" y=\"3.6\" width=\"8.4\" height=\"3.2\" rx=\"1.6\" fill=\"W\"/><rect x=\"12.8\" y=\"3.6\" width=\"8.4\" height=\"3.2\" rx=\"1.6\" fill=\"w\"/><rect x=\"4.4\" y=\"9.2\" width=\"15.2\" height=\"11.2\" rx=\"3.2\" fill=\"w\"/>");
+        TOPICS.put("corner", "<rect x=\"3.4\" y=\"3.4\" width=\"17.2\" height=\"17.2\" rx=\"2.4\" fill=\"w\"/><path d=\"M4.8 14V10a5.2 5.2 0 0 1 5.2-5.2h4\" stroke=\"W\" stroke-width=\"3\"/>");
+        TOPICS.put("light", "<rect x=\"2.4\" y=\"2.4\" width=\"19.2\" height=\"19.2\" rx=\"6.4\" fill=\"w\"/><rect x=\"6.6\" y=\"6.6\" width=\"10.8\" height=\"10.8\" rx=\"3\" fill=\"W\"/>");
+        TOPICS.put("message", "<path d=\"M12 3.4c4.9 0 8.6 3.4 8.6 7.8s-3.7 7.8-8.6 7.8c-1.1 0-2.2-.2-3.1-.5L4.4 20l1.3-3.7c-1.5-1.4-2.3-3.2-2.3-5.1 0-4.4 3.7-7.8 8.6-7.8z\" fill=\"W\"/><circle cx=\"8.4\" cy=\"11.2\" r=\"1.25\" fill=\"C\"/><circle cx=\"12\" cy=\"11.2\" r=\"1.25\" fill=\"C\"/><circle cx=\"15.6\" cy=\"11.2\" r=\"1.25\" fill=\"C\"/>");
+        TOPIC_GLYPHS.put("tabs", Icons.Glyph.GLASS);
+        TOPIC_GLYPHS.put("frost", Icons.Glyph.DROP);
+        TOPIC_GLYPHS.put("palette", Icons.Glyph.PALETTE);
+        TOPIC_GLYPHS.put("warning", Icons.Glyph.WARNING);
         LINES.put("globe", "<circle cx=\"12\" cy=\"12\" r=\"8.4\"/><path d=\"M3.8 12h16.4M12 3.6c2.3 2.4 3.4 5.2 3.4 8.4"
                 + "s-1.1 6-3.4 8.4M12 3.6C9.7 6 8.6 8.8 8.6 12s1.1 6 3.4 8.4\"/>");
         LINES.put("image", "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"3\"/><circle cx=\"9\" cy=\"10\" r=\"1.8\"/>"
                 + "<path d=\"M4 17l5-4.6 4 3.4 3-2.4 4.4 3.6\"/>");
+        LINES.put("swap", "<path d=\"M6 8h12l-3.5-3.5M18 16H6l3.5 3.5\"/>");
         LINES.put("phone", "<rect x=\"6.5\" y=\"2.8\" width=\"11\" height=\"18.4\" rx=\"2.6\"/><path d=\"M10.6 18h2.8\"/>");
         LINES.put("nouser", "<circle cx=\"12\" cy=\"8.6\" r=\"3.6\"/><path d=\"M5 20a7 7 0 0 1 14 0\"/><path d=\"M4 4l16 16\"/>");
         LINES.put("leave", "<path d=\"M14 4.5h3.5A1.5 1.5 0 0 1 19 6v12a1.5 1.5 0 0 1-1.5 1.5H14\"/><path d=\"M10 8l-4 4 4 4M6 12h9\"/>");
@@ -213,6 +241,19 @@ public final class PatchIcons {
     /** A patch's colored icon, {@code sizeDp} square. */
     public static Drawable tile(Icons.Glyph glyph, int color, float density, float sizeDp) {
         return new Tile(glyph, color, density, Math.round(sizeDp * density));
+    }
+
+    /**
+     * A tile like a patch's for one of the Compatibility page's kinds ("moon", "type", "reels"...),
+     * {@code sizeDp} square. A kind it doesn't know gets the warning shape.
+     */
+    public static Drawable topicTile(String kind, int color, float density, float sizeDp) {
+        Icons.Glyph glyph = TOPIC_GLYPHS.get(kind);
+        String svg = glyph == null ? TOPICS.get(kind) : null;
+        if (glyph == null && svg == null) glyph = Icons.Glyph.WARNING;
+        int size = Math.round(sizeDp * density);
+        return glyph != null ? new Tile(glyph, color, density, size)
+                : new Tile("topic:" + kind, svg, color, density, size);
     }
 
     /** A patch's colored icon. */
@@ -316,7 +357,7 @@ public final class PatchIcons {
 
     /** A patch's icon: the soft squircle with its two-tone white shape. */
     private static final class Tile extends Drawable {
-        private final Icons.Glyph glyph;
+        private final String key, svg;
         private final int color, size;
         private final float density;
         private final List<Shape> shapes;
@@ -328,12 +369,17 @@ public final class PatchIcons {
         private int builtFor = -1;
 
         Tile(Icons.Glyph glyph, int color, float density, int size) {
-            this.glyph = glyph;
+            this("tile:" + glyph, TILES.get(glyph) != null ? TILES.get(glyph) : TILES.get(Icons.Glyph.PATCH),
+                    color, density, size);
+        }
+
+        Tile(String key, String svg, int color, float density, int size) {
+            this.key = key;
+            this.svg = svg;
             this.color = color;
             this.density = density;
             this.size = size;
-            String svg = TILES.get(glyph);
-            this.shapes = shapes("tile:" + glyph, svg != null ? svg : TILES.get(Icons.Glyph.PATCH));
+            this.shapes = shapes(key, svg);
             ink.setStrokeCap(Paint.Cap.ROUND);
             ink.setStrokeJoin(Paint.Join.ROUND);
         }
@@ -437,7 +483,7 @@ public final class PatchIcons {
             return new ConstantState() {
                 @Override
                 public Drawable newDrawable() {
-                    return new Tile(glyph, color, density, size);
+                    return new Tile(key, svg, color, density, size);
                 }
 
                 @Override

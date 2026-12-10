@@ -643,7 +643,10 @@ public final class Fluid {
 
     // region Segmented control
 
-    /** A row of choices in a grey pill, the chosen one on a white (or lighter) pill that glides. */
+    /**
+     * A row of choices in a grey pill, the chosen one on a white (or lighter) pill that glides.
+     * Chosen -1 shows no pill until one is tapped; {@link #accent} puts the pill in the accent.
+     */
     public static final class Segmented extends View {
         public interface Listener {
             void onPicked(int index);
@@ -665,6 +668,7 @@ public final class Fluid {
         private float downX, downY, grabOffset;
         private boolean dragging;
         private int hovered;
+        private boolean accent;
 
         public Segmented(Context context, Palette p, String[] labels, int chosen, float heightDp, float textSp) {
             super(context);
@@ -688,6 +692,12 @@ public final class Fluid {
             this.listener = listener;
         }
 
+        /** The chosen pill in the accent with white words, for a choice that changes something. */
+        public void accent() {
+            accent = true;
+            invalidate();
+        }
+
         public int chosen() {
             return chosen;
         }
@@ -708,6 +718,10 @@ public final class Fluid {
         /** Slides the pill to a tab. It never goes past it, so it stays inside the track. */
         private void glideTo(int index) {
             if (glide != null) glide.cancel();
+            if (index < 0) {
+                invalidate();
+                return;
+            }
             if (at == index) {
                 invalidate();
                 return;
@@ -739,24 +753,27 @@ public final class Fluid {
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight(), pad = pad();
             paint.clearShadowLayer();
-            paint.setColor(p.seg);
+            // On a card the track takes the switch track color, so it reads against the card.
+            paint.setColor(accent ? p.track : p.seg);
             rect.set(0, 0, w, h);
             canvas.drawRoundRect(rect, h / 2f, h / 2f, paint);
             float cell = cell();
-            float left = pad + at * cell;
-            rect.set(left, pad, left + cell, h - pad);
-            paint.setColor(p.segSel);
-            if (!p.dark) paint.setShadowLayer(3 * density, 0, density, 0x1F000000);
-            float r = rect.height() / 2f;
-            canvas.drawRoundRect(rect, r, r, paint);
-            paint.clearShadowLayer();
+            if (chosen >= 0 || dragging) {
+                float left = pad + at * cell;
+                rect.set(left, pad, left + cell, h - pad);
+                paint.setColor(accent ? p.accent : p.segSel);
+                if (!p.dark && !accent) paint.setShadowLayer(3 * density, 0, density, 0x1F000000);
+                float r = rect.height() / 2f;
+                canvas.drawRoundRect(rect, r, r, paint);
+                paint.clearShadowLayer();
+            }
             textPaint.setTextSize(textSp * density);
             float base = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f;
             int lit = dragging ? hovered : chosen;
             for (int i = 0; i < labels.length; i++) {
                 boolean sel = i == lit;
                 textPaint.setTypeface(sel ? BOLD : MEDIUM);
-                textPaint.setColor(sel ? p.text : p.sub);
+                textPaint.setColor(sel ? (accent ? Color.WHITE : p.text) : p.sub);
                 canvas.drawText(labels[i], pad + (i + 0.5f) * cell, base, textPaint);
             }
         }
@@ -804,6 +821,8 @@ public final class Fluid {
                     int pick = chosen;
                     if (dragging) pick = hovered;
                     else if (e.getActionMasked() == MotionEvent.ACTION_UP) pick = indexAt(e.getX());
+                    // Nothing was chosen: the pill shows up where it's tapped, without a glide.
+                    if (chosen < 0 && pick >= 0 && !dragging) at = pick;
                     boolean changed = pick != chosen;
                     dragging = false;
                     chosen = pick;
@@ -823,7 +842,8 @@ public final class Fluid {
         @Override
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
-            info.setContentDescription(TextUtils.join(", ", labels) + ". " + labels[chosen] + " chosen");
+            info.setContentDescription(TextUtils.join(", ", labels) + ". "
+                    + (chosen >= 0 ? labels[chosen] + " chosen" : "Nothing chosen"));
         }
     }
 

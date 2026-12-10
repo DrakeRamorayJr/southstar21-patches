@@ -71,6 +71,12 @@ public final class Logo extends Drawable {
         }
     }
 
+    /** The Orbit 21 mark alone, without the wordmark: its ring and its digits, in path units. */
+    static synchronized Path[] mark() {
+        if (shapes == null) shapes = new Path[]{parse(RING), parse(DIGITS), parse(WORDMARK)};
+        return new Path[]{shapes[0], shapes[1]};
+    }
+
     /** The SVG's Gaussian blur deviation as the radius Android's blur takes. */
     private static float radius(float sigma) {
         return Math.max(0.5f, (sigma - 0.5f) / 0.57735f);

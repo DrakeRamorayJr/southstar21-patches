@@ -1089,6 +1089,8 @@ final class NavbarPreview extends FrameLayout {
             } else if (setting == NavbarStyle.SHRUNK_SIZE || setting == LiquidGlassNavBarPatch.SHRINK_ON_SCROLL) {
                 a = Act.SCROLL;
                 fixed.put(LiquidGlassNavBarPatch.SHRINK_ON_SCROLL.key, 1);
+                // The card keeps showing shrink. Hide would slide this bar out of the preview.
+                fixed.put(LiquidGlassNavBarPatch.SCROLL_ACTION.key, LiquidGlassNavBarPatch.SCROLL_SHRINK);
             } else if (setting == LiquidGlassNavBarPatch.SWITCH_AFTER_GLIDE) {
                 a = Act.TAP_SWITCH;
             }
@@ -1326,7 +1328,8 @@ final class NavbarPreview extends FrameLayout {
 
         HeaderScene(Activity activity, boolean withButtons) {
             blur = new EdgeBlurView(activity, density, true);
-            addView(blur, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, statusH + blur.extraTop, Gravity.TOP));
+            int blurH = blur.edgeOnly() ? blur.edgeBandPx() : statusH + blur.extraTop;
+            addView(blur, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, blurH, Gravity.TOP));
             header = new View(activity) {
                 private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -1430,7 +1433,7 @@ final class NavbarPreview extends FrameLayout {
             if (blurOn && studio != null) {
                 // Reach: the blur's tail follows the studio's draft.
                 blur.syncLook();
-                int height = statusH + blur.extraTop;
+                int height = blur.edgeOnly() ? blur.edgeBandPx() : statusH + blur.extraTop;
                 ViewGroup.LayoutParams lp = blur.getLayoutParams();
                 if (lp != null && lp.height != height) {
                     lp.height = height;

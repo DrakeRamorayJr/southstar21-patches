@@ -42,6 +42,9 @@ import java.util.Map;
 import java.util.Objects;
 
 import app.southstar21.extension.instagram.compat.Compatibility;
+import app.southstar21.extension.instagram.compat.Overlaps;
+import app.southstar21.extension.instagram.compat.Yields;
+import app.southstar21.extension.instagram.liquidglass.GlassPresets;
 
 /**
  * Full-screen southstar21 Patches menu.
@@ -70,7 +73,7 @@ public final class SettingsMenu {
     private FrameLayout pages;
     private View restartBanner;
     private TextView restartTitle, restartSummary;
-    /** Shown since a reset or a HushGram fix, which can't be undone by switching back. */
+    /** Shown since a reset or a fix on the Compatibility page, which can't be undone by switching back. */
     private boolean restartForced;
     /** Each restart setting's value when it was first changed in this menu, by key. */
     private final Map<String, Object> restartOriginal = new HashMap<>();
@@ -283,7 +286,7 @@ public final class SettingsMenu {
             }
         });
         push(this::buildPatchList, false);
-        if (compatibility) push(this::buildCompatibilityPage, false);
+        if (compatibility) push(() -> buildCompatibilityPage(Compatibility.Source.HUSHGRAM), false);
         if (startOnChangelog) push(this::buildChangelogPage, false);
         if (startOnPatch != null) {
             PatchSettings patch = startOnPatch;
@@ -1219,7 +1222,9 @@ public final class SettingsMenu {
 
         list.addView(homeHeading("Compatibility"));
         LinearLayout compat = homeCard();
-        compat.addView(homeCompatibilityRow());
+        compat.addView(homeCompatibilityRow(Compatibility.Source.HUSHGRAM));
+        compat.addView(homeDivider(false));
+        compat.addView(homeCompatibilityRow(Compatibility.Source.PIKO));
         list.addView(compat);
 
         list.addView(homeHeading("App"));
@@ -1235,6 +1240,8 @@ public final class SettingsMenu {
                             "Every patch goes back to its defaults, switched on or off as it comes.",
                             "Reset", () -> {
                                 for (PatchSettings patch : patches) patch.reset();
+                                // Glass a look turned on isn't the look's any more.
+                                GlassPresets.forget();
                                 markRestartNeeded();
                                 replaceTop();
                             })));
@@ -1253,22 +1260,29 @@ public final class SettingsMenu {
         list.addView(updates);
     }
 
-    /** The HushGram row: a shield while nothing clashes, a warning and the count when something does. */
-    private View homeCompatibilityRow() {
+    /** A patch set's row: its letter tile, and how many of its overlaps wait for a pick. */
+    private View homeCompatibilityRow(Compatibility.Source source) {
         Fluid.Palette p = pal();
-        List<Compatibility.Clash> clashes = Compatibility.active();
+        boolean installed = source.installed();
         String summary;
-        if (!Compatibility.hushGramInstalled()) summary = "Not installed. Nothing clashes.";
-        else if (Compatibility.hushGramPaused()) summary = "Paused. Nothing clashes.";
-        else if (clashes.isEmpty()) summary = "No clashes";
-        else summary = clashes.size() == 1 ? "1 of its settings clashes. Tap to see which."
-                    : clashes.size() + " of its settings clash. Tap to see which.";
-        boolean ok = clashes.isEmpty();
-        int warn = dark ? 0xFFFB923C : 0xFFC2410C;
-        View row = homeRow(PatchIcons.line(ok ? "shield" : "warning", ok ? p.icon : warn, density, 22), false,
-                "HushGram", summary, ok ? null : String.valueOf(clashes.size()), p.text, true,
-                () -> push(this::buildCompatibilityPage, true));
-        return row;
+        String count = null;
+        if (!installed) summary = "Not installed";
+        else if (source.paused()) summary = "Paused";
+        else {
+            int overlaps = Overlaps.now(source).size();
+            int left = Overlaps.toPick(source);
+            if (left > 0) {
+                summary = left == 1 ? "1 overlap to pick" : left + " overlaps to pick";
+                count = String.valueOf(left);
+            } else {
+                summary = overlaps == 0 ? "Nothing overlaps" : "All picked";
+            }
+        }
+        android.graphics.drawable.Drawable tile = CompatTiles.letter(source.title.substring(0, 1),
+                CompatTiles.colorOf(source.title));
+        if (!installed) tile.setAlpha(115);
+        return homeRow(tile, true, source.title, summary, count, p.text, true,
+                () -> push(() -> buildCompatibilityPage(source), true));
     }
 
     /** A solid card for the home's rows. */
@@ -1572,87 +1586,377 @@ public final class SettingsMenu {
         return page("Patches", "Changelog", list, null);
     }
 
-    /** Which HushGram settings break these patches, and where in HushGram to turn them off. */
-    private View buildCompatibilityPage() {
+    /**
+     * {@code source} next to these patches: the overlaps that are on right now, each with a choice
+     * of whose setting to keep, then every known conflict, on or not. Nothing is turned off until
+     * a choice is tapped.
+     */
+    private View buildCompatibilityPage(Compatibility.Source source) {
+        Fluid.Palette p = pal();
+        String name = source.title;
         LinearLayout list = pageList();
-        boolean installed = Compatibility.hushGramInstalled();
-        List<Compatibility.Clash> clashes = Compatibility.active();
-        boolean ok = clashes.isEmpty();
+        boolean installed = source.installed();
+        List<Overlaps.Overlap> overlaps = Overlaps.now(source);
 
+        // The header: their tile linked to ours, over a soft light of both colors.
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setGravity(Gravity.CENTER_HORIZONTAL);
-        header.setPadding(dp(16), dp(8), dp(16), dp(8));
-        ImageView icon = new ImageView(activity);
-        icon.setImageDrawable(Icons.tile(ok ? Icons.Glyph.CHECK : Icons.Glyph.WARNING, ok ? GREEN : ORANGE, density));
-        header.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(64)));
-        TextView name = text("HushGram", 24, textPrimary, true);
-        name.setTag("bar_anchor");
-        name.setGravity(Gravity.CENTER);
-        name.setPadding(0, dp(12), 0, 0);
-        header.addView(name);
-        TextView about = text("Some HushGram settings break these patches when both are on. This page "
-                + "lists the ones you have on and turns them off for you.", 15, textSecondary, false);
-        about.setGravity(Gravity.CENTER);
-        about.setPadding(0, dp(6), 0, 0);
-        header.addView(about);
+        header.setPadding(0, dp(12), 0, dp(10));
+        header.setBackground(CompatTiles.glow(CompatTiles.colorOf(name), p.accent, dark));
+        LinearLayout pair = new LinearLayout(activity);
+        pair.setGravity(Gravity.CENTER);
+        ImageView theirsTile = new ImageView(activity);
+        theirsTile.setImageDrawable(CompatTiles.letter(name.substring(0, 1), CompatTiles.colorOf(name)));
+        theirsTile.setElevation(dp(6));
+        pair.addView(theirsTile, new LinearLayout.LayoutParams(dp(68), dp(68)));
+        ImageView link = new ImageView(activity);
+        link.setImageDrawable(PatchIcons.line("link", p.sub, density, 14, 2.4f));
+        link.setScaleType(ImageView.ScaleType.CENTER);
+        GradientDrawable linkBg = new GradientDrawable();
+        linkBg.setShape(GradientDrawable.OVAL);
+        linkBg.setColor(p.card);
+        linkBg.setStroke(dp(2), p.bg);
+        link.setBackground(linkBg);
+        link.setElevation(dp(8));
+        LinearLayout.LayoutParams linkLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        linkLp.leftMargin = -dp(8);
+        linkLp.rightMargin = -dp(8);
+        pair.addView(link, linkLp);
+        ImageView oursTile = new ImageView(activity);
+        oursTile.setImageDrawable(CompatTiles.mark());
+        oursTile.setElevation(dp(6));
+        pair.addView(oursTile, new LinearLayout.LayoutParams(dp(68), dp(68)));
+        pair.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        header.addView(pair);
+        TextView title = Fluid.text(activity, name, 28, p.text, Fluid.BOLD);
+        title.setLetterSpacing(-0.02f);
+        title.setTag("bar_anchor");
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(16), 0, 0);
+        header.addView(title);
+        TextView status = Fluid.text(activity, "", 13, p.text, Fluid.BOLD);
+        status.setPadding(dp(11), dp(5), dp(11), dp(5));
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(10);
+        header.addView(status, statusLp);
+        Runnable updateStatus = () -> {
+            int left = 0;
+            for (Overlaps.Overlap o : overlaps) if (Overlaps.side(o) == Overlaps.Side.NONE) left++;
+            String words;
+            int color;
+            if (!installed) {
+                words = "Not installed";
+                color = p.sub;
+            } else if (source.paused()) {
+                words = "Paused";
+                color = p.sub;
+            } else if (overlaps.isEmpty()) {
+                words = "Nothing overlaps";
+                color = GREEN;
+            } else if (left == 0) {
+                words = "All picked";
+                color = GREEN;
+            } else {
+                words = left == 1 ? "1 overlap to pick" : left + " overlaps to pick";
+                color = ORANGE;
+            }
+            status.setText(words);
+            int ink = dark ? lightenInk(color) : darkenInk(color);
+            status.setTextColor(ink);
+            status.setBackground(Fluid.pill((color & 0x00FFFFFF) | (dark ? 0x33000000 : 0x1F000000)));
+        };
+        updateStatus.run();
         list.addView(header);
 
-        if (!installed) {
+        if (!overlaps.isEmpty()) {
+            list.addView(sectionHeader("Overlaps"));
+            LinearLayout card = cardView();
+            for (int i = 0; i < overlaps.size(); i++) {
+                if (i > 0) card.addView(dividerView(20));
+                card.addView(overlapRow(overlaps.get(i), updateStatus));
+            }
+            card.addView(dividerView(20));
+            TextView all = Fluid.text(activity, "Keep southstar21 for all", 16, p.accentInk, Fluid.BOLD);
+            all.setGravity(Gravity.CENTER);
+            all.setMinHeight(dp(54));
+            all.setBackground(ripple());
+            all.setOnClickListener(v -> {
+                boolean restart = false;
+                for (Overlaps.Overlap o : overlaps) {
+                    if (o.cantTurnOff == null) restart |= Overlaps.keep(o, Overlaps.Side.OURS);
+                }
+                fixed(restart);
+            });
+            card.addView(all, matchWrap());
+            list.addView(card);
+            list.addView(sectionFooter("Nothing changes until you pick."));
+        } else if (installed && !source.paused()) {
             list.addView(sectionHeader(null));
             LinearLayout card = cardView();
-            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "You're good",
-                    "HushGram isn't installed, so nothing clashes."));
+            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "Nothing overlaps",
+                    "None of your " + name + " settings change what yours do."));
             list.addView(card);
-            list.addView(sectionFooter("If you also patch Instagram with HushGram, the settings of it that "
-                    + "clash with these patches show up here."));
-            return tagged(page("Patches", "HushGram", list, null), "HushGram", icon);
         }
 
-        if (Compatibility.hushGramPaused()) {
-            list.addView(sectionHeader(null));
+        // Always listed, installed or not: what to expect before combining the two.
+        List<Overlaps.Known> known = Overlaps.known(source);
+        if (!known.isEmpty()) {
+            LinearLayout heading = new LinearLayout(activity);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.setPadding(dp(16), dp(22), dp(16), dp(10));
+            heading.addView(Fluid.text(activity, "Known conflicts", 14, p.sub, Fluid.MEDIUM));
+            TextView count = Fluid.text(activity, String.valueOf(known.size()), 12, p.sub, Fluid.BOLD);
+            count.setPadding(dp(7), dp(3), dp(7), dp(3));
+            count.setBackground(Fluid.pill(p.idle));
+            LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            countLp.leftMargin = dp(8);
+            heading.addView(count, countLp);
+            list.addView(heading);
             LinearLayout card = cardView();
-            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "HushGram is paused",
-                    "All its settings are off until you resume it, so nothing clashes."));
-            list.addView(card);
-        } else if (ok) {
-            list.addView(sectionHeader(null));
-            LinearLayout card = cardView();
-            card.addView(statusRow(Icons.Glyph.CHECK, GREEN, "You're good",
-                    "None of your HushGram settings clash with these patches."));
-            list.addView(card);
-        } else {
-            list.addView(sectionHeader(clashes.size() == 1 ? "Turn this off" : "Turn these off"));
-            LinearLayout card = cardView();
-            for (int i = 0; i < clashes.size(); i++) {
-                Compatibility.Clash clash = clashes.get(i);
-                if (i > 0) card.addView(dividerView(false));
-                card.addView(clashRow(clash));
+            card.setPadding(dp(8), dp(6), dp(8), dp(6));
+            int shown = 5;
+            List<View> more = new ArrayList<>();
+            for (int i = 0; i < known.size(); i++) {
+                View row = knownRow(known.get(i));
+                if (i >= shown) {
+                    row.setVisibility(View.GONE);
+                    more.add(row);
+                }
+                card.addView(row);
+            }
+            if (!more.isEmpty()) {
+                LinearLayout toggle = new LinearLayout(activity);
+                toggle.setGravity(Gravity.CENTER);
+                toggle.setMinimumHeight(dp(48));
+                TextView words = Fluid.text(activity, "Show " + more.size() + " more", 15, p.accentInk, Fluid.BOLD);
+                toggle.addView(words);
+                ImageView arrow = new ImageView(activity);
+                arrow.setImageDrawable(PatchIcons.line("chev", p.accentInk, density, 13, 2.8f));
+                arrow.setRotation(90);
+                LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+                arrowLp.leftMargin = dp(6);
+                toggle.addView(arrow, arrowLp);
+                toggle.setBackground(ripple());
+                toggle.setOnClickListener(v -> {
+                    boolean open = !Boolean.TRUE.equals(toggle.getTag());
+                    toggle.setTag(open);
+                    for (View row : more) {
+                        if (open) Motion.expand(row);
+                        else Motion.collapse(row, 1f);
+                    }
+                    words.setText(open ? "Show fewer" : "Show " + more.size() + " more");
+                    arrow.animate().rotation(open ? -90 : 90).setDuration(360).setInterpolator(Motion.EASE).start();
+                });
+                card.addView(toggle, matchWrap());
             }
             list.addView(card);
-            if (clashes.size() > 1) {
-                list.addView(sectionHeader(null));
-                LinearLayout all = cardView();
-                all.addView(actionRow(Icons.Glyph.CHECK, GREEN, "Turn all off", pal().accent,
-                        () -> fixed(Compatibility.turnOffAll(clashes))));
-                list.addView(all);
-            }
-            list.addView(sectionFooter("Turn off changes the setting in HushGram. You can also turn it off "
-                    + "there, or turn off the patch it breaks in this menu."));
+            list.addView(sectionFooter("Off right now unless listed above. Tap one to see what happens with "
+                    + "both on. " + source.tested));
         }
 
-        list.addView(sectionHeader(null));
-        LinearLayout open = cardView();
-        open.addView(actionRow(Icons.Glyph.PATCH, pal().accent, "Open HushGram settings", pal().accent, () -> {
-            dialog.dismiss();
-            if (!Compatibility.openHushGramSettings(activity)) {
-                Toast.makeText(activity, "Open HushGram settings from the top of Instagram's Settings "
-                        + "and activity.", Toast.LENGTH_LONG).show();
+        if (installed) {
+            list.addView(sectionHeader(null));
+            TextView open = Fluid.text(activity, "Open " + name + " settings", 16, p.text, Fluid.BOLD);
+            open.setGravity(Gravity.CENTER);
+            open.setMinHeight(dp(54));
+            open.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
+                    PatchIcons.line("external", p.sub, density, 16, 2.2f), null);
+            open.setCompoundDrawablePadding(dp(8));
+            open.setPadding(dp(20), 0, dp(20), 0);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(p.card);
+            shape.setCornerRadius(dp(27));
+            shape.setStroke(Math.max(1, dp(1)), p.rim);
+            open.setBackground(shape);
+            Fluid.press(open, 0.97f, 0.97f);
+            open.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (!Compatibility.openSettings(source, activity)) {
+                    Toast.makeText(activity, source.settingsHint, Toast.LENGTH_LONG).show();
+                }
+            });
+            LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            openLp.gravity = Gravity.CENTER_HORIZONTAL;
+            list.addView(open, openLp);
+        }
+        // No icon flies to this header: it's two tiles and a link, so it slides in with the page.
+        return page("Patches", name, list, null);
+    }
+
+    private static int lightenInk(int color) {
+        return Color.rgb(Color.red(color) + (255 - Color.red(color)) * 35 / 100,
+                Color.green(color) + (255 - Color.green(color)) * 35 / 100,
+                Color.blue(color) + (255 - Color.blue(color)) * 35 / 100);
+    }
+
+    private static int darkenInk(int color) {
+        return Color.rgb(Color.red(color) * 70 / 100, Color.green(color) * 70 / 100, Color.blue(color) * 70 / 100);
+    }
+
+    /**
+     * An overlap that's on: its tile and topic, a line saying what the pick does, and a switch
+     * between theirs and ours with nothing picked until it's tapped.
+     */
+    private View overlapRow(Overlaps.Overlap o, Runnable onPicked) {
+        Fluid.Palette p = pal();
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        LinearLayout top = new LinearLayout(activity);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView tile = new ImageView(activity);
+        tile.setImageDrawable(CompatTiles.topic(activity, o.icon, o.color));
+        top.addView(tile, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout nameRow = new LinearLayout(activity);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.addView(Fluid.text(activity, o.topic, 17, p.text, Fluid.BOLD));
+        if (o.crash) {
+            TextView crash = Fluid.betaBadge(activity, p);
+            crash.setText("Crashes");
+            LinearLayout.LayoutParams crashLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            crashLp.leftMargin = dp(8);
+            nameRow.addView(crash, crashLp);
+        }
+        words.addView(nameRow);
+        TextView line = Fluid.text(activity, "", 14, p.sub, Typeface.DEFAULT);
+        line.setPadding(0, dp(3), 0, 0);
+        words.addView(line);
+        LinearLayout.LayoutParams wordsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        wordsLp.leftMargin = dp(14);
+        top.addView(words, wordsLp);
+        row.addView(top);
+
+        Overlaps.Side side = Overlaps.side(o);
+        int chosen = side == Overlaps.Side.THEIRS ? 0 : side == Overlaps.Side.OURS ? 1 : -1;
+        Fluid.Segmented keep = new Fluid.Segmented(activity, p, new String[]{o.source.title, "southstar21"},
+                chosen, 42, 14);
+        keep.accent();
+        keep.setContentDescription("Keep " + o.source.title + "'s " + o.theirs + " or your " + o.ours);
+        Runnable describe = () -> {
+            Overlaps.Side now = Overlaps.side(o);
+            if (now == Overlaps.Side.OURS) {
+                line.setText(Overlaps.keepOursText(o));
+                line.setTextColor(p.accentInk);
+            } else if (now == Overlaps.Side.THEIRS) {
+                line.setText(Overlaps.keepTheirsText(o));
+                line.setTextColor(p.accentInk);
+            } else {
+                line.setText(o.theirs + " and " + o.ours);
+                line.setTextColor(p.sub);
             }
-        }));
-        list.addView(open);
-        list.addView(sectionFooter("They also open from the top of Instagram's Settings and activity."));
-        return tagged(page("Patches", "HushGram", list, null), "HushGram", icon);
+        };
+        describe.run();
+        keep.setListener(index -> {
+            Overlaps.Side before = Overlaps.side(o);
+            Overlaps.Side pick = index == 0 ? Overlaps.Side.THEIRS : Overlaps.Side.OURS;
+            if (pick == Overlaps.Side.OURS && o.cantTurnOff != null) {
+                Toast.makeText(activity, o.cantTurnOff, Toast.LENGTH_LONG).show();
+                keep.setChosen(before == Overlaps.Side.THEIRS ? 0 : -1, false);
+                return;
+            }
+            if (Overlaps.keep(o, pick)) markRestartNeeded();
+            describe.run();
+            onPicked.run();
+        });
+        LinearLayout.LayoutParams keepLp = matchWrap();
+        keepLp.topMargin = dp(12);
+        row.addView(keep, keepLp);
+        return row;
+    }
+
+    /**
+     * A known conflict: a tinted tile, their setting and ours under it. Tapping it shows what
+     * happens with both on.
+     */
+    /** Marks a known conflict's details as folding away, so a tap mid-fold opens them again. */
+    private static final int R_CLOSING = 0x7f5a0002;
+
+    private View knownRow(Overlaps.Known k) {
+        Fluid.Palette p = pal();
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(8), dp(10), dp(10), dp(10));
+        GradientDrawable openBg = new GradientDrawable();
+        openBg.setCornerRadius(dp(16));
+        openBg.setColor(Color.TRANSPARENT);
+        row.setBackground(openBg);
+
+        LinearLayout top = new LinearLayout(activity);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView tile = new ImageView(activity);
+        tile.setImageDrawable(CompatTiles.topic(activity, k.icon, k.color));
+        top.addView(tile, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout words = new LinearLayout(activity);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView theirs = Fluid.text(activity, k.theirs, 16, p.text, Fluid.BOLD);
+        words.addView(theirs);
+        TextView ours = Fluid.text(activity, k.ours, 13, p.sub, Typeface.DEFAULT);
+        ours.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                PatchIcons.line("swap", p.sub, density, 12, 2.4f), null, null, null);
+        ours.setCompoundDrawablePadding(dp(6));
+        ours.setPadding(0, dp(4), 0, 0);
+        words.addView(ours);
+        LinearLayout.LayoutParams wordsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        wordsLp.leftMargin = dp(12);
+        top.addView(words, wordsLp);
+        ImageView chev = chevron();
+        top.addView(chev);
+        row.addView(top);
+
+        TextView what = Fluid.text(activity, k.what, 14, p.text, Typeface.DEFAULT);
+        what.setLineSpacing(0, 1.2f);
+        what.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable box = new GradientDrawable();
+        box.setCornerRadius(dp(12));
+        box.setColor(dark ? 0xFF141417 : 0xFFEDEEF2);
+        what.setBackground(box);
+        // The box's gap and indent are the holder's padding, so they fold with it, not snap.
+        FrameLayout holder = new FrameLayout(activity);
+        holder.setPadding(dp(46), dp(10), 0, 0);
+        holder.setClipToPadding(false);
+        holder.addView(what, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        holder.setVisibility(View.GONE);
+        row.addView(holder, matchWrap());
+
+        int openColor = dark ? 0xFF232328 : 0x0F000000;
+        float[] lit = {0f};
+        android.animation.ValueAnimator[] fade = {null};
+        row.setContentDescription(k.theirs + " and " + k.ours);
+        row.setOnClickListener(v -> {
+            boolean open = holder.getVisibility() != View.VISIBLE || holder.getTag(R_CLOSING) != null;
+            holder.setTag(R_CLOSING, open ? null : Boolean.TRUE);
+            if (open) {
+                what.setTranslationY(-dp(8));
+                what.animate().translationY(0f).setDuration(360).setInterpolator(Motion.EASE).start();
+                Motion.expand(holder);
+            } else {
+                what.animate().translationY(-dp(6)).setDuration(280).setInterpolator(Motion.EASE).start();
+                Motion.collapse(holder, 1f);
+            }
+            // The row's highlight fades with the fold.
+            if (fade[0] != null) fade[0].cancel();
+            float from = lit[0], to = open ? 1f : 0f;
+            fade[0] = android.animation.ValueAnimator.ofFloat(from, to);
+            fade[0].setDuration(open ? 320 : 280);
+            fade[0].setInterpolator(Motion.EASE);
+            fade[0].addUpdateListener(an -> {
+                lit[0] = (float) an.getAnimatedValue();
+                int alpha = Math.round((openColor >>> 24) * lit[0]);
+                openBg.setColor((alpha << 24) | (openColor & 0xFFFFFF));
+            });
+            fade[0].start();
+            chev.animate().rotation(open ? 90 : 0).setDuration(360).setInterpolator(Motion.EASE).start();
+        });
+        return row;
     }
 
     /** An icon, a title and a summary, with nothing to tap. */
@@ -1665,33 +1969,7 @@ public final class SettingsMenu {
         return row;
     }
 
-    /** A clashing setting: its name, what it breaks, where it is in HushGram, and a button to turn it off. */
-    private View clashRow(Compatibility.Clash clash) {
-        Fluid.Palette p = pal();
-        LinearLayout row = settingRow(lineIcon("warning", p.warn), 22, 0);
-        row.setBackground(null);
-        LinearLayout labels = labels(clash.setting, clash.problem, false);
-        TextView where = Fluid.text(activity, "In " + clash.where()
-                + (clash.restart ? ". Needs a restart." : "."), 13, p.sub, Typeface.DEFAULT);
-        where.setPadding(0, dp(6), dp(8), 0);
-        labels.addView(where);
-        row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView button = Fluid.text(activity, "Turn off", 14, p.accent, Fluid.BOLD);
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(14), dp(9), dp(14), dp(9));
-        button.setBackground(Fluid.pill(p.idle));
-        Fluid.press(button, 0.96f, 0.96f);
-        button.setContentDescription("Turn off " + clash.setting + " in HushGram");
-        button.setOnClickListener(v -> fixed(Compatibility.turnOff(clash)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(4);
-        row.addView(button, lp);
-        return row;
-    }
-
-    /** After turning HushGram settings off: shows the restart banner if needed, and redraws the page. */
+    /** After turning another set's settings off: shows the restart banner if needed, and redraws the page. */
     private void fixed(boolean restart) {
         if (restart) markRestartNeeded();
         replaceTop();

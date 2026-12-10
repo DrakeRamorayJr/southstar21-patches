@@ -26,6 +26,7 @@ final class HushGram {
 
     private static Class<?> status;
     private static boolean looked;
+    private static Boolean safeModeFile;
 
     private HushGram() {
     }
@@ -41,14 +42,26 @@ final class HushGram {
      */
     static boolean paused() {
         if (bool("hushgram_paused", false) || bool("hushgram_safe_mode", false)) return true;
+        return safeModeFile();
+    }
+
+    /**
+     * HushGram's safe mode file, looked for once per launch: safe mode lasts until a restart, and
+     * this runs on the main thread each time Instagram gets focus.
+     */
+    private static boolean safeModeFile() {
+        if (safeModeFile != null) return safeModeFile;
         Context context = Settings.applicationOrNull();
         if (context == null) return false;
+        boolean found;
         try {
             File dir = context.getExternalFilesDir(null);
-            return dir != null && new File(dir, "hushgram-safe-mode").exists();
+            found = dir != null && new File(dir, "hushgram-safe-mode").exists();
         } catch (Throwable t) {
-            return false;
+            found = false;
         }
+        safeModeFile = found;
+        return found;
     }
 
     /** Whether the HushGram patch behind {@code statusMethod} was applied. */

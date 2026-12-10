@@ -1,5 +1,7 @@
 package app.southstar21.extension.instagram.liquidglass;
 
+import app.southstar21.extension.instagram.compat.Yields;
+
 import android.content.SharedPreferences;
 import android.graphics.Color;
 
@@ -151,6 +153,10 @@ final class NavbarStyle {
     /** The glass highlight moves as the phone tilts. */
     final boolean tiltLight;
     final boolean shrinkOnScroll;
+    /** Scroll hides the bar. Off means shrink, including when the choice was never stored. */
+    final boolean hideOnScroll;
+    /** Hide also hides the Android status bar. Off unless the user turns it on. */
+    final boolean hideStatusBar;
     /** Changes whenever any value does. */
     final int version;
 
@@ -191,7 +197,9 @@ final class NavbarStyle {
         selectionInsetDp = i(SELECTION_INSET);
         dropScale = i(DROP_SIZE) / 100f;
         shrunkScale = i(SHRUNK_SIZE) / 100f;
-        solid = b(LiquidGlassNavBarPatch.SOLID);
+        // The live bar is Solid while its glass stands down (see Yields); previews show what's picked.
+        solid = b(LiquidGlassNavBarPatch.SOLID)
+                || (overrides == null && Yields.yields(Yields.Part.GLASS_BAR));
         // The solid bar has none of the glass: its selection is the plain capsule.
         southstar21 = !solid && b(LiquidGlassNavBarPatch.SOUTHSTAR21_STYLE);
         glassyPill = !solid && b(LiquidGlassNavBarPatch.GLASSY_PILL);
@@ -205,6 +213,8 @@ final class NavbarStyle {
         Integer hole = overrides != null ? overrides.get(DEMO_VIDEO_HOLE) : null;
         demoVideoHole = hole != null && hole != 0;
         shrinkOnScroll = b(LiquidGlassNavBarPatch.SHRINK_ON_SCROLL);
+        hideOnScroll = choice(LiquidGlassNavBarPatch.SCROLL_ACTION) == LiquidGlassNavBarPatch.SCROLL_HIDE;
+        hideStatusBar = b(LiquidGlassNavBarPatch.HIDE_STATUS_BAR);
     }
 
     private int i(IntSetting setting) {
@@ -215,6 +225,13 @@ final class NavbarStyle {
     private boolean b(app.southstar21.extension.instagram.settings.BooleanSetting setting) {
         Integer value = overrides != null ? overrides.get(setting.key) : null;
         return value != null ? value != 0 : setting.get();
+    }
+
+    private int choice(ChoiceSetting setting) {
+        Integer value = overrides != null ? overrides.get(setting.key) : null;
+        int index = value != null ? value : setting.get();
+        if (index < 0 || index >= setting.labels.length) return setting.getDefault();
+        return index;
     }
 
     /** The current values. Cheap: rebuilt only after a setting changed. */

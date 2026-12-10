@@ -45,6 +45,11 @@ final class Diagnostics {
     private static final Pattern INTERNAL = Pattern.compile(
             ".*(migrat|first_time|first_run|last_seen|_last_|^last_|_version|timestamp|_history|_cache|_id$|token"
                     + "|install_|backup|onboard|changelog|_dismissed).*");
+    /** Keys that may hold who someone is: never reported, whatever the value looks like. */
+    private static final Pattern PERSONAL = Pattern.compile(
+            ".*(account|user|uid|fbid|_pk$|^pk_|email|phone|login|session|cookie|password|name$).*");
+    /** A long run of digits: an account, a phone number or a time, not a setting. */
+    private static final Pattern DIGITS = Pattern.compile(".*\\d{7,}.*");
     /** Words written their own way in titles made from keys. */
     private static final Map<String, String> WORDS = new HashMap<>();
 
@@ -313,7 +318,8 @@ final class Diagnostics {
             Object value = all.get(key);
             if (Boolean.FALSE.equals(value)) continue;
             String worded = "navigation_tabs".equals(key) ? pikoTabs(value) : word(key, value);
-            if (worded != null) rows.add(new String[]{title(key, ""), worded, ""});
+            if (worded == null) continue;
+            rows.add(new String[]{title(key, ""), worded, Compatibility.clashOn(key) ? "clash" : ""});
         }
         return rows;
     }
@@ -360,13 +366,14 @@ final class Diagnostics {
 
     /** A stored value in words, or null if it isn't a plain setting (or might be something typed). */
     private static String word(String key, Object value) {
-        if (INTERNAL.matcher(key.toLowerCase(Locale.US)).matches()) return null;
+        String lower = key.toLowerCase(Locale.US);
+        if (INTERNAL.matcher(lower).matches() || PERSONAL.matcher(lower).matches()) return null;
         if (value instanceof Boolean) return (Boolean) value ? "On" : "Off";
-        if (value instanceof Integer) return String.valueOf(value);
+        // Bigger numbers are a time or an id, not a setting.
+        if (value instanceof Integer) return Math.abs((long) (Integer) value) < 1_000_000L ? String.valueOf(value) : null;
         if (value instanceof Long) {
             long l = (Long) value;
-            // Bigger is a time or an id, not a setting.
-            return Math.abs(l) < 100_000_000L ? String.valueOf(l) : null;
+            return Math.abs(l) < 1_000_000L ? String.valueOf(l) : null;
         }
         if (value instanceof Float) {
             float f = (Float) value;
@@ -376,6 +383,7 @@ final class Diagnostics {
         if (value instanceof String) {
             String s = ((String) value).trim();
             if (s.isEmpty()) return null;
+            if (DIGITS.matcher(s).matches()) return null;
             if (NUMBER.matcher(s).matches()) return s;
             if (!CHOICE.matcher(s).matches()) return null;
             // NEVER, ON_REELS: the choice's name in words.

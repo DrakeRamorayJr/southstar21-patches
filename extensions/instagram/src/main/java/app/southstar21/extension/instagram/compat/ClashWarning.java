@@ -28,8 +28,8 @@ import app.southstar21.extension.instagram.InstagramHooks;
 import app.southstar21.extension.instagram.settings.Icons;
 
 /**
- * A banner the moment a HushGram setting known to clash with these patches is turned on, usually
- * in HushGram's own settings: it says what goes wrong, and the setting can be kept on or turned
+ * A banner the moment a HushGram or Piko setting known to clash with these patches is turned on,
+ * usually in its own settings: it says what goes wrong, and the setting can be kept on or turned
  * straight back off. Only for clashes that are real right now (the patch it breaks is on), and
  * gone as soon as the setting is off again.
  */
@@ -47,26 +47,25 @@ final class ClashWarning {
     private static final java.util.Set<String> wasOn = new java.util.HashSet<>();
 
     /** Held here: SharedPreferences only keeps weak references to its listeners. */
-    private static final SharedPreferences.OnSharedPreferenceChangeListener LISTENER = (prefs, key) -> {
-        try {
-            changed(key);
-        } catch (Throwable t) {
-            Log.e(InstagramHooks.TAG, "Clash warning failed", t);
-        }
-    };
+    private static final SharedPreferences.OnSharedPreferenceChangeListener HUSHGRAM_LISTENER =
+            (prefs, key) -> changedSafely(Compatibility.Source.HUSHGRAM, key);
+    private static final SharedPreferences.OnSharedPreferenceChangeListener PIKO_LISTENER =
+            (prefs, key) -> changedSafely(Compatibility.Source.PIKO, key);
 
     private ClashWarning() {
     }
 
-    /** Starts watching HushGram's settings. Safe to call again. */
+    /** Starts watching HushGram's and Piko's settings, the ones that are installed. Safe to call again. */
     static void watch(Activity activity) {
         resumed = new WeakReference<>(activity);
         if (watching) return;
-        SharedPreferences prefs = HushGram.preferences();
-        if (prefs == null) return;
+        SharedPreferences hush = HushGram.installed() ? HushGram.preferences() : null;
+        SharedPreferences piko = Piko.installed() ? Piko.preferences() : null;
+        if (hush == null && piko == null) return;
         watching = true;
         for (Compatibility.Clash clash : Compatibility.active()) wasOn.add(clash.key);
-        prefs.registerOnSharedPreferenceChangeListener(LISTENER);
+        if (hush != null) hush.registerOnSharedPreferenceChangeListener(HUSHGRAM_LISTENER);
+        if (piko != null) piko.registerOnSharedPreferenceChangeListener(PIKO_LISTENER);
         activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override
             public void onActivityResumed(Activity a) {
@@ -99,9 +98,17 @@ final class ClashWarning {
         });
     }
 
-    private static void changed(String key) {
-        if (key == null || !key.startsWith("hushgram_")) return;
-        Compatibility.Clash clash = Compatibility.activeFor(key);
+    private static void changedSafely(Compatibility.Source source, String key) {
+        try {
+            changed(source, key);
+        } catch (Throwable t) {
+            Log.e(InstagramHooks.TAG, "Clash warning failed", t);
+        }
+    }
+
+    private static void changed(Compatibility.Source source, String key) {
+        if (key == null) return;
+        Compatibility.Clash clash = Compatibility.activeFor(source, key);
         if (clash == null) {
             wasOn.remove(key);
             // Turned off again (here or by the banner): the banner goes with it.
@@ -196,7 +203,7 @@ final class ClashWarning {
         keep.setOnClickListener(v -> dismiss());
         turnOff.setOnClickListener(v -> {
             dismiss();
-            // HushGram's own switch follows, since it listens to the same settings.
+            // Their own switch follows, since it reads the same settings.
             boolean restart = Compatibility.turnOff(clash);
             if (restart) {
                 android.widget.Toast.makeText(activity, "Turned off. Restart Instagram for it to take effect.",

@@ -11,6 +11,7 @@ import app.southstar21.extension.instagram.ads.HideAdsPatch;
 import app.southstar21.extension.instagram.consciousgate.ConsciousGatePatch;
 import app.southstar21.extension.instagram.mascot.MascotPatch;
 import app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch;
+import app.southstar21.extension.instagram.look.LookPatch;
 import app.southstar21.extension.instagram.navbuttons.HideNavigationButtonsPatch;
 import app.southstar21.extension.instagram.profilepicture.ViewProfilePicturePatch;
 import app.southstar21.extension.instagram.reels.DisableReelsPatch;
@@ -32,6 +33,7 @@ public final class Settings {
         return Arrays.asList(
                 LiquidGlassNavBarPatch.SETTINGS,
                 LiquidGlassNavBarPatch.EFFECTS,
+                LookPatch.SETTINGS,
                 HideNavigationButtonsPatch.SETTINGS,
                 DisableReelsPatch.SETTINGS,
                 HideAdsPatch.SETTINGS,
