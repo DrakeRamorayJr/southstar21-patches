@@ -457,11 +457,14 @@ final class EdgeBlurView extends View {
     private void updateEdgeGradients(int h) {
         float from = atTop ? h : 0;
         float to = atTop ? 0 : h;
+        // The top lip runs over the status bar too, at full strength so the clock and icons stay
+        // readable over the feed, and eases out over its own height below it.
+        float tail = atTop ? Math.min(1f, edgeBandPx() / (float) h) : 1f;
         int base = dark ? Color.BLACK : Color.WHITE;
         float peak = (dark ? 0xB0 : 0xA0) * EDGE_TINT_SCALE;
         if (atTop) peak *= milk;
         // onDraw shifts whatever shader is installed; the levels use their own masks.
-        maskPaint.setShader(easedGradient(from, to, 0f, 1f, Color.BLACK, 0, 0xFF));
+        maskPaint.setShader(easedGradient(from, to, 0f, tail, Color.BLACK, 0, 0xFF));
         if (levelMasks == null || levelMasks.length != EDGE_RAMPS.length) {
             levelMasks = new Paint[EDGE_RAMPS.length];
             for (int i = 0; i < levelMasks.length; i++) {
@@ -470,11 +473,11 @@ final class EdgeBlurView extends View {
             }
         }
         for (int i = 0; i < EDGE_RAMPS.length; i++) {
-            levelMasks[i].setShader(easedGradient(from, to, EDGE_RAMPS[i][0], EDGE_RAMPS[i][1],
+            levelMasks[i].setShader(easedGradient(from, to, EDGE_RAMPS[i][0] * tail, EDGE_RAMPS[i][1] * tail,
                     Color.BLACK, 0, 0xFF));
         }
         maskVersion++;
-        fadePaint.setShader(easedGradient(from, to, 0f, 1f, base, 0, GlassLook.alpha(peak)));
+        fadePaint.setShader(easedGradient(from, to, 0f, tail, base, 0, GlassLook.alpha(peak)));
     }
 
     private static final int EASE_STOPS = 13;
