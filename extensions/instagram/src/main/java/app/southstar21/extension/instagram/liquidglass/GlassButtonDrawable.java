@@ -77,6 +77,8 @@ final class GlassButtonDrawable extends Drawable {
     float appliedScale = 1f;
     /** The circle's center on the page, set by the controller each frame. */
     float pageX, pageY;
+    /** False until {@link #setPlacement} stores a real center. */
+    boolean placed;
 
     /** Used by {@link HeaderGlass}. */
     RenderNode node;
@@ -117,8 +119,10 @@ final class GlassButtonDrawable extends Drawable {
     }
 
     void setPlacement(float pageX, float pageY) {
+        if (Float.isNaN(pageX) || Float.isNaN(pageY)) return;
         this.pageX = pageX;
         this.pageY = pageY;
+        placed = true;
     }
 
     /** The scale the button is drawn at: 1 at rest, a little more while pressed. */
@@ -161,6 +165,7 @@ final class GlassButtonDrawable extends Drawable {
                 && canvas.isHardwareAccelerated() && group.draw(canvas, this)) {
             return;
         }
+        // Backdrop not ready, or no hardware canvas: still a circle behind the icon.
         drawFlat(canvas, b);
     }
 

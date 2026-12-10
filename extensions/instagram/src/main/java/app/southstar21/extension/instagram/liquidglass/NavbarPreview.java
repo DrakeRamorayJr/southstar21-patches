@@ -1089,6 +1089,8 @@ final class NavbarPreview extends FrameLayout {
             } else if (setting == NavbarStyle.SHRUNK_SIZE || setting == LiquidGlassNavBarPatch.SHRINK_ON_SCROLL) {
                 a = Act.SCROLL;
                 fixed.put(LiquidGlassNavBarPatch.SHRINK_ON_SCROLL.key, 1);
+                // The card keeps showing shrink. Hide would slide this bar out of the preview.
+                fixed.put(LiquidGlassNavBarPatch.SCROLL_ACTION.key, LiquidGlassNavBarPatch.SCROLL_SHRINK);
             } else if (setting == LiquidGlassNavBarPatch.SWITCH_AFTER_GLIDE) {
                 a = Act.TAP_SWITCH;
             }

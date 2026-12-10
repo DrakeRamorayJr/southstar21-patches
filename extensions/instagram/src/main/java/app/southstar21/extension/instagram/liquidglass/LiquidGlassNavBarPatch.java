@@ -13,6 +13,7 @@ import java.util.WeakHashMap;
 
 import app.southstar21.extension.instagram.InstagramHooks;
 import app.southstar21.extension.instagram.settings.BooleanSetting;
+import app.southstar21.extension.instagram.settings.ChoiceSetting;
 import app.southstar21.extension.instagram.settings.Icons;
 import app.southstar21.extension.instagram.settings.IntSetting;
 import app.southstar21.extension.instagram.settings.PatchSettings;
@@ -71,6 +72,18 @@ public final class LiquidGlassNavBarPatch {
     static final BooleanSetting SHRINK_ON_SCROLL = new BooleanSetting("liquid_glass_shrink_on_scroll",
             "Shrink while scrolling", "Scrolling down shrinks the bar, scrolling up restores it.", false, true)
             .help("Scrolling down a feed shrinks the bar out of the way, scrolling back up brings it back.");
+    /** Stored index of {@link #SCROLL_ACTION}: shrink the bar, or slide it off. */
+    static final int SCROLL_SHRINK = 0, SCROLL_HIDE = 1;
+    static final ChoiceSetting SCROLL_ACTION = new ChoiceSetting("liquid_glass_scroll_action",
+            "When scrolling", "Shrink or hide the bar while you scroll down.", false,
+            new String[]{"Shrink", "Hide"}, null, SCROLL_SHRINK)
+            .help("What scrolling down does while Shrink while scrolling is on. Shrink makes the bar "
+                    + "smaller. Hide slides the whole bar off the bottom of the screen. Scrolling up "
+                    + "or switching tab brings it back. Shrunk size only applies to Shrink.");
+    static final BooleanSetting HIDE_STATUS_BAR = new BooleanSetting("liquid_glass_hide_status_bar",
+            "Hide status bar", "Also hide the Android status bar while the bar is hidden.", false, false)
+            .help("Only works with When scrolling set to Hide. Swipe down from the top edge to peek at the status bar.");
+
     static final BooleanSetting BLUR_VIDEOS = new BooleanSetting("liquid_glass_blur_videos",
             "Blur videos behind the bar", "Plays videos so the glass can see them, and blurs them like the rest "
             + "of the feed.", true, true)
@@ -188,8 +201,10 @@ public final class LiquidGlassNavBarPatch {
             "A floating tab bar: a solid pill, or iOS 26 style liquid glass.",
             LiquidGlassNavBarPatch::isIncluded,
             new SettingsGroup("Behavior", EXTEND_CONTENT, SOLID_REELS.shownWhen(EXTEND_CONTENT), SHRINK_ON_SCROLL,
-                    NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL), SWITCH_AFTER_GLIDE, HAPTICS,
-                    BLUR_VIDEOS))
+                    SCROLL_ACTION.shownWhen(SHRINK_ON_SCROLL),
+                    HIDE_STATUS_BAR.shownWhen(SHRINK_ON_SCROLL),
+                    NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL),
+                    SWITCH_AFTER_GLIDE, HAPTICS, BLUR_VIDEOS))
             .header(NavbarPreview::styleCards)
             .unlisted(SOLID)
             .customize("Customize solid bar", "Color, shape and selection, with a live preview.",
@@ -224,7 +239,7 @@ public final class LiquidGlassNavBarPatch {
                     + "on an older phone. Liquid Glass is the "
                     + "iOS 26 look: what scrolls behind it is blurred and bent at the edges and the selected "
                     + "tab sits in a glass droplet you can drag along the bar (blur needs Android 12, "
-                    + "refraction Android 13). Either way the bar shrinks while you scroll down.",
+                    + "refraction Android 13). Either way the bar can shrink or hide while you scroll down.",
                     "It's a look. It brings the design of Instagram on iPhone to Android, and doesn't change "
                     + "how anything works.");
 
