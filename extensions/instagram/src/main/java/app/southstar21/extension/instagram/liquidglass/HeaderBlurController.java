@@ -56,6 +56,8 @@ final class HeaderBlurController {
     private static final int EDGE_MARGIN_DP = 10;
     /** Bounded walk when looking for a header's list. */
     private static final int MAX_SCROLLER_SEARCH = 300;
+    /** How long a list that's still on screen is kept before the page is searched again. */
+    private static final long SCROLLER_SEARCH_MS = 500;
 
     private final View root;
     private final float density;
@@ -145,6 +147,8 @@ final class HeaderBlurController {
         final ArrayList<Logo> logos = new ArrayList<>();
         /** Stories row that is actually on screen, or null. Set when the feed list is resolved. */
         View storiesOnScreen;
+        /** When the page was last searched for its list (see {@link #scroller}). */
+        long scrollerSearchedAt;
         /** Glass press springs still moving, so the button overlay has to draw again. */
         boolean glassMoving;
         /** Hide, scrolled off the top: the button rows are drawn by {@link #overlay}. */
@@ -806,13 +810,25 @@ final class HeaderBlurController {
     }
 
     /**
-     * The list scrolling under the header. Resolved again each frame among lists that are
-     * attached and actually on screen. A list that is only still attached (a previous feed,
-     * or another pager page) is not used.
+     * The list scrolling under the header, among lists that are attached and actually on
+     * screen. A list that is only still attached (a previous feed, or another pager page) is not
+     * used. Searching the page walks up to {@link #MAX_SCROLLER_SEARCH} views, so it isn't done
+     * on every frame: the last list is kept while it's still on screen under the header, and the
+     * page is searched again when it isn't, or every {@link #SCROLLER_SEARCH_MS} to pick up a
+     * list that came in on top of it.
      */
     private View scroller(Header h) {
         View prev = h.scroller != null ? h.scroller.get() : null;
-        View next = pickScroller(h);
+        long now = SystemClock.uptimeMillis();
+        View next;
+        if (prev != null && now - h.scrollerSearchedAt < SCROLLER_SEARCH_MS && prev.isAttachedToWindow()
+                && isInside(prev, h.page) && visibleOverlap(h, prev) > 0) {
+            next = prev;
+            h.storiesOnScreen = storiesRowIn(h, prev);
+        } else {
+            next = pickScroller(h);
+            h.scrollerSearchedAt = now;
+        }
         if (next == prev) return next;
         if (h.shift != null && h.shift.apply(0)) relaidOut = true;
         h.scroller = next != null ? new WeakReference<>(next) : null;
@@ -829,6 +845,13 @@ final class HeaderBlurController {
             h.shift = shift;
         }
         return next;
+    }
+
+    private static boolean isInside(View view, ViewGroup ancestor) {
+        for (ViewParent p = view.getParent(); p != null; p = p.getParent()) {
+            if (p == ancestor) return true;
+        }
+        return false;
     }
 
     /** The page's child holding {@code view}: the one laid out by the page, which takes margins. */
@@ -907,6 +930,23 @@ final class HeaderBlurController {
             searchHits.clear();
             searchQueue.clear();
         }
+    }
+
+    /**
+     * The stories row on screen in {@code list}, or in the header itself, or null. The row is the
+     * feed's first item, so only the first few items are looked in.
+     */
+    private View storiesRowIn(Header h, View list) {
+        if (storiesRowId == 0) return null;
+        if (list instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) list;
+            for (int i = 0; i < Math.min(3, g.getChildCount()); i++) {
+                View row = g.getChildAt(i).findViewById(storiesRowId);
+                if (visibleOverlap(h, row) > 0) return row;
+            }
+        }
+        View row = h.wrapper.findViewById(storiesRowId);
+        return visibleOverlap(h, row) > 0 ? row : null;
     }
 
     private static View innermostList(View found) {
