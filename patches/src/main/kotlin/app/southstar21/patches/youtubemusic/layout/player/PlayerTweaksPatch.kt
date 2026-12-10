@@ -8,6 +8,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.util.addMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.southstar21.patches.youtubemusic.misc.extension.markYouTubeMusicPatchIncluded
 import app.southstar21.patches.youtubemusic.misc.extension.requireGmsCoreSupport
@@ -16,10 +17,13 @@ import app.southstar21.patches.youtubemusic.misc.litho.ElementEncodeFingerprint
 import app.southstar21.patches.youtubemusic.misc.litho.youTubeMusicComponentFilterPatch
 import app.southstar21.patches.youtubemusic.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val EXTENSION_CLASS =
@@ -393,22 +397,67 @@ val youTubeMusicPlayerTweaksPatch = bytecodePatch(
             )
         }
 
-        // The fades: the volume the audio output gives its track, scaled by the extension.
-        AudioSinkVolumeFingerprint.method.apply {
-            val index = instructions.indexOfFirst {
-                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.let { reference ->
-                    reference.definingClass == "Landroid/media/AudioTrack;" && reference.name == "setVolume"
-                } == true
+        // The fades: the extension is handed the audio output's track whenever the output sets its
+        // volume, and fades it with a volume shaper of its own, which scales whatever volume the
+        // track gets (from YouTube Music or another patch). The hook goes first in the method and
+        // leaves the volume call and the reads before it alone: Morphe Patches' Smart loudness
+        // control finds the method by them, and returns before the call when it sets the volume.
+        AudioSinkVolumeFingerprint.let { fingerprint ->
+            fingerprint.method.apply {
+                val index = instructions.indexOfFirst(::isTrackVolumeCall)
+                if (index < 0) throw PatchException("Couldn't find where the track's volume is set")
+                val track = when (val call = instructions[index]) {
+                    is FiveRegisterInstruction -> call.registerC
+                    is RegisterRangeInstruction -> call.startRegister
+                    else -> throw PatchException("Unexpected call for the track's volume")
+                }
+                val thisRegister = implementation!!.registerCount - 1
+                // The hook below uses v0, which must not be `this` itself.
+                if (thisRegister < 1) throw PatchException("No free register for the track")
+
+                // `iget-object output, this, ...` then `iget-object track, output, ...`.
+                fun fieldRead(before: Int, register: Int) = (before - 1 downTo 0).firstOrNull { i ->
+                    instructions[i].opcode == Opcode.IGET_OBJECT &&
+                        (instructions[i] as TwoRegisterInstruction).registerA == register
+                }
+                val trackRead = fieldRead(index, track)
+                    ?: throw PatchException("Couldn't find where the volume's track is read")
+                val trackField = getInstruction<ReferenceInstruction>(trackRead).reference as FieldReference
+                val outputRead = fieldRead(trackRead, getInstruction<TwoRegisterInstruction>(trackRead).registerB)
+                    ?: throw PatchException("Couldn't find where the track's output is read")
+                val outputField = getInstruction<ReferenceInstruction>(outputRead).reference as FieldReference
+                if (trackField.type != "Landroid/media/AudioTrack;" ||
+                    getInstruction<TwoRegisterInstruction>(outputRead).registerB != thisRegister ||
+                    outputField.definingClass != fingerprint.classDef.type
+                ) {
+                    throw PatchException("Unexpected reads before the track's volume")
+                }
+
+                val trackGetter = fingerprint.classDef.addMethod(
+                    name = "southstar21_fadeTrack",
+                    returnType = "Landroid/media/AudioTrack;",
+                    smali = """
+                        iget-object v0, p0, $outputField
+                        instance-of v1, v0, ${trackField.definingClass}
+                        if-eqz v1, :none
+                        check-cast v0, ${trackField.definingClass}
+                        iget-object v0, v0, $trackField
+                        return-object v0
+                        :none
+                        const/4 v0, 0x0
+                        return-object v0
+                    """,
+                )
+                // Nothing is in a register yet at the start: v0 is free.
+                addInstructions(
+                    0,
+                    """
+                        invoke-virtual/range { p0 .. p0 }, $trackGetter
+                        move-result-object v0
+                        invoke-static { v0 }, $FADE_CLASS->track(Landroid/media/AudioTrack;)V
+                    """,
+                )
             }
-            val call = instructions[index] as Instruction35c
-            if (call.registerC > 15 || call.registerD > 15) throw PatchException("Unexpected registers for the volume")
-            addInstructions(
-                index,
-                """
-                    invoke-static { v${call.registerC}, v${call.registerD} }, $FADE_CLASS->volume(Landroid/media/AudioTrack;F)F
-                    move-result v${call.registerD}
-                """,
-            )
         }
 
         markYouTubeMusicPatchIncluded(EXTENSION_CLASS)
