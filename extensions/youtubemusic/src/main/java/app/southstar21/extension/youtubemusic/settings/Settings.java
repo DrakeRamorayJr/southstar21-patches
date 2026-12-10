@@ -643,4 +643,20 @@ public final class Settings {
     static void setWelcomeShown() {
         if (preferences != null) preferences.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
     }
+
+    /**
+     * A stored set of strings that isn't a setting (Reset leaves it alone), e.g. the clashes the
+     * Compatibility toast told about. A copy: change it, then {@link #storeSet}. Empty while the
+     * preferences aren't loaded.
+     */
+    public static java.util.Set<String> storedSet(String key) {
+        ensureLoaded();
+        if (preferences == null) return new java.util.HashSet<>();
+        return new java.util.HashSet<>(preferences.getStringSet(key, java.util.Collections.emptySet()));
+    }
+
+    public static void storeSet(String key, java.util.Set<String> values) {
+        ensureLoaded();
+        if (preferences != null) preferences.edit().putStringSet(key, new java.util.HashSet<>(values)).apply();
+    }
 }

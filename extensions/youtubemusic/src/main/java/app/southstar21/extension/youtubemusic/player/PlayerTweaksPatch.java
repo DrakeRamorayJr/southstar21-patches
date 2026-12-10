@@ -160,7 +160,7 @@ public final class PlayerTweaksPatch {
                 View bar = find(root, actionBarId);
                 if (bar != null) actionBar = new WeakReference<>(bar);
             }
-            boolean glass = LiquidGlassNavBarPatch.isIncluded();
+            boolean glass = LiquidGlassNavBarPatch.active();
             // A song, not a video: the video's thumbnail view is hidden while a video plays.
             boolean song = thumbnail != null && thumbnail.getVisibility() == View.VISIBLE;
             float open = openFraction();
@@ -460,7 +460,7 @@ public final class PlayerTweaksPatch {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             drag = DRAG_IDLE;
-            if (!Settings.miniDragSeek() || LiquidGlassNavBarPatch.isIncluded() || !onProgressLine(event)) return false;
+            if (!Settings.miniDragSeek() || LiquidGlassNavBarPatch.active() || !onProgressLine(event)) return false;
             Activity activity = installedOn.get();
             dragDuration = activity == null ? -1 : Playback.duration(Playback.controller(activity));
             if (dragDuration <= 0) return false;

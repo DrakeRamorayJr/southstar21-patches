@@ -223,7 +223,7 @@ public final class Patches {
             + "button under the song, with no gap: like stays as a button of its own. It changes the next time "
             + "YouTube Music builds the buttons, usually on the next song.";
 
-    private static final Setting.Condition NO_GLASS_MINI = () -> !LiquidGlassNavBarPatch.isIncluded();
+    private static final Setting.Condition NO_GLASS_MINI = () -> !LiquidGlassNavBarPatch.active();
 
     static final BooleanSetting ICON_ONLY = new BooleanSetting("player_icon_only_buttons", "Icon-only buttons",
             "Under the song: like, lyrics, save, mix...", false, Settings::iconOnlyButtons,
@@ -448,7 +448,8 @@ public final class Patches {
                 LiquidGlassNavBarPatch::isIncluded)
                 .about(GLASS_WHAT, GLASS_WHY)
                 .groups(new SettingsGroup(null, null, GLASS_STYLE))
-                .status(() -> Settings.lightweightGlass() ? "Lightweight" : "Full")
+                .status(() -> LiquidGlassNavBarPatch.standingDown() ? "Off"
+                        : Settings.lightweightGlass() ? "Lightweight" : "Full")
                 .resetNote("The glass goes back to Lightweight."));
 
         list.add(new PatchSettings(ASK_TITLE, ASK_DESCRIPTION, Icons.Glyph.NO_ASK_MUSIC, GRAPHITE,
@@ -482,7 +483,7 @@ public final class Patches {
                 .resetNote("The album art shows again at its own size, the buttons get their labels back and go "
                         + "back to their own order, dislike shows again, the seek bar and the times go back to their default size and weight, "
                         + "songs don't fade, the player stays open on Mix, and the mini player seeks 10 s on a long "
-                        + "press" + (LiquidGlassNavBarPatch.isIncluded() ? "." : " and with a drag.")));
+                        + "press" + (LiquidGlassNavBarPatch.active() ? "." : " and with a drag.")));
 
         list.add(new PatchSettings(NOTIFICATION_TITLE, NOTIFICATION_DESCRIPTION, Icons.Glyph.BELL, RED,
                 NotificationTweaksPatch::isIncluded)

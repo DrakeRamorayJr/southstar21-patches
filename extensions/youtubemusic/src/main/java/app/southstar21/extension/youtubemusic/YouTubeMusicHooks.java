@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.util.Log;
 
 import app.southstar21.extension.youtubemusic.askmusic.HideAskMusicPatch;
+import app.southstar21.extension.youtubemusic.compat.Compatibility;
 import app.southstar21.extension.youtubemusic.home.HomeBackgroundPatch;
 import app.southstar21.extension.youtubemusic.home.HomeShelvesPatch;
 import app.southstar21.extension.youtubemusic.library.LibraryTweaksPatch;
@@ -53,7 +54,10 @@ public final class YouTubeMusicHooks {
                 SettingsButton.ensureInstalled(activity);
             }
             // Once ever: thanks, where the settings are, and how to get the full glass.
-            if (glass) WelcomeBanner.maybeShow(activity);
+            // Not while Morphe Patches' glass bar stands in for this one: it's about the glass.
+            if (LiquidGlassNavBarPatch.active()) WelcomeBanner.maybeShow(activity);
+            // A toast when one of Morphe Patches' settings that break these patches comes on.
+            Compatibility.onFocus(activity);
         } catch (Throwable t) {
             // Never take the app down over a patch.
             Log.e(TAG, "Main activity hook failed", t);

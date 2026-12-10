@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import app.southstar21.extension.youtubemusic.YouTubeMusicHooks;
+import app.southstar21.extension.youtubemusic.compat.Compatibility;
 
 /**
  * Full-screen southstar21 Patches menu, built like the Instagram patches' menu: it grows out of the
@@ -1144,6 +1145,17 @@ public final class SettingsMenu {
                     + " on. Patches not selected in Morphe Manager aren't listed."));
         }
 
+        // Morphe Patches' settings that break these patches: always here, green while none is on.
+        List<Compatibility.Clash> clashes = Compatibility.active();
+        list.addView(homeHeading(null));
+        LinearLayout compat = homeCard();
+        View compatRow = homeRow(CompatibilityPage.icon(clashes, density, 22), false, CompatibilityPage.TITLE,
+                CompatibilityPage.summary(clashes), null, p.text, true,
+                () -> push(() -> CompatibilityPage.build(this), true));
+        compatRow.setTag("setting:" + COMPAT_KEY);
+        compat.addView(compatRow);
+        list.addView(compat);
+
         list.addView(homeHeading("App"));
         LinearLayout app = homeCard();
         View buttonRow = switchRow(Patches.MENU_BUTTON_SETTING);
@@ -1628,6 +1640,7 @@ public final class SettingsMenu {
     }
 
     private static final String RESTART_KEY = "app_restart", RESET_ALL_KEY = "app_reset_all";
+    private static final String COMPAT_KEY = "app_compatibility";
     private static final String RESTART_TITLE = "Restart YouTube Music", RESET_ALL_TITLE = "Reset all settings";
 
     /** How many of {@code hits} are settings, not actions. */
@@ -2480,6 +2493,14 @@ public final class SettingsMenu {
         // A reset goes through every restart setting of a page: one that stays as it was mustn't
         // stop the bar on its way out, or it stays behind, half there and still taking taps.
         if (changed) updateRestartBanner();
+    }
+
+    /**
+     * Notes a change made outside these settings (one of Morphe Patches', from Compatibility)
+     * that applies after a restart, so the restart bar counts it.
+     */
+    void markRestartNeeded(String key, String title) {
+        if (restartChanged.put(key, title) == null) updateRestartBanner();
     }
 
     private boolean bannerShown;

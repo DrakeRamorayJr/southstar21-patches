@@ -8,6 +8,8 @@ import android.view.ViewGroup;
 
 import java.util.WeakHashMap;
 
+import app.southstar21.extension.youtubemusic.compat.Compatibility;
+
 /**
  * Liquid Glass patch for YouTube Music: entry point. The patch options are baked into the
  * methods below; there's no settings menu in YouTube Music yet.
@@ -17,6 +19,23 @@ public final class LiquidGlassNavBarPatch {
     static final String TAG = "LiquidGlass";
 
     private static final WeakHashMap<View, LiquidGlassController> installed = new WeakHashMap<>();
+
+    /** Whether the glass stays off for this launch because Morphe Patches' glass bar is on; null until known. */
+    private static Boolean standDown;
+
+    /** Whether the glass stays off for this launch because Morphe Patches' own glass bar is on. */
+    public static boolean standingDown() {
+        return Boolean.TRUE.equals(standDown);
+    }
+
+    /**
+     * Whether the glass bar is in this YouTube Music and not standing down for Morphe Patches'
+     * own: the docked mini player and the settings that go with it. Before the main screen
+     * first shows, while that isn't known yet, true when the patch is in.
+     */
+    public static boolean active() {
+        return isIncluded() && !standingDown();
+    }
 
     /** Set once the glass bar is up: from then on the content runs on under the bar. */
     private static volatile boolean contentBehindBar;
@@ -88,6 +107,11 @@ public final class LiquidGlassNavBarPatch {
     /** Called by YouTubeMusicHooks whenever the main activity gains or loses focus. */
     public static void onMainActivityReady(Activity activity) {
         try {
+            // Morphe Patches' own glass bar is on: theirs shows, and this one stays off (see
+            // Compatibility). Decided once per launch, like their setting, which applies on a
+            // restart: turned off from the menu, theirs stays on screen until then.
+            if (standDown == null) standDown = Compatibility.morpheGlassBarOn();
+            if (standDown) return;
             View bar = findView(activity, "pivot_bar");
             if (!(bar instanceof ViewGroup) || installed.containsKey(bar)) return;
             if (!(bar.getParent() instanceof ViewGroup)) return;
