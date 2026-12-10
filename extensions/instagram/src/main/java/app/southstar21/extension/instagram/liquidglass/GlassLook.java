@@ -44,6 +44,15 @@ public final class GlassLook {
      */
     public static final BooleanSetting EDGE_ONLY = new BooleanSetting("glass_look_edge_only",
             "Edge only", "A thin lip of blur at the top and bottom of the screen.", false, false);
+    /**
+     * With Edge only, the top lip is 16dp from the physical edge, so it does not cover the status
+     * bar. Off, Edge only still covers the status bar and eases out over 16dp.
+     */
+    public static final BooleanSetting THIN_TOP_EDGE = new BooleanSetting("glass_look_thin_top_edge",
+            "Thin top edge",
+            "Top lip stays at the screen's edge instead of covering the status bar. "
+            + "Needs Edge only. Best with Hide status bar.",
+            false, false);
     /** How tall the frosted strip under a reel's caption is. */
     public static final IntSetting REELS_STRIP = step("glass_look_reels_strip", "Strip height",
             "How tall the frosted strip under a reel's caption is.", true, 5);
@@ -180,6 +189,11 @@ public final class GlassLook {
     /** True while {@link #EDGE_ONLY} is on: a thin lip at the screen's edge, not the long band. */
     public static boolean edgeOnly() {
         return get(EDGE_ONLY);
+    }
+
+    /** True while Edge only and Thin top edge are both on: the top lip does not cover the status bar. */
+    public static boolean thinTopEdge() {
+        return get(EDGE_ONLY) && get(THIN_TOP_EDGE);
     }
 
     /** From half to one and a half times today's, 1 at the default step 5. */

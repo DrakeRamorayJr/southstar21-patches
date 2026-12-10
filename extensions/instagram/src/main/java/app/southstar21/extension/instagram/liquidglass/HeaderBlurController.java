@@ -525,10 +525,11 @@ final class HeaderBlurController {
         // The header row sits over the content itself (its buttons have their glass circles).
         // Its tail follows the Glass studio's Reach, so read that before sizing it.
         h.blur.syncLook();
-        // Edge only is a short lip below the status bar instead of the long tail. It still covers
-        // the status bar itself, or the clock and icons sat over the sharp feed.
+        // Edge only covers the status bar and eases out over 16dp. Thin top edge is 16dp from
+        // the physical edge, so the status bar stays uncovered. The bottom lip is elsewhere.
         int cover = inset + cameraBottom(h.page);
-        int height = cover + (h.blur.edgeOnly() && tray == 0 ? h.blur.edgeBandPx() : h.blur.extraTop);
+        int height = h.blur.thinTop() && tray == 0 ? h.blur.edgeBandPx()
+                : cover + (h.blur.edgeOnly() && tray == 0 ? h.blur.edgeBandPx() : h.blur.extraTop);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) h.blur.getLayoutParams();
         if ((wrapper.getHeight() > 0 && lp.height != height) || lp.topMargin != -inset) {
             if (wrapper.getHeight() > 0) lp.height = height;

@@ -96,8 +96,12 @@ final class EdgeBlurView extends View {
     private int lookVersion = -1;
     /** Edge only is on: both bands are the short lip. Off, the drawing below is the long band. */
     private boolean edgeLip;
+    /** Thin top edge, top lip only: 16dp from the physical edge, status bar uncovered. */
+    private boolean thinLip;
     /** The gradients were built for Edge only, so a toggle rebuilds them. */
     private boolean maskEdge;
+    /** The gradients were built for Thin top edge. */
+    private boolean maskThin;
 
     EdgeBlurView(Context context, float density) {
         this(context, density, false);
@@ -136,15 +140,21 @@ final class EdgeBlurView extends View {
         return edgeLip;
     }
 
+    /** Thin top edge applies. Call {@link #syncLook()} first. Always false on the bottom lip. */
+    boolean thinTop() {
+        return thinLip;
+    }
+
     /** The lip's height in px. */
     int edgeBandPx() {
         return Math.round(EDGE_BAND_DP * density);
     }
 
     /**
-     * Reads the header's Frost, Milk and Reach, and Edge only. Its blur radii, tint and tail
-     * follow on this frame; the blur effects are only made again when Frost changed. While Edge
-     * only is off the tail is exactly what it was before that setting existed.
+     * Reads the header's Frost, Milk and Reach, Edge only and Thin top edge. Its blur radii, tint
+     * and tail follow on this frame; the blur effects are only made again when Frost changed.
+     * While Edge only is off the tail is exactly what it was before that setting existed. The
+     * bottom lip only watches Edge only.
      */
     private void readLook() {
         lookVersion = GlassLook.version();
@@ -158,16 +168,21 @@ final class EdgeBlurView extends View {
             invalidate();
             return;
         }
+        boolean thin = GlassLook.thinTopEdge();
         float f = GlassLook.frost(GlassLook.HEADER);
         float m = GlassLook.milk(GlassLook.HEADER);
         float r = GlassLook.headerReach();
-        if (f == frost && m == milk && r == reach && edge == edgeLip) return;
+        if (f == frost && m == milk && r == reach && edge == edgeLip && thin == thinLip) return;
         boolean edgeChanged = edge != edgeLip;
+        boolean thinChanged = thin != thinLip;
         edgeLip = edge;
+        thinLip = thin;
         if (edgeChanged) {
             // A different number of levels: build them again rather than retint the old ones.
             levels = null;
             levelMasks = null;
+            invalidate();
+        } else if (thinChanged) {
             invalidate();
         } else if (f != frost) {
             levelEffectsFor = -1;
@@ -395,10 +410,11 @@ final class EdgeBlurView extends View {
     }
 
     private void updateGradients(int h) {
-        if (h == maskHeight && dark == maskDark && edgeLip == maskEdge) return;
+        if (h == maskHeight && dark == maskDark && edgeLip == maskEdge && thinLip == maskThin) return;
         maskHeight = h;
         maskDark = dark;
         maskEdge = edgeLip;
+        maskThin = thinLip;
         if (edgeLip) {
             updateEdgeGradients(h);
             return;
@@ -458,8 +474,9 @@ final class EdgeBlurView extends View {
         float from = atTop ? h : 0;
         float to = atTop ? 0 : h;
         // The top lip runs over the status bar too, at full strength so the clock and icons stay
-        // readable over the feed, and eases out over its own height below it.
-        float tail = atTop ? Math.min(1f, edgeBandPx() / (float) h) : 1f;
+        // readable over the feed, and eases out over its own height below it. Thin top edge fades
+        // across the whole 16dp lip instead (tail 1), the way it did before that cover.
+        float tail = atTop && !thinLip ? Math.min(1f, edgeBandPx() / (float) h) : 1f;
         int base = dark ? Color.BLACK : Color.WHITE;
         float peak = (dark ? 0xB0 : 0xA0) * EDGE_TINT_SCALE;
         if (atTop) peak *= milk;

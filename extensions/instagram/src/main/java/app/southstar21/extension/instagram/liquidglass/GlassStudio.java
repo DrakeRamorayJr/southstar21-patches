@@ -104,6 +104,7 @@ final class GlassStudio {
         }
         settings.add(GlassLook.HEADER_REACH);
         settings.add(GlassLook.EDGE_ONLY);
+        settings.add(GlassLook.THIN_TOP_EDGE);
         settings.add(LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS);
         settings.add(LiquidGlassNavBarPatch.WHITE_HEADER_TITLE);
         settings.add(GlassLook.REELS_STRIP);
@@ -565,6 +566,8 @@ final class GlassStudio {
             partCard.addView(slider(GlassLook.HEADER_REACH, "Reach"), sliderLp());
             partCard.addView(toggle(GlassLook.EDGE_ONLY, "Edge only",
                     "A thin lip of blur at the top and bottom of the screen"));
+            partCard.addView(toggle(GlassLook.THIN_TOP_EDGE, "Thin top edge",
+                    "Top lip stays at the screen's edge, not over the status bar. Needs Edge only"));
             partCard.addView(toggle(LiquidGlassNavBarPatch.GLASS_HEADER_BUTTONS, "Glass buttons",
                     "Round glass behind the header icons"));
             partCard.addView(toggle(LiquidGlassNavBarPatch.WHITE_HEADER_TITLE, "White title",
@@ -1278,6 +1281,9 @@ final class GlassStudio {
                     {"Edge only", "On, the blur at the top of the screen and behind the bar shrinks to a thin "
                             + "lip at the very edge, so more of the feed stays visible. Off, it reaches as far "
                             + "as it always has."},
+                    {"Thin top edge", "Needs Edge only. Keeps the top lip to the screen's edge instead of "
+                            + "covering the status bar. Looks best with Hide status bar (under When scrolling, "
+                            + "set to Hide), which hides the clock and icons while the bar is hidden."},
                     {"Glass buttons", "Round glass behind the new post and heart buttons."},
                     {"White title", "\"For you\" turns white with a soft shadow once posts scroll under it, "
                             + "so it reads over dark photos."}},
