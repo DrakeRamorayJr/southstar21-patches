@@ -46,8 +46,7 @@ internal object UseSurfaceViewFingerprint : Fingerprint(
 )
 
 /** A static `(View, int)V` call: Instagram's helper that sets a view's bottom margin. */
-internal fun MethodReference.isMarginSetter() =
-    returnType == "V" && parameterTypes.map { it.toString() } == listOf("Landroid/view/View;", "I")
+internal fun MethodReference.isMarginSetter() = returnType == "V" && parameterTypes.map { it.toString() } == listOf("Landroid/view/View;", "I")
 
 /**
  * Instagram's back stack listener that puts the margin above the navigation bar back on its main

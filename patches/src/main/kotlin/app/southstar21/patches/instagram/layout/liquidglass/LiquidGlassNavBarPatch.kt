@@ -19,9 +19,9 @@ import app.southstar21.patches.instagram.shared.Constants.COMPATIBILITY_INSTAGRA
 val liquidGlassNavBarPatch = bytecodePatch(
     name = "Liquid Glass navigation bar",
     description = "Turns the bottom tab bar into a floating iOS 26 style Liquid Glass pill " +
-            "with live background blur and edge refraction. " +
-            "Refraction needs Android 13+, blur needs Android 12+, older versions get a tinted pill.",
-    default = true
+        "with live background blur and edge refraction. " +
+        "Refraction needs Android 13+, blur needs Android 12+, older versions get a tinted pill.",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 
@@ -59,7 +59,7 @@ val liquidGlassNavBarPatch = bytecodePatch(
         default = true,
         title = "Extend content behind bar",
         description = "Lets feeds scroll underneath the bar so there is something to see through the glass. " +
-                "Turn off if the last item of a list ends up hidden.",
+            "Turn off if the last item of a list ends up hidden.",
         required = true,
     )
 
@@ -69,7 +69,7 @@ val liquidGlassNavBarPatch = bytecodePatch(
             """
                 const/16 v0, $blurRadius
                 return v0
-            """
+            """,
         )
 
         RefractionStrengthFingerprint.method.addInstructions(
@@ -77,7 +77,7 @@ val liquidGlassNavBarPatch = bytecodePatch(
             """
                 const/16 v0, $refractionStrength
                 return v0
-            """
+            """,
         )
 
         ExtendContentFingerprint.method.addInstructions(
@@ -85,7 +85,7 @@ val liquidGlassNavBarPatch = bytecodePatch(
             """
                 const/4 v0, ${if (extendContent == true) 1 else 0}
                 return v0
-            """
+            """,
         )
 
         // Feed videos play in SurfaceViews, separate layers the glass can't record: over a
@@ -105,7 +105,7 @@ val liquidGlassNavBarPatch = bytecodePatch(
                     """
                         move-result v$register
                         return v$register
-                    """
+                    """,
                 )
             }
         }
@@ -136,7 +136,7 @@ val liquidGlassNavBarPatch = bytecodePatch(
                     """
                         invoke-static { v${call.registerC}, v${call.registerD} }, $EXTENSION_CLASS->navigationGap(Landroid/view/View;I)I
                         move-result v${call.registerD}
-                    """
+                    """,
                 )
             }
         }
