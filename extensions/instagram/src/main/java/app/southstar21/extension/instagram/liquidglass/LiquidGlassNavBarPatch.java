@@ -1,5 +1,7 @@
 package app.southstar21.extension.instagram.liquidglass;
 
+import app.southstar21.extension.instagram.compat.Yields;
+
 import android.app.Activity;
 import android.content.res.Resources;
 import android.util.Log;
@@ -153,6 +155,23 @@ public final class LiquidGlassNavBarPatch {
                     + "frosted glass with the reel or the feed blurred behind it, reaching down to the bottom "
                     + "of the screen, like the share menu. The field you type a comment in gets glass too. "
                     + "Takes effect the next time you open the comments.");
+    static final BooleanSetting GLASS_CHATS = new BooleanSetting("liquid_glass_chats",
+            "Glass chats", "The top bar and the message bar of a chat become glass, with the messages under them.",
+            false, false)
+            .help("In a conversation, the bar at the top (back, name, call buttons) and the message bar at the "
+                    + "bottom become iOS 26 style glass, and the messages scroll on underneath them. The "
+                    + "look is the Header's, tuned in the Glass studio. Takes effect the next time you open a chat.");
+    static final BooleanSetting CHATS_BLUR = new BooleanSetting("liquid_glass_chats_blur",
+            "Blur messages", "Frost the messages behind the bars, like the Home header. Off, the bars are "
+            + "nearly solid.", false, true)
+            .help("Off is the lightweight glass: a nearly solid tint with a rim and a light, which costs about "
+                    + "what a plain bar does. "
+                    + "On, the messages behind the bars are blurred too. That is redrawn only while the "
+                    + "messages under the bars move: scrolling, a new message, the keyboard.");
+    // Read once as the main activity starts, so a change takes a restart.
+    static final BooleanSetting FROSTED_EDGES = new BooleanSetting("liquid_glass_frosted_edges",
+            "Frosted screen edges", "Blurs the feed at the top and bottom of Home and Search.", true,
+            false);
     static final BooleanSetting SWITCH_AFTER_GLIDE = new BooleanSetting("liquid_glass_switch_after_glide",
             "Switch after the glide", "A tapped tab opens once the selection has glided to it, so the "
             + "page switch doesn't stutter the glide.", false, true)
@@ -215,14 +234,16 @@ public final class LiquidGlassNavBarPatch {
      */
     public static final PatchSettings EFFECTS = new PatchSettings("glass_effects",
             "Liquid Glass",
-            "iOS 26 style glass on the header, Reels, the share menu and comments.",
+            "iOS 26 style glass on the header, Reels, the share menu, comments and chats.",
             LiquidGlassNavBarPatch::isIncluded,
             new SettingsGroup("Header", "Works together with the navigation bar, which needs to be on.",
                     HEADER_BLUR, GLASS_HEADER_BUTTONS.shownWhen(HEADER_BLUR),
                     WHITE_HEADER_TITLE.shownWhen(HEADER_BLUR)),
             new SettingsGroup("Reels", REELS_BLUR, REELS_FULL_SCREEN.shownWhen(REELS_BLUR),
                     REELS_CLEAR_GLASS.shownWhen(REELS_BLUR)),
-            new SettingsGroup("Sheets", GLASS_SHARE_MENU, GLASS_COMMENTS))
+            new SettingsGroup("Screen edges", FROSTED_EDGES),
+            new SettingsGroup("Sheets", GLASS_SHARE_MENU, GLASS_COMMENTS),
+            new SettingsGroup("Chats", GLASS_CHATS, CHATS_BLUR.shownWhen(GLASS_CHATS)))
             // Its page is the Glass studio, with the look of every part.
             .studio("Glass studio", GlassStudio::open,
                     new SettingsGroup("Glass", GlassLook.SAME_EVERYWHERE, GlassLook.FROST, GlassLook.MILK, GlassLook.RIM),
@@ -239,12 +260,27 @@ public final class LiquidGlassNavBarPatch {
                     + "behind the bar with a frosted strip under its caption that scrolls with it, filling "
                     + "the screen up behind the status bar, and the bar turns to clearer glass. The share "
                     + "menu, and if you like the comments, become "
-                    + "sheets of frosted glass.",
+                    + "sheets of frosted glass. In a chat, the top bar and the message bar can be glass too.",
                     "It's a look, like the navigation bar's. It doesn't change how anything works.");
+
+    static {
+        // Instagram checks these switches as it starts, so this runs once then, glass on or off.
+        GlassPresets.watchOwned();
+    }
 
     /** Whether one of the {@link #EFFECTS} is switched on, with the entry itself on. */
     static boolean effect(BooleanSetting setting) {
         return EFFECTS.isActive() && setting.get();
+    }
+
+    /** Whether Glass chats is set to be on (the other glass on, and its switch). */
+    public static boolean glassChatsChosen() {
+        return effect(GLASS_CHATS);
+    }
+
+    /** Whether Frosted screen edges is set to be on (the other glass on, and its switch). */
+    public static boolean frostedEdgesChosen() {
+        return effect(FROSTED_EDGES);
     }
 
     /** Whether the floating bar is on, in either style. */
@@ -257,8 +293,39 @@ public final class LiquidGlassNavBarPatch {
      * Blur under Reels and Blur videos all on, on Android 12+ (what {@link ReelsBlur} needs).
      */
     public static boolean reelsBlurActive() {
-        return SETTINGS.isActive() && !SOLID.get() && effect(REELS_BLUR) && BLUR_VIDEOS.get()
+        return SETTINGS.isActive() && !solidNow() && effect(REELS_BLUR) && BLUR_VIDEOS.get()
                 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S;
+    }
+
+    /**
+     * Whether videos play in Instagram's TextureView player (see {@link #useSurfaceView}): the
+     * liquid glass bar with Blur videos on.
+     */
+    public static boolean blurVideosActive() {
+        return SETTINGS.isActive() && BLUR_VIDEOS.get() && !solidNow();
+    }
+
+    /** Blur under Reels, which keeping HushGram's Show the whole reel turns off (see compat.Overlaps). */
+    public static BooleanSetting reelsBlurSwitch() {
+        return REELS_BLUR;
+    }
+
+    /** Blur videos behind the bar, which keeping HushGram's frame rate matching turns off. */
+    public static BooleanSetting blurVideosSwitch() {
+        return BLUR_VIDEOS;
+    }
+
+    /** Whether the bar is set to Solid. */
+    public static boolean solidChosen() {
+        return SOLID.get();
+    }
+
+    /**
+     * Whether the bar is drawn Solid this launch: chosen, or its glass standing down for HushGram's
+     * frosted edges, which crash Instagram next to it (see {@link Yields}).
+     */
+    static boolean solidNow() {
+        return SOLID.get() || Yields.yields(Yields.Part.GLASS_BAR);
     }
 
     /** The patch makes this return true, so the menu only shows patches that were applied. */
@@ -289,7 +356,7 @@ public final class LiquidGlassNavBarPatch {
     public static boolean useSurfaceView(boolean original) {
         try {
             // A solid bar can't see videos anyway: keep Instagram's lighter SurfaceView player.
-            if (original && SETTINGS.isActive() && BLUR_VIDEOS.get() && !SOLID.get()) return false;
+            if (original && blurVideosActive()) return false;
         } catch (Throwable t) {
             Log.e(TAG, "SurfaceView check failed", t);
         }
@@ -308,12 +375,41 @@ public final class LiquidGlassNavBarPatch {
         }
     }
 
+    /**
+     * Called by the patch as Instagram sets the margin above the navigation bar on one of its
+     * containers, with the margin it sets: the one to set instead. The gap a full screen reel
+     * has taken stays taken (see {@link LiquidGlassController#keepsGap}); anything else is
+     * Instagram's.
+     */
+    public static int navigationGap(View view, int margin) {
+        try {
+            if (view != null && LiquidGlassController.keepsGap(view, margin)) return 0;
+        } catch (Throwable t) {
+            Log.e(TAG, "Navigation gap hook failed", t);
+        }
+        return margin;
+    }
+
     /** Called by {@link InstagramHooks} when the navigation bar or the other glass is switched on. */
     public static void onMainActivityReady(Activity activity) {
+        // Glass a look turned on stops being the look's once you change it by hand.
+        GlassPresets.watchOwned();
         try {
             if (EFFECTS.isActive()) ShareSheetGlass.watch(activity);
         } catch (Throwable t) {
             Log.e(TAG, "Failed to watch for the share sheet", t);
+        }
+        try {
+            FrostedEdges.watch(activity);
+        } catch (Throwable t) {
+            Log.e(TAG, "Frosted edges couldn't start", t);
+        }
+        try {
+            // Chats open in ModalActivity: this registers for that one whatever the settings (it's
+            // cheap), and the setting is checked each time one comes up.
+            ChatGlass.watch(activity);
+        } catch (Throwable t) {
+            Log.e(TAG, "Chat glass couldn't start watching", t);
         }
         if (!SETTINGS.isActive()) return;
         installTabBar(activity);

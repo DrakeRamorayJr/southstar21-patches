@@ -4,7 +4,10 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.intOption
@@ -115,6 +118,28 @@ val liquidGlassNavBarPatch = bytecodePatch(
             0,
             "invoke-static/range { p1 .. p1 }, $EXTENSION_CLASS->onReelsViewerCreated(Landroid/view/View;)V",
         )
+
+        // Instagram puts the margin above the navigation bar back on its main containers at
+        // every fragment change (the comments opening, a sheet closing). A full screen reel has
+        // taken that margin: each one set goes through the extension, which keeps the taken one
+        // at 0, so the reel isn't laid out again. Optional: without it the margin is taken back
+        // after Instagram sets it, as before.
+        runCatching { NavigationGapFingerprint.method }.getOrNull()?.apply {
+            val calls = instructions.withIndex().filter { (_, instruction) ->
+                instruction.opcode == Opcode.INVOKE_STATIC &&
+                    ((instruction as ReferenceInstruction).reference as MethodReference).isMarginSetter()
+            }.map { it.index }
+            calls.asReversed().forEach { index ->
+                val call = instructions[index] as FiveRegisterInstruction
+                addInstructions(
+                    index,
+                    """
+                        invoke-static { v${call.registerC}, v${call.registerD} }, $EXTENSION_CLASS->navigationGap(Landroid/view/View;I)I
+                        move-result v${call.registerD}
+                    """
+                )
+            }
+        }
 
         markPatchIncluded(EXTENSION_CLASS)
     }

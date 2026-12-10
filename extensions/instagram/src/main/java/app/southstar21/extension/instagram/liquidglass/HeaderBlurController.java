@@ -57,6 +57,8 @@ final class HeaderBlurController {
     private final int[] headerIds;
     private final int dividerId;
     private final boolean glassButtons;
+    /** Whether headers copy the videos under them (see the constructor). */
+    private final boolean snapshots;
     /** Containers of the feed header's icon buttons, and Explore's buttons and search field. */
     private final int[] buttonContainerIds;
     private final int[] buttonIds;
@@ -84,6 +86,7 @@ final class HeaderBlurController {
         final View wrapper;
         final FrameLayout page;
         final EdgeBlurView blur;
+        /** Copies of the videos under the header, or null where none are made (Frosted edges). */
         final SurfaceSnapshots snapshots;
         final RectF snapshotRegion = new RectF();
         /** What the blur records (see {@link ChangeWatch}): the page's top, a little past the blur. */
@@ -117,15 +120,16 @@ final class HeaderBlurController {
         ColorStateList titleOwn;
         android.graphics.ColorFilter chevronOwn;
 
-        Header(View header, View wrapper, FrameLayout page, EdgeBlurView blur, int dividerId, float density) {
+        Header(View header, View wrapper, FrameLayout page, EdgeBlurView blur, int dividerId, float density,
+                boolean snapshot) {
             this.header = header;
             this.divider = dividerId == 0 ? null : wrapper.findViewById(dividerId);
             this.wrapper = wrapper;
             this.page = page;
             this.blur = blur;
             // Videos the blur can't record are found among the siblings below the header.
-            this.snapshots = new SurfaceSnapshots(wrapper);
-            blur.setSnapshots(snapshots);
+            this.snapshots = snapshot ? new SurfaceSnapshots(wrapper) : null;
+            if (snapshots != null) blur.setSnapshots(snapshots);
             this.group = new HeaderGlass(density, this::drawBackdrop, glass);
         }
 
@@ -149,6 +153,7 @@ final class HeaderBlurController {
                 rc.restoreToCount(save);
             }
             // Videos are holes in the recording: copies where those work, then the base color.
+            if (snapshots == null) return;
             snapshots.draw(rc);
             snapshots.drawBase(rc, base);
         }
@@ -225,11 +230,40 @@ final class HeaderBlurController {
         }
     }
 
+    /** The Header glass's controller of each window (by its root view), for {@link #glassPageShown}. */
+    private static final java.util.WeakHashMap<View, java.lang.ref.WeakReference<HeaderBlurController>> GLASS =
+            new java.util.WeakHashMap<>();
+
+    /** The Header glass's own: Home's and Search's headers. */
     HeaderBlurController(View root, float density, boolean glassButtons) {
+        this(root, density, glassButtons, new String[0], true);
+        GLASS.put(root, new java.lang.ref.WeakReference<>(this));
+    }
+
+    /**
+     * Whether the Header glass in {@code root}'s window shows a page with its frosted header now
+     * (Frosted edges reads it when the Header glass owns the top band). False with none.
+     */
+    static boolean glassPageShown(View root) {
+        java.lang.ref.WeakReference<HeaderBlurController> ref = GLASS.get(root);
+        HeaderBlurController glass = ref == null ? null : ref.get();
+        return glass != null && glass.pageShown();
+    }
+
+    /**
+     * {@code moreHeaders}: ids of other headers to give the same frosted band (Activity's).
+     * {@code snapshots}: whether to copy the videos under a header every frame they play; Frosted
+     * edges doesn't, like its bottom band, and leaves them as holes in the blur.
+     */
+    HeaderBlurController(View root, float density, boolean glassButtons, String[] moreHeaders, boolean snapshots) {
         this.root = root;
+        this.snapshots = snapshots;
         this.density = density;
         Resources res = root.getResources();
-        headerIds = new int[]{id(res, "main_feed_action_bar"), id(res, "explore_action_bar")};
+        headerIds = new int[2 + moreHeaders.length];
+        headerIds[0] = id(res, "main_feed_action_bar");
+        headerIds[1] = id(res, "explore_action_bar");
+        for (int i = 0; i < moreHeaders.length; i++) headerIds[2 + i] = id(res, moreHeaders[i]);
         dividerId = id(res, "action_bar_divider");
         this.glassButtons = glassButtons;
         buttonContainerIds = new int[]{id(res, "action_bar_buttons_container_left"),
@@ -299,6 +333,14 @@ final class HeaderBlurController {
         return relaidOut;
     }
 
+    /** Whether a page with a frosted header is on screen now. */
+    boolean pageShown() {
+        for (Header h : headers.values()) {
+            if (h != null && h.page.isShown() && h.wrapper.getHeight() > 0 && onScreen(h.page)) return true;
+        }
+        return false;
+    }
+
     /** Whether a page with a frosted header was invalidated, scrolled or moved since its last frame. */
     boolean pagesDirty() {
         for (Header h : headers.values()) {
@@ -347,7 +389,7 @@ final class HeaderBlurController {
         page.addView(blur, page.indexOfChild(wrapper), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1, Gravity.TOP));
         relaidOut = true;
-        headers.put(header, new Header(header, wrapper, page, blur, dividerId, density));
+        headers.put(header, new Header(header, wrapper, page, blur, dividerId, density, snapshots));
     }
 
     private void enforce(Header h, boolean dark) {
@@ -429,6 +471,10 @@ final class HeaderBlurController {
         h.blur.setSolid(tray);
         if (tray != 0) return;
         h.blur.setBackgroundColorBehind(colorBehind(h.page, dark));
+        if (h.snapshots == null) {
+            if (live) h.blur.invalidate();
+            return;
+        }
         h.snapshotRegion.set(0, -inset, h.page.getWidth(), -inset + height);
         // Only what was redrawn under the blur counts: a video tile playing further down the page
         // redraws the window on every one of its frames.

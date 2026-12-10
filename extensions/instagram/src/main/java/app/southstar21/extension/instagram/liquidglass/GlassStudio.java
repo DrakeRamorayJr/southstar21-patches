@@ -112,6 +112,9 @@ final class GlassStudio {
         settings.add(GlassLook.SHARE_BUTTONS);
         settings.add(GlassLook.COMMENTS_ROUND);
         settings.add(GlassLook.COMMENTS_FIELD);
+        settings.add(LiquidGlassNavBarPatch.GLASS_CHATS);
+        settings.add(LiquidGlassNavBarPatch.CHATS_BLUR);
+        settings.add(LiquidGlassNavBarPatch.FROSTED_EDGES);
         for (Setting s : settings) stored.put(s.key, read(s));
         draft.putAll(stored);
     }
@@ -491,6 +494,17 @@ final class GlassStudio {
         partCard = card();
         list.addView(partCard, cardLp(0));
         fillCards();
+
+        // Parts with no look of their own to tune: they take the Header's.
+        list.addView(Fluid.heading(activity, "More", p));
+        LinearLayout moreCard = card();
+        moreCard.addView(toggle(LiquidGlassNavBarPatch.GLASS_CHATS, "Glass chats",
+                "The top bar and the message bar of a chat"));
+        moreCard.addView(toggle(LiquidGlassNavBarPatch.CHATS_BLUR, "Blur messages",
+                "Frosts the messages behind the chat bars"));
+        moreCard.addView(toggle(LiquidGlassNavBarPatch.FROSTED_EDGES, "Frosted screen edges",
+                "Blurs Home and Search at the top and bottom"));
+        list.addView(moreCard, cardLp(0));
 
         TextView note = Fluid.text(activity, "The bar has its own editor, the Glass garage on the Navigation bar page.",
                 13, p.sub, Typeface.DEFAULT);

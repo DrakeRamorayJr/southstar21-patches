@@ -32,6 +32,8 @@ final class EdgeBlurView extends View {
     private final boolean atTop;
     private final int blurRadiusPx;
     private final float density;
+    /** Look draws the feed's rows inset from the sides, so the levels stretch past the gutters. */
+    private final boolean stretch = app.southstar21.extension.instagram.look.PostShapes.insetRows();
 
     private final Paint maskPaint = new Paint();
     private final Paint fadePaint = new Paint();
@@ -55,6 +57,17 @@ final class EdgeBlurView extends View {
     static int topPad(float density) {
         return Math.round(TOP_PAD_DP * density);
     }
+
+    /**
+     * How far in from each screen side each level samples, in dp: its copy of the content is
+     * stretched a little so the sides fall outside it. Rows drawn inset from the sides (rounded
+     * posts, cards) leave gutters there, and the blur clamps at the screen's edge, so the gutters
+     * smeared into dark strips down the band, with the media's corners as bright shoulders where
+     * the band ends. The lightest level stays true to the sharp content at the band's open end.
+     */
+    private static final float[] TOP_SIDE_DP = {0f, 3f, 7f, 12f};
+    /** The same for the bottom band's single blur, which fades in over the sharp content. */
+    private static final float BOTTOM_SIDE_DP = 12f;
     private RenderNode[] levels;
     private Paint[] levelMasks;
     private int maskHeight = -1;
@@ -219,6 +232,8 @@ final class EdgeBlurView extends View {
         backdrop.setPosition(0, 0, w, rh);
         RecordingCanvas rc = backdrop.beginRecording(w, rh);
         try {
+            // The top variant's levels each stretch their own copy (see TOP_SIDE_DP).
+            if (!atTop) stretchSides(rc, w, BOTTOM_SIDE_DP);
             rc.translate(-originX, -originY);
             for (int i = 0; i < index; i++) {
                 View child = parent.getChildAt(i);
@@ -282,9 +297,14 @@ final class EdgeBlurView extends View {
             level.setPosition(0, 0, w, rh);
             RecordingCanvas rc = level.beginRecording(w, rh);
             try {
+                stretchSides(rc, w, TOP_SIDE_DP[i]);
                 rc.drawRenderNode(backdrop);
             } finally {
                 level.endRecording();
+            }
+            if (blend) {
+                canvas.drawRenderNode(level);
+                continue;
             }
             int layer = canvas.saveLayer(0, 0, w, h, null);
             canvas.drawRenderNode(level);
@@ -295,6 +315,13 @@ final class EdgeBlurView extends View {
 
     /** Bumped whenever the level masks are made again, and the one the level effects were made with. */
     private int maskVersion, levelEffectsFor = -1;
+
+    /** Widens what's drawn next about the center so {@code sideDp} at each side falls outside {@code w}. */
+    private void stretchSides(Canvas canvas, int w, float sideDp) {
+        float side = sideDp * density;
+        if (!stretch || side <= 0f || w <= 4f * side) return;
+        canvas.scale(w / (w - 2f * side), 1f, w / 2f, 0f);
+    }
 
     private void updateGradients(int h) {
         if (h == maskHeight && dark == maskDark) return;

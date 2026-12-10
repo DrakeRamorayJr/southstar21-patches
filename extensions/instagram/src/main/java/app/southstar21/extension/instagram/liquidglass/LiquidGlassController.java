@@ -187,15 +187,18 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
 
         if (!preview) REAL.add(this);
         bar.getViewTreeObserver().addOnPreDrawListener(this);
+        if (!preview) bar.getViewTreeObserver().addOnGlobalLayoutListener(gapKeeper);
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
                 v.getViewTreeObserver().addOnPreDrawListener(LiquidGlassController.this);
+                if (!preview) v.getViewTreeObserver().addOnGlobalLayoutListener(gapKeeper);
             }
 
             @Override
             public void onViewDetachedFromWindow(View v) {
                 v.getViewTreeObserver().removeOnPreDrawListener(LiquidGlassController.this);
+                v.getViewTreeObserver().removeOnGlobalLayoutListener(gapKeeper);
             }
         });
         enforce();
@@ -436,7 +439,7 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     boolean shown = isBarShown();
                     if (shown && !barWasShown) headerBlur.rescanSoon();
                     barWasShown = shown;
-                    if (headerBlur.onPreDraw(isDark(), forced)) relaidOut = true;
+                    if (headerBlur.onPreDraw(themeDark(), forced)) relaidOut = true;
                 } catch (Throwable t) {
                     // Keep the bar working if the header can't be handled.
                     headerBlur = null;
@@ -448,7 +451,14 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     // Slid off by another patch (HushGram's Hide the tab bar on Reels), the reels still
                     // fill the screen and shrink above sheets; only the strip under the bar goes.
                     boolean slidOff = isBarSlidOff();
-                    boolean on = reelsBehindBar(solid) && (isBarShown() || slidOff) && isReelsSelected();
+                    // A reel opened from a post, a profile or Explore has no bar at all: it still fills
+                    // the screen. Only a Reels viewer Instagram reported counts (see shownViewer), so
+                    // chats, the camera and other pages without the bar cost nothing here.
+                    boolean opened = bar.getVisibility() != View.VISIBLE && reelsBehindBar(solid)
+                            && reelsBlur.shownViewer() != null;
+                    slidOff |= opened;
+                    boolean on = reelsBehindBar(solid)
+                            && (opened || (isBarShown() || slidOff) && isReelsSelected());
                     ViewGroup parent = (ViewGroup) bar.getParent();
                     parent.getLocationInWindow(location);
                     // A little above the pill, from its layout position: the bar shrinking while
@@ -459,7 +469,11 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     int barTop = location[1] + bar.getTop();
                     int stripTop = solid ? barTop
                             : barTop + Math.round(glass.getPill().top) - dp(REELS_STRIP_ABOVE_PILL_DP);
-                    reelsBlur.onPreDraw(on, solid, slidOff ? -1 : stripTop);
+                    if (reelsBlur.onPreDraw(on, opened, solid, slidOff ? -1 : stripTop)) relaidOut = true;
+                    // The reel may have just gone under (or come out from) the comment bar: the
+                    // gap above the navigation bar goes in the same frame, not one later, so the
+                    // reel settles in one step.
+                    enforceReelBehindNavigation();
                     // The bar goes with the reel's own UI while the reel is small above a sheet.
                     float alpha = 1f - reelsBlur.smallReel();
                     if (bar.getAlpha() != alpha) bar.setAlpha(alpha);
@@ -584,6 +598,7 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         updateSystemBarInsets();
         enforceGeometry();
         enforceContentMargins();
+        enforceReelBehindNavigation();
         enforceEdgeBlurs(live);
         enforceFloating();
     }
@@ -743,6 +758,17 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         if (hint != null && Color.alpha(hint) > 0x80) {
             return luminance(hint) < 0.4f;
         }
+        int mode = bar.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /**
+     * Light or dark from Instagram's theme only, for the headers. The bar's color hint is
+     * Instagram's Reels black: it can still be black a moment after leaving a reel, and the home
+     * header then went dark in light mode (a black header row while the stories tray was down).
+     */
+    private boolean themeDark() {
+        if (forcedDark != null) return forcedDark;
         int mode = bar.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return mode == Configuration.UI_MODE_NIGHT_YES;
     }
@@ -997,6 +1023,140 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         lp.bottomMargin = target;
         v.setLayoutParams(lp);
     };
+
+    /** The gap taken from under the bar's container while a reel runs on under the navigation bar, or -1. */
+    private int takenGap = -1;
+    /** The view the gap was taken from: its bottom margin, or (gapWasPadding) its bottom padding. */
+    private java.lang.ref.WeakReference<View> gapView;
+    private boolean gapWasPadding;
+
+    /**
+     * While the bar is hidden Instagram ends its main container above the navigation bar, so a
+     * reel opened from Explore, a post or a profile stopped there, over a black band behind the
+     * gesture pill. When the reel goes on under its comment bar (see ReelsBlur.behindNavigation),
+     * whose field keeps clear of the pill itself, the container goes down to the screen's bottom
+     * too, and is put back as the reel is left. The gap is a bottom margin or a parent's bottom
+     * padding a few levels above the bar, whichever has the gap's size.
+     */
+    private void enforceReelBehindNavigation() {
+        boolean want = !preview && !isBarShown() && reelsBlur != null && reelsBlur.behindNavigation();
+        View taken = gapView != null ? gapView.get() : null;
+        if (!want) {
+            if (takenGap < 0) return;
+            // Only while the bar stays hidden (left for the camera or a chat), and only over the 0
+            // set here: a value Instagram has set since is its own. Back on a page with the bar
+            // Instagram has no gap there, and put back, it stayed under Explore and the rest.
+            // Unless Instagram asked for it since and was kept from it (see keepsGap): it set it
+            // as the reel was left, and without it the bar sat a gap too low.
+            if (taken != null && (gapAsked || !isBarShown()) && gapOf(taken, gapWasPadding) == 0) {
+                setGap(taken, gapWasPadding, takenGap);
+            }
+            gapAsked = false;
+            takenGap = -1;
+            gapView = null;
+            relaidOut = true;
+            return;
+        }
+        if (takenGap >= 0) {
+            // Instagram may put it back on its own: take it again.
+            if (taken != null && gapOf(taken, gapWasPadding) == takenGap) {
+                setGap(taken, gapWasPadding, 0);
+                relaidOut = true;
+            }
+            return;
+        }
+        View view = (View) bar.getParent();
+        view.getLocationInWindow(location);
+        int gap = view.getRootView().getHeight() - (location[1] + view.getHeight());
+        if (gap <= 0) return;
+        for (int depth = 0; depth < 6 && view != null; depth++) {
+            View parent = view.getParent() instanceof View ? (View) view.getParent() : null;
+            if (gapOf(view, false) == gap) {
+                take(view, false, gap);
+                return;
+            }
+            if (parent != null && gapOf(parent, true) == gap) {
+                take(parent, true, gap);
+                return;
+            }
+            view = parent;
+        }
+    }
+
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener gapKeeper = this::keepGapTaken;
+
+    /**
+     * Right after a layout, before anything draws: if Instagram put the gap above the navigation
+     * bar back (it does as the comments open and close), take it again and lay that view out once
+     * more at its full height, there and then. Taken in onPreDraw instead, the frame was skipped
+     * but the reel's video surface still moved to the shorter layout: the reel jumped and black
+     * showed under it for a frame.
+     */
+    private void keepGapTaken() {
+        if (takenGap <= 0) return;
+        View view = gapView != null ? gapView.get() : null;
+        if (view == null || !view.isAttachedToWindow() || gapOf(view, gapWasPadding) != takenGap) return;
+        try {
+            setGap(view, gapWasPadding, 0);
+            int left = view.getLeft(), top = view.getTop(), right = view.getRight();
+            int bottom = view.getBottom() + (gapWasPadding ? 0 : takenGap);
+            view.measure(View.MeasureSpec.makeMeasureSpec(right - left, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(bottom - top, View.MeasureSpec.EXACTLY));
+            view.layout(left, top, right, bottom);
+        } catch (Throwable t) {
+            android.util.Log.w(LiquidGlassNavBarPatch.TAG, "Gap not kept", t);
+        }
+    }
+
+    /** Instagram's latest margin for the taken gap's view was the gap itself (see keepsGap). */
+    private boolean gapAsked;
+
+    /**
+     * Whether Instagram is about to put back the gap above the navigation bar that this bar's
+     * full screen reel has taken (see {@link #enforceReelBehindNavigation}): it does at every
+     * change of its fragment back stack, so as the comments or another sheet open and close.
+     * Taken again after, the reel's video was laid out twice, and Instagram showed the reel's
+     * cover picture over it for a few frames (a jump, a dark strip under the comment bar) and at
+     * times started it again from the beginning.
+     */
+    static boolean keepsGap(View view, int margin) {
+        for (LiquidGlassController c : new java.util.ArrayList<>(REAL)) {
+            if (c.takenGap <= 0 || c.gapWasPadding || c.gapView == null || c.gapView.get() != view) continue;
+            // Instagram's latest word on it: put back as the reel is left only if it was the gap.
+            c.gapAsked = margin == c.takenGap;
+            if (c.gapAsked) return true;
+        }
+        return false;
+    }
+
+    private void take(View view, boolean padding, int gap) {
+        takenGap = gap;
+        gapAsked = false;
+        gapWasPadding = padding;
+        gapView = new java.lang.ref.WeakReference<>(view);
+        setGap(view, padding, 0);
+        relaidOut = true;
+    }
+
+    private static int gapOf(View view, boolean padding) {
+        if (padding) return view.getPaddingBottom();
+        return view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
+                ? ((ViewGroup.MarginLayoutParams) view.getLayoutParams()).bottomMargin : -1;
+    }
+
+    private static void setGap(View view, boolean padding, int value) {
+        if (padding) {
+            if (view.getPaddingBottom() != value) {
+                view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), value);
+            }
+        } else if (view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+            if (lp.bottomMargin != value) {
+                lp.bottomMargin = value;
+                view.setLayoutParams(lp);
+            }
+        }
+    }
 
     /**
      * Opening a reel from the feed hides the bar at once and takes the feed out of the layout,
