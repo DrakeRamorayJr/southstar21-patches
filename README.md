@@ -200,6 +200,7 @@ Takes ads out of Instagram. Each part has its own switch on the patch's page in 
 |---|---|---|
 | Sponsored posts | on | Ads in the home feed, Stories, Reels and feeds opened from Explore. |
 | Ad units in the feed | on | Ad carousels and "Why am I seeing ads" prompts that come with the home feed. |
+| Group chat button | off | Hides "Send to new group chat" in the share sheet when you pick more than one person. |
 
 Ads Instagram had already loaded may still show once after switching it on.
 

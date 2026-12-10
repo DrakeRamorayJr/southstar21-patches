@@ -37,6 +37,7 @@ public final class LineIcons {
                 {"reels_no_scrolling", "scroll"}, {"reels_block_player", "block"},
                 // Hide ads
                 {"ads_hide_sponsored", "megaphone"}, {"ads_hide_feed_units", "grid"},
+                {"ads_hide_group_chat", "send"},
                 // Hide navigation buttons
                 {"nav_buttons_hide_search", "search"}, {"nav_buttons_hide_reels", "reels"},
                 {"nav_buttons_hide_create", "create"}, {"nav_buttons_hide_messages", "send"},

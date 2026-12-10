@@ -41,6 +41,12 @@ val hideAdsPatch = bytecodePatch(
             )
         }
 
+        // Share sheet: let the group chat button be hidden.
+        GroupSendButtonFingerprint.method.addInstructions(
+            0,
+            "invoke-static/range { p0 .. p0 }, $EXTENSION_CLASS->onGroupSendButton(Landroid/view/View;)V",
+        )
+
         markPatchIncluded(EXTENSION_CLASS)
     }
 }

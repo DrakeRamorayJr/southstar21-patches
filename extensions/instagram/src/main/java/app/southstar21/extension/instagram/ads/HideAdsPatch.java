@@ -1,9 +1,12 @@
 package app.southstar21.extension.instagram.ads;
 
 import android.util.Log;
+import android.view.View;
+import android.view.ViewTreeObserver;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.WeakHashMap;
 
 import app.southstar21.extension.instagram.settings.BooleanSetting;
 import app.southstar21.extension.instagram.settings.Icons;
@@ -29,17 +32,26 @@ public final class HideAdsPatch {
     static final BooleanSetting HIDE_FEED_UNITS = new BooleanSetting("ads_hide_feed_units",
             "Ad units in the feed", "Shop and ad carousels, and \"Why am I seeing ads\" prompts.", true, true);
 
+    static final BooleanSetting HIDE_GROUP_CHAT = new BooleanSetting("ads_hide_group_chat",
+            "Group chat button", "Hides \"Send to new group chat\" when you share with more than one person.",
+            false, false)
+            .help("When you pick more than one person in the share sheet, Instagram offers to start a new group "
+                    + "chat with them under \"Send separately\". With this on, only \"Send separately\" is left, "
+                    + "so a post can't end up in a new group by mistake.");
+
     public static final PatchSettings SETTINGS = new PatchSettings("ads",
             "Hide ads",
             "Removes ads from Instagram.",
             HideAdsPatch::isIncluded,
             new SettingsGroup("Hide",
                     "Changes apply to newly loaded posts. Ads loaded earlier may still show once.",
-                    HIDE_SPONSORED, HIDE_FEED_UNITS))
+                    HIDE_SPONSORED, HIDE_FEED_UNITS),
+            new SettingsGroup("Share sheet", HIDE_GROUP_CHAT))
             .icon(Icons.Glyph.NO_ADS, 0xFFFF9500)
             .about("Removes sponsored posts, stories and reels, and the ad carousels and \"Why am I seeing ads\" "
                     + "prompts in the home feed. Each part can be switched off on its own. Ads Instagram had "
-                    + "already loaded may still show once.",
+                    + "already loaded may still show once. It can also hide the share sheet's offer to start a "
+                    + "new group chat.",
                     "So your feed only shows the people you follow and the posts you chose to see, without paid "
                     + "content in between.");
 
@@ -98,5 +110,57 @@ public final class HideAdsPatch {
             if (adType.equals(name)) return true;
         }
         return false;
+    }
+
+    private static final WeakHashMap<View, Boolean> groupButtons = new WeakHashMap<>();
+
+    /** Called each time the share sheet sets up its group send button. Keeps it hidden if asked. */
+    public static void onGroupSendButton(View button) {
+        try {
+            if (button == null || !SETTINGS.isActive() || !HIDE_GROUP_CHAT.get()) return;
+            button.setVisibility(View.GONE);
+            if (groupButtons.put(button, Boolean.TRUE) != null) return;
+            GroupButtonHider hider = new GroupButtonHider(button);
+            button.addOnAttachStateChangeListener(hider);
+            if (button.isAttachedToWindow()) hider.onViewAttachedToWindow(button);
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to hide group chat button", t);
+        }
+    }
+
+    /**
+     * Instagram shows the button again right after setting it up, so it's hidden again before
+     * each frame. Only while the share sheet is attached: its window outlives the sheet.
+     */
+    private static final class GroupButtonHider
+            implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+        private final View button;
+
+        GroupButtonHider(View button) {
+            this.button = button;
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            try {
+                if (button.getVisibility() != View.GONE && SETTINGS.isActive() && HIDE_GROUP_CHAT.get()) {
+                    button.setVisibility(View.GONE);
+                    return false;
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to hide group chat button", t);
+            }
+            return true;
+        }
+
+        @Override
+        public void onViewAttachedToWindow(View v) {
+            v.getViewTreeObserver().addOnPreDrawListener(this);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(View v) {
+            v.getViewTreeObserver().removeOnPreDrawListener(this);
+        }
     }
 }
