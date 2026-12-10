@@ -76,7 +76,15 @@ final class ReelsBlur {
     private static final float PORTRAIT_RATIO = 1.6f;
 
     private WeakReference<ViewGroup> pager;
+    /** The Reels viewer the pager was found in, when it was found through {@link #viewers}. */
+    private WeakReference<View> pagerViewer;
     private long lastScan;
+    /**
+     * The root views of the Reels viewers Instagram has made (see viewerCreated), newest last. A
+     * reel opened from a post, a profile or Explore is found here, not by searching the screen.
+     */
+    private static final ArrayList<WeakReference<View>> viewers = new ArrayList<>();
+    private static final int MAX_VIEWERS = 8;
     private final WeakHashMap<View, Strip> strips = new WeakHashMap<>();
     /** The video behind the status bar, and the container whose overlay holds it. */
     private TopBand topBand;
@@ -131,6 +139,7 @@ final class ReelsBlur {
     private final int[] location = new int[2];
     private final int[] other = new int[2];
     private final Rect visible = new Rect();
+    private final Rect viewerRect = new Rect();
     private boolean active;
     private boolean wasOn;
     /**
@@ -155,6 +164,32 @@ final class ReelsBlur {
         infoId = res.getIdentifier("clips_media_info_component", "id", PKG);
         scrubberId = res.getIdentifier("scrubber", "id", PKG);
         stripScale = GlassLook.reelsStrip();
+    }
+
+    /** A Reels viewer has made its view (see LiquidGlassNavBarPatch.onReelsViewerCreated). */
+    static void viewerCreated(View root) {
+        for (int i = viewers.size() - 1; i >= 0; i--) {
+            View v = viewers.get(i).get();
+            if (v == null || v == root) viewers.remove(i);
+        }
+        if (viewers.size() >= MAX_VIEWERS) viewers.remove(0);
+        viewers.add(new WeakReference<>(root));
+    }
+
+    /**
+     * The newest Reels viewer showing in this window, or null. Cheap: a handful of views, each
+     * checked up its parents. Nothing is searched. On screen counts, not only shown: the Reels
+     * tab's viewer stays shown in the tab pager, off to the side, while another tab is up. Taken
+     * for an opened reel on a page without the bar (the settings, a chat), its comment bar,
+     * flat there, was kept for the next reel opened from Explore, which then never went full
+     * screen.
+     */
+    View shownViewer() {
+        for (int i = viewers.size() - 1; i >= 0; i--) {
+            View v = viewers.get(i).get();
+            if (v != null && v.isShown() && v.getRootView() == root && v.getGlobalVisibleRect(viewerRect)) return v;
+        }
+        return null;
     }
 
     /**
@@ -967,9 +1002,27 @@ final class ReelsBlur {
         if (topBand != null) topBand.hide();
     }
 
-    /** The Reels tab's pager, found again when Instagram replaces it. */
+    /** The pager of the Reels viewer showing, found again when Instagram replaces it. */
     private ViewGroup pager() {
         ViewGroup cached = pager != null ? pager.get() : null;
+        // The pager of the newest viewer showing: looked for in that viewer only, once (now and
+        // then while it has none).
+        View viewer = shownViewer();
+        if (viewer != null) {
+            long now = SystemClock.uptimeMillis();
+            // A pager taken out of the viewer (Instagram making it again) is looked for again too.
+            boolean lost = cached == null || !cached.isAttachedToWindow();
+            if (pagerViewer == null || pagerViewer.get() != viewer || (lost && now - lastScan >= RESCAN_MS)) {
+                lastScan = now;
+                View found = viewer.findViewById(pagerId);
+                cached = found instanceof ViewGroup ? (ViewGroup) found : null;
+                pager = cached != null ? new WeakReference<>(cached) : null;
+                pagerViewer = new WeakReference<>(viewer);
+            }
+            if (cached != null) return cached.isShown() && cached.getHeight() > 0 ? cached : null;
+        }
+        // No viewer reported (an Instagram build the hook missed): search the screen now and then.
+        pagerViewer = null;
         if (cached != null && cached.isShown()) return cached;
         long now = SystemClock.uptimeMillis();
         // Right after Reels comes up the pager may not be laid out yet: look again next frame,

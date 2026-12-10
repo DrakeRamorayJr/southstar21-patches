@@ -107,6 +107,15 @@ val liquidGlassNavBarPatch = bytecodePatch(
             }
         }
 
+        // Each Reels viewer (the tab's, or one opened from a post, a profile or Explore) reports
+        // its view as it's made, so the Reels full screen finds an opened reel without searching
+        // the screen while the bar is away. Optional too: without it only the Reels tab fills.
+        val viewerCreated = app.southstar21.patches.instagram.layout.reels.ClipsViewerFragmentOnViewCreatedFingerprint
+        runCatching { viewerCreated.method }.getOrNull()?.addInstructions(
+            0,
+            "invoke-static/range { p1 .. p1 }, $EXTENSION_CLASS->onReelsViewerCreated(Landroid/view/View;)V",
+        )
+
         markPatchIncluded(EXTENSION_CLASS)
     }
 }

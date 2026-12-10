@@ -296,6 +296,18 @@ public final class LiquidGlassNavBarPatch {
         return original;
     }
 
+    /**
+     * Called by the patch as a Reels viewer (the Reels tab, or a reel opened from a post, a profile
+     * or Explore) creates its view, so the Reels full screen can find it without looking for it.
+     */
+    public static void onReelsViewerCreated(View view) {
+        try {
+            if (view != null && SETTINGS.isActive()) ReelsBlur.viewerCreated(view);
+        } catch (Throwable t) {
+            Log.e(TAG, "Reels viewer hook failed", t);
+        }
+    }
+
     /** Called by {@link InstagramHooks} when the navigation bar or the other glass is switched on. */
     public static void onMainActivityReady(Activity activity) {
         try {
