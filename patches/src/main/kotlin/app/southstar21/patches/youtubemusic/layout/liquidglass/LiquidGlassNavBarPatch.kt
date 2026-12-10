@@ -105,15 +105,20 @@ val youTubeMusicLiquidGlassNavBarPatch = bytecodePatch(
 
         // The content's height is worked out as `sub-int height, full, barHeight` right before
         // it's applied with a static (View, int, int) helper. Let the extension give the full
-        // height instead, so the content runs on behind the glass bar.
+        // height instead, so the content runs on behind the glass bar. Morphe Patches' Navigation
+        // bar hooks the same height right before the helper, so other calls may sit between the
+        // two: the helper's height register leads back to the subtraction.
         WatchWhileLayoutOnMeasureFingerprint.method.apply {
-            val subIndex = instructions.withIndex().indexOfFirst { (i, instruction) ->
-                if (instruction.opcode != Opcode.SUB_INT) return@indexOfFirst false
-                val next = instructions.getOrNull(i + 1) ?: return@indexOfFirst false
-                val ref = (next as? ReferenceInstruction)?.reference as? MethodReference
-                next.opcode == Opcode.INVOKE_STATIC && ref != null && ref.returnType == "V" &&
+            val helperIndex = instructions.indexOfFirst { instruction ->
+                val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                instruction.opcode == Opcode.INVOKE_STATIC && ref != null && ref.returnType == "V" &&
                     ref.parameterTypes.map { it.toString() } == listOf("Landroid/view/View;", "I", "I")
             }
+            val helperHeight = (instructions.getOrNull(helperIndex) as? FiveRegisterInstruction)?.registerE
+            val subIndex = (helperIndex - 1 downTo maxOf(0, helperIndex - 16)).firstOrNull { i ->
+                val instruction = instructions[i]
+                instruction.opcode == Opcode.SUB_INT && (instruction as ThreeRegisterInstruction).registerA == helperHeight
+            } ?: -1
             if (subIndex < 0) throw PatchException("Couldn't find the content height in WatchWhileLayout.onMeasure")
             val sub = instructions[subIndex] as ThreeRegisterInstruction
             val height = sub.registerA
