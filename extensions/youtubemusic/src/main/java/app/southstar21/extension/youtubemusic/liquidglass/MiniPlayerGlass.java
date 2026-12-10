@@ -560,9 +560,10 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
             }
             keepFabClear();
 
-            // What's behind can only have moved while a finger is down or content scrolls, with a
-            // layout pass, or when the glass itself moved (the player sheet being dragged, the
-            // docking slide); otherwise once a second (which also moves the progress ring on).
+            // What's behind can only have moved while a finger is down or content scrolls, when
+            // something the recording keeps as it was changed, or when the glass itself moved
+            // (the player sheet being dragged, the docking slide); otherwise once a second (which
+            // also moves the progress ring on).
             // (Every frame kept the app drawing nonstop.)
             long now = SystemClock.uptimeMillis();
             page.getLocationInWindow(location);
@@ -572,8 +573,12 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
             boolean moved = location[0] != lastPosition[0] || location[1] != lastPosition[1]
                     || l != lastPosition[2] || t != lastPosition[3]
                     || chipX != lastPosition[4] || chipY != lastPosition[5];
-            if (layoutChanged || Interaction.moving(now) || moved || now - lastRefresh > 1000) {
-                layoutChanged = false;
+            // Something under the glass that the recording keeps as it was changed (see LayoutWatch).
+            boolean changed = page.getParent() instanceof ViewGroup
+                    ? layoutWatch.changed((ViewGroup) page.getParent(), page, watchArea(location[1] + t, mini))
+                    : layoutChanged;
+            layoutChanged = false;
+            if (changed || Interaction.moving(now) || moved || now - lastRefresh > 1000) {
                 lastRefresh = now;
                 lastPosition[0] = location[0];
                 lastPosition[1] = location[1];
@@ -590,6 +595,15 @@ final class MiniPlayerGlass implements ViewTreeObserver.OnPreDrawListener {
             Log.e(LiquidGlassNavBarPatch.TAG, "Disabling mini player glass", t);
         }
         return true;
+    }
+
+    private final LayoutWatch layoutWatch = new LayoutWatch();
+    private final android.graphics.Rect watchArea = new android.graphics.Rect();
+
+    /** The mini player's row in the window, the chip's row above it included. */
+    private android.graphics.Rect watchArea(int miniTop, View mini) {
+        watchArea.set(0, miniTop - dp(96), page.getRootView().getWidth(), miniTop + mini.getHeight());
+        return watchArea;
     }
 
     /** The player is on screen (collapsed or open), not hidden below it. */

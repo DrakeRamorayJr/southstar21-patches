@@ -35,8 +35,6 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
     private final StripTabs tabs;
     /** When the glass was last redrawn for what's behind it (uptime ms). */
     private long lastRefresh;
-    /** A layout pass happened: what's behind the bar may have moved. */
-    private boolean layoutChanged = true;
     private final float density;
     /** Progressive blur behind the pill. Null if it can't be added. */
     private EdgeBlurView bottomBlur;
@@ -134,12 +132,10 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         if (window != null && !preview) TouchRouter.install(window, lens);
 
         bar.getViewTreeObserver().addOnPreDrawListener(this);
-        bar.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
                 v.getViewTreeObserver().addOnPreDrawListener(LiquidGlassController.this);
-                v.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
             }
 
             @Override
@@ -149,8 +145,6 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         });
         enforce(true);
     }
-
-    private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = () -> layoutChanged = true;
 
     /** Layout params matching the bar's position, taller by {@code extraTop} (the lens centers itself). */
     private ViewGroup.LayoutParams overlayLayoutParams(int extraTop) {
@@ -178,6 +172,16 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         return new ViewGroup.LayoutParams(barLp.width, height);
     }
 
+    private final LayoutWatch layoutWatch = new LayoutWatch();
+    private final android.graphics.Rect watchArea = new android.graphics.Rect();
+
+    /** The bar's area in the window, with the song bar's row above it (its glass shares the bar's backdrop). */
+    private android.graphics.Rect watchArea() {
+        int top = barPosition[1] - Math.round(96 * density);
+        watchArea.set(0, top, bar.getRootView().getWidth(), barPosition[1] + bar.getHeight() + bottomInset);
+        return watchArea;
+    }
+
     /** Frames skipped in a row because the bar had to be laid out again (see onPreDraw). */
     private int skippedFrames;
     /** This pre-draw put the strip's padding back (YouTube Music had replaced it). */
@@ -190,18 +194,19 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             boolean stripWasRequested = stripBefore != null && stripBefore.isLayoutRequested();
             stripPadded = false;
             // Redraw the glass only when what's behind it can have changed: while a finger is
-            // down or content scrolls (flings included), after a layout pass, when the bar itself
-            // moved (the player sheet sliding it down), and once a second for anything else
-            // (images loading). Redrawing every frame schedules another frame each time, so the
-            // app never stopped drawing. (YouTube Music redraws on its own while the mini
+            // down or content scrolls (flings included), when something the recording keeps as it
+            // was changed, when the bar itself moved (the player sheet sliding it down), and once
+            // a second for anything else. Redrawing every frame schedules another frame each
+            // time, so the app never stopped drawing. (YouTube Music redraws on its own while the mini
             // player's title scrolls; the glass needn't follow every one of those frames.)
             long now = android.os.SystemClock.uptimeMillis();
             bar.getLocationInWindow(barPosition);
             boolean moved = barPosition[0] != lastBarPosition[0] || barPosition[1] != lastBarPosition[1];
-            boolean refresh = layoutChanged || Interaction.moving(now) || moved || now - lastRefresh > 1000;
+            // Something under the glass that the recording keeps as it was changed (see LayoutWatch).
+            boolean changed = layoutWatch.changed((ViewGroup) bar.getParent(), bar, watchArea());
+            boolean refresh = changed || Interaction.moving(now) || moved || now - lastRefresh > 1000;
             enforce(refresh);
             if (refresh) {
-                layoutChanged = false;
                 lastRefresh = now;
                 lastBarPosition[0] = barPosition[0];
                 lastBarPosition[1] = barPosition[1];
