@@ -451,17 +451,21 @@ final class HeaderBlurController {
         // Instagram's buttons run to the screen edges; iOS keeps its circles clear of them. Move
         // each side's buttons in together, so their spacing stays as it was.
         float margin = EDGE_MARGIN_DP * density;
-        int width = root.getWidth();
+        // Measured on the page, not the window: while the page slides off (the swipe to the
+        // camera) its buttons must go along instead of being pulled back to the screen edges.
+        int width = h.page.getWidth();
+        h.page.getLocationInWindow(location);
+        float pageLeft = location[0];
         float leftEdge = Float.MAX_VALUE, rightEdge = -Float.MAX_VALUE;
         for (View button : h.buttons) {
-            float c = restingCenterX(button);
+            float c = restingCenterX(button) - pageLeft;
             if (c < width / 2f) leftEdge = Math.min(leftEdge, c - diameter / 2f);
             else rightEdge = Math.max(rightEdge, c + diameter / 2f);
         }
         float leftShift = leftEdge == Float.MAX_VALUE ? 0 : Math.max(0, margin - leftEdge);
         float rightShift = rightEdge == -Float.MAX_VALUE ? 0 : Math.min(0, width - margin - rightEdge);
         for (View button : h.buttons) {
-            float shift = restingCenterX(button) < width / 2f ? leftShift : rightShift;
+            float shift = restingCenterX(button) - pageLeft < width / 2f ? leftShift : rightShift;
             // Within a pixel is where it is: the window position the shift is measured from is in
             // whole pixels, so the shift came out half a pixel apart every other frame, and
             // following it moved the button (and redrew the window) on every frame.
