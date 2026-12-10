@@ -247,7 +247,7 @@ public final class LiquidGlassNavBarPatch {
             // Its page is the Glass studio, with the look of every part.
             .studio("Glass studio", GlassStudio::open,
                     new SettingsGroup("Glass", GlassLook.SAME_EVERYWHERE, GlassLook.FROST, GlassLook.MILK, GlassLook.RIM),
-                    new SettingsGroup("Header", GlassLook.HEADER_REACH),
+                    new SettingsGroup("Header", GlassLook.HEADER_REACH, GlassLook.EDGE_ONLY),
                     new SettingsGroup("Reels", GlassLook.REELS_STRIP),
                     new SettingsGroup("Sheets", GlassLook.SHARE_ROUND, GlassLook.SHARE_BUTTONS,
                             GlassLook.COMMENTS_ROUND, GlassLook.COMMENTS_FIELD))

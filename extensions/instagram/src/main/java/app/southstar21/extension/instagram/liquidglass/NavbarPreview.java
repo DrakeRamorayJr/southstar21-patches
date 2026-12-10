@@ -1326,7 +1326,8 @@ final class NavbarPreview extends FrameLayout {
 
         HeaderScene(Activity activity, boolean withButtons) {
             blur = new EdgeBlurView(activity, density, true);
-            addView(blur, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, statusH + blur.extraTop, Gravity.TOP));
+            int blurH = blur.edgeOnly() ? blur.edgeBandPx() : statusH + blur.extraTop;
+            addView(blur, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, blurH, Gravity.TOP));
             header = new View(activity) {
                 private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -1430,7 +1431,7 @@ final class NavbarPreview extends FrameLayout {
             if (blurOn && studio != null) {
                 // Reach: the blur's tail follows the studio's draft.
                 blur.syncLook();
-                int height = statusH + blur.extraTop;
+                int height = blur.edgeOnly() ? blur.edgeBandPx() : statusH + blur.extraTop;
                 ViewGroup.LayoutParams lp = blur.getLayoutParams();
                 if (lp != null && lp.height != height) {
                     lp.height = height;

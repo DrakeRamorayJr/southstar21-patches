@@ -48,6 +48,23 @@ final class EdgeBlurView extends View {
     /** Where each level fades in, as fractions of the tail below the header (0 = its open end). */
     private static final float[][] TOP_RAMPS = {{0f, 0.4f}, {0.15f, 0.6f}, {0.35f, 0.85f}, {0.55f, 1f}};
     /**
+     * Edge only (see GlassLook): the whole effect is this tall, measured from the physical screen
+     * edge. Wide enough that the blur eases out as a lip, not a hairline.
+     */
+    private static final float EDGE_BAND_DP = 16f;
+    /**
+     * Two levels, not four. The light one is the long band's lightest; the second stays well
+     * under the band so the lip frosts without the heavy blurs that stutter Explore.
+     */
+    private static final float[] EDGE_RADII_DP = {1.5f, 6f};
+    /** Each level across the whole lip (0 = its open end, 1 = the screen edge), with no plateau. */
+    private static final float[][] EDGE_RAMPS = {{0f, 1f}, {0.25f, 1f}};
+    /**
+     * The long band's edge tint, held back. Squeezed into a few dp those alphas paint a solid
+     * bar; this leaves a hint of milk on the lip.
+     */
+    private static final float EDGE_TINT_SCALE = 0.45f;
+    /**
      * Room recorded past the tail's open end, so the blurs there average real content instead of
      * the recording's clamped last row (which smeared into a visible line where the blur ends).
      */
@@ -75,7 +92,12 @@ final class EdgeBlurView extends View {
     private boolean dark;
     /** The header's Frost, Milk and Reach (see GlassLook), and the GlassLook version they're from. */
     private float frost = Float.NaN, milk = Float.NaN, reach = Float.NaN;
-    private int lookVersion;
+    /** -1 until the first read, so a bottom lip still picks up a saved Edge only. */
+    private int lookVersion = -1;
+    /** Edge only is on: both bands are the short lip. Off, the drawing below is the long band. */
+    private boolean edgeLip;
+    /** The gradients were built for Edge only, so a toggle rebuilds them. */
+    private boolean maskEdge;
 
     EdgeBlurView(Context context, float density) {
         this(context, density, false);
@@ -102,24 +124,54 @@ final class EdgeBlurView extends View {
     }
 
     /**
-     * For the top variant: reads the header's Frost, Milk and Reach again if GlassLook changed
-     * since. A cheap int compare otherwise, so it's done every frame.
+     * Reads the look again if GlassLook changed since. A cheap int compare otherwise, so it's
+     * done every frame. The bottom lip has no Frost of its own; it only watches Edge only.
      */
     void syncLook() {
-        if (atTop && lookVersion != GlassLook.version()) readLook();
+        if (lookVersion != GlassLook.version()) readLook();
+    }
+
+    /** Edge only is on. Call {@link #syncLook()} first: the flag is whatever was read then. */
+    boolean edgeOnly() {
+        return edgeLip;
+    }
+
+    /** The lip's height in px. */
+    int edgeBandPx() {
+        return Math.round(EDGE_BAND_DP * density);
     }
 
     /**
-     * Reads the header's Frost, Milk and Reach. Its blur radii, tint and tail follow on this
-     * frame; the blur effects are only made again when Frost changed.
+     * Reads the header's Frost, Milk and Reach, and Edge only. Its blur radii, tint and tail
+     * follow on this frame; the blur effects are only made again when Frost changed. While Edge
+     * only is off the tail is exactly what it was before that setting existed.
      */
     private void readLook() {
         lookVersion = GlassLook.version();
+        boolean edge = GlassLook.edgeOnly();
+        if (!atTop) {
+            if (edge == edgeLip) return;
+            edgeLip = edge;
+            levels = null;
+            levelMasks = null;
+            maskHeight = -1;
+            invalidate();
+            return;
+        }
         float f = GlassLook.frost(GlassLook.HEADER);
         float m = GlassLook.milk(GlassLook.HEADER);
         float r = GlassLook.headerReach();
-        if (f == frost && m == milk && r == reach) return;
-        if (f != frost) levelEffectsFor = -1;
+        if (f == frost && m == milk && r == reach && edge == edgeLip) return;
+        boolean edgeChanged = edge != edgeLip;
+        edgeLip = edge;
+        if (edgeChanged) {
+            // A different number of levels: build them again rather than retint the old ones.
+            levels = null;
+            levelMasks = null;
+            invalidate();
+        } else if (f != frost) {
+            levelEffectsFor = -1;
+        }
         frost = f;
         milk = m;
         reach = r;
@@ -128,7 +180,8 @@ final class EdgeBlurView extends View {
     }
 
     private RenderEffect levelBlur(int level, float frost) {
-        float r = TOP_RADII_DP[level] * frost * density;
+        float dp = (edgeLip ? EDGE_RADII_DP : TOP_RADII_DP)[level];
+        float r = dp * frost * density;
         return RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP);
     }
 
@@ -227,14 +280,17 @@ final class EdgeBlurView extends View {
 
         float originX = getLeft() + getTranslationX();
         float originY = getTop() + getTranslationY();
-        // The top variant records a little further down than it draws (see TOP_PAD_DP).
-        int rh = atTop ? h + Math.round(TOP_PAD_DP * density) : h;
+        // The top variant records a little further down than it draws (see TOP_PAD_DP). A bottom
+        // lip records the same amount past its open end, which is up, above the view.
+        int pad = atTop || edgeLip ? Math.round(TOP_PAD_DP * density) : 0;
+        int padBefore = edgeLip && !atTop ? pad : 0;
+        int rh = h + pad;
         backdrop.setPosition(0, 0, w, rh);
         RecordingCanvas rc = backdrop.beginRecording(w, rh);
         try {
-            // The top variant's levels each stretch their own copy (see TOP_SIDE_DP).
-            if (!atTop) stretchSides(rc, w, BOTTOM_SIDE_DP);
-            rc.translate(-originX, -originY);
+            // The top variant's levels, and a lip's, each stretch their own copy (see TOP_SIDE_DP).
+            if (!atTop && !edgeLip) stretchSides(rc, w, BOTTOM_SIDE_DP);
+            rc.translate(-originX, -originY + padBefore);
             for (int i = 0; i < index; i++) {
                 View child = parent.getChildAt(i);
                 if (child.getVisibility() != VISIBLE || child.getAlpha() == 0f) continue;
@@ -255,7 +311,9 @@ final class EdgeBlurView extends View {
         } finally {
             backdrop.endRecording();
         }
-        if (atTop) {
+        if (atTop || edgeLip) {
+            // The single-blur path leaves its effect on the recording. The levels blur a sharp copy.
+            if (!atTop) backdrop.setRenderEffect(null);
             drawLevels(canvas, w, h, rh);
             return;
         }
@@ -270,10 +328,16 @@ final class EdgeBlurView extends View {
 
     /** Light to strong: each level covers the one before it where it has fully faded in. */
     private void drawLevels(Canvas canvas, int w, int h, int rh) {
-        // Not for a band squeezed shorter than the view: the masks in the effects aren't scaled.
-        boolean blend = extent <= 0 || extent >= h;
-        if (levels == null) {
-            levels = new RenderNode[TOP_RADII_DP.length];
+        // The bottom has no Frost slider; its lip uses the radii as they are.
+        float levelFrost = atTop ? frost : 1f;
+        int count = edgeLip ? EDGE_RADII_DP.length : TOP_RADII_DP.length;
+        // The bottom lip's recording starts above the view, so shift it back when drawing.
+        int padBefore = edgeLip && !atTop ? rh - h : 0;
+        // Not for a band squeezed shorter than the view, nor a shifted one: the masks in the
+        // effects aren't scaled or moved.
+        boolean blend = (extent <= 0 || extent >= h) && padBefore == 0;
+        if (levels == null || levels.length != count) {
+            levels = new RenderNode[count];
             for (int i = 0; i < levels.length; i++) levels[i] = new RenderNode("LiquidGlassEdgeBlurLevel" + i);
             levelEffectsFor = -1;
         }
@@ -281,7 +345,7 @@ final class EdgeBlurView extends View {
         if (levelEffectsFor != key) {
             levelEffectsFor = key;
             for (int i = 0; i < levels.length; i++) {
-                RenderEffect effect = levelBlur(i, frost);
+                RenderEffect effect = levelBlur(i, levelFrost);
                 // The mask is part of the effect: the level is blurred and faded in one go, with
                 // no layer of its own to fade it in.
                 if (blend) {
@@ -307,7 +371,14 @@ final class EdgeBlurView extends View {
                 continue;
             }
             int layer = canvas.saveLayer(0, 0, w, h, null);
-            canvas.drawRenderNode(level);
+            if (padBefore != 0) {
+                canvas.save();
+                canvas.translate(0, -padBefore);
+                canvas.drawRenderNode(level);
+                canvas.restore();
+            } else {
+                canvas.drawRenderNode(level);
+            }
             canvas.drawRect(0, 0, w, h, levelMasks[i]);
             canvas.restoreToCount(layer);
         }
@@ -324,9 +395,14 @@ final class EdgeBlurView extends View {
     }
 
     private void updateGradients(int h) {
-        if (h == maskHeight && dark == maskDark) return;
+        if (h == maskHeight && dark == maskDark && edgeLip == maskEdge) return;
         maskHeight = h;
         maskDark = dark;
+        maskEdge = edgeLip;
+        if (edgeLip) {
+            updateEdgeGradients(h);
+            return;
+        }
         // Gradients run from the open end (no effect) towards the screen edge (full effect).
         float from = atTop ? h : 0;
         float to = atTop ? 0 : h;
@@ -371,6 +447,34 @@ final class EdgeBlurView extends View {
         stops[EASE_STOPS] = 1f;
         colors[EASE_STOPS] = withAlpha(base, GlassLook.alpha((dark ? 0xB0 : 0xA0) * milk));
         fadePaint.setShader(new LinearGradient(0, from, 0, to, colors, stops, Shader.TileMode.CLAMP));
+    }
+
+    /**
+     * The lip: every level eases across the whole band, and the tint is the long band's edge
+     * alphas pulled down (see {@link #EDGE_TINT_SCALE}) so the short band doesn't turn into a veil.
+     * The header's Milk still scales its tint; the bar's lip never had a Milk of its own.
+     */
+    private void updateEdgeGradients(int h) {
+        float from = atTop ? h : 0;
+        float to = atTop ? 0 : h;
+        int base = dark ? Color.BLACK : Color.WHITE;
+        float peak = (dark ? 0xB0 : 0xA0) * EDGE_TINT_SCALE;
+        if (atTop) peak *= milk;
+        // onDraw shifts whatever shader is installed; the levels use their own masks.
+        maskPaint.setShader(easedGradient(from, to, 0f, 1f, Color.BLACK, 0, 0xFF));
+        if (levelMasks == null || levelMasks.length != EDGE_RAMPS.length) {
+            levelMasks = new Paint[EDGE_RAMPS.length];
+            for (int i = 0; i < levelMasks.length; i++) {
+                levelMasks[i] = new Paint();
+                levelMasks[i].setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            }
+        }
+        for (int i = 0; i < EDGE_RAMPS.length; i++) {
+            levelMasks[i].setShader(easedGradient(from, to, EDGE_RAMPS[i][0], EDGE_RAMPS[i][1],
+                    Color.BLACK, 0, 0xFF));
+        }
+        maskVersion++;
+        fadePaint.setShader(easedGradient(from, to, 0f, 1f, base, 0, GlassLook.alpha(peak)));
     }
 
     private static final int EASE_STOPS = 13;

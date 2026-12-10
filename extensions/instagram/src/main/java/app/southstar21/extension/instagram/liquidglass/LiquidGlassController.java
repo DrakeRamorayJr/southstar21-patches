@@ -616,7 +616,16 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             // never laid out, and its top of 0 lifted the stack to the top of the screen.
             boolean blurLaidOut = bottomBlur != null && bottomBlur.getVisibility() == View.VISIBLE
                     && bottomBlur.getHeight() > 0;
-            int top = blurLaidOut ? bottomBlur.getTop() : bar.getTop() - dp(36);
+            // The lip is under the pill. Stop the stack at the bar's top (the 8dp added below
+            // would otherwise sink into it), not at the lip, or it would sit under the bar.
+            int top;
+            if (bottomBlur != null && bottomBlur.getVisibility() == View.VISIBLE && bottomBlur.edgeOnly()) {
+                top = bar.getTop() - dp(8);
+            } else if (blurLaidOut) {
+                top = bottomBlur.getTop();
+            } else {
+                top = bar.getTop() - dp(36);
+            }
             limit = location[1] + top + dp(8);
         }
         if (instants.enforce(limit)) relaidOut = true;
@@ -664,7 +673,11 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         if (bottomBlur == null) return;
         boolean barShown = bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0;
         boolean dark = isDark();
-        int height = bar.getHeight() + bottomInset + bottomBlur.extraTop;
+        bottomBlur.syncLook();
+        // Edge only: a lip at the physical bottom. Off, the bar, the inset and the 36dp fade.
+        int height = bottomBlur.edgeOnly()
+                ? bottomBlur.edgeBandPx()
+                : bar.getHeight() + bottomInset + bottomBlur.extraTop;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bottomBlur.getLayoutParams();
         if (lp.height != height || lp.bottomMargin != -bottomInset) {
             lp.height = height;
