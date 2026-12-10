@@ -86,6 +86,9 @@ final class HeaderBlurController {
         final EdgeBlurView blur;
         final SurfaceSnapshots snapshots;
         final RectF snapshotRegion = new RectF();
+        /** What the blur records (see {@link ChangeWatch}): the page's top, a little past the blur. */
+        final ChangeWatch watch = new ChangeWatch();
+        final RectF watchRegion = new RectF();
         final Rect clip = new Rect();
         /** Instagram's hairline under the header, or null. */
         final View divider;
@@ -263,8 +266,8 @@ final class HeaderBlurController {
     }
 
     /**
-     * @param live whether what's under the headers may have changed this frame: if not, the
-     *             blurs keep what they recorded, unless a copy of a video plays under one
+     * @param live whether the blurs must record what's under them again this frame (a relayout):
+     *             otherwise only when that changed, or a copy of a video plays under one
      */
     boolean onPreDraw(boolean dark, boolean live) {
         this.live = live;
@@ -427,7 +430,11 @@ final class HeaderBlurController {
         if (tray != 0) return;
         h.blur.setBackgroundColorBehind(colorBehind(h.page, dark));
         h.snapshotRegion.set(0, -inset, h.page.getWidth(), -inset + height);
-        if (!live && !h.snapshots.copying(h.snapshotRegion)) return;
+        // Only what was redrawn under the blur counts: a video tile playing further down the page
+        // redraws the window on every one of its frames.
+        h.watchRegion.set(0, -inset, h.page.getWidth(), -inset + height + EdgeBlurView.topPad(density));
+        boolean changed = h.watch.changed(h.page, 0, h.page.indexOfChild(h.blur), h.watchRegion, null) || live;
+        if (!changed && !h.snapshots.copying(h.snapshotRegion)) return;
         h.snapshots.update(h.snapshotRegion);
         h.blur.invalidate();
     }

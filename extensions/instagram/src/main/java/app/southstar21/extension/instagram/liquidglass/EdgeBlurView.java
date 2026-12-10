@@ -50,6 +50,11 @@ final class EdgeBlurView extends View {
      * the recording's clamped last row (which smeared into a visible line where the blur ends).
      */
     private static final float TOP_PAD_DP = 32f;
+
+    /** How far below its bottom edge the top variant records (see {@link #TOP_PAD_DP}), in px. */
+    static int topPad(float density) {
+        return Math.round(TOP_PAD_DP * density);
+    }
     private RenderNode[] levels;
     private Paint[] levelMasks;
     private int maskHeight = -1;
@@ -76,6 +81,10 @@ final class EdgeBlurView extends View {
         this.blurRadiusPx = Math.round(16 * density);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setWillNotDraw(false);
+        // Drawn from a layer of its own: on the many frames where nothing under it changed (a video
+        // playing elsewhere on the page), the window draws the finished blur instead of running
+        // every level's blur again. Below Android 12 there's no blur, only the tint.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setLayerType(LAYER_TYPE_HARDWARE, null);
         maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
     }
 
@@ -97,9 +106,7 @@ final class EdgeBlurView extends View {
         float m = GlassLook.milk(GlassLook.HEADER);
         float r = GlassLook.headerReach();
         if (f == frost && m == milk && r == reach) return;
-        if (f != frost && levels != null) {
-            for (int i = 0; i < levels.length; i++) levels[i].setRenderEffect(levelBlur(i, f));
-        }
+        if (f != frost) levelEffectsFor = -1;
         frost = f;
         milk = m;
         reach = r;
@@ -248,11 +255,26 @@ final class EdgeBlurView extends View {
 
     /** Light to strong: each level covers the one before it where it has fully faded in. */
     private void drawLevels(Canvas canvas, int w, int h, int rh) {
+        // Not for a band squeezed shorter than the view: the masks in the effects aren't scaled.
+        boolean blend = extent <= 0 || extent >= h;
         if (levels == null) {
             levels = new RenderNode[TOP_RADII_DP.length];
+            for (int i = 0; i < levels.length; i++) levels[i] = new RenderNode("LiquidGlassEdgeBlurLevel" + i);
+            levelEffectsFor = -1;
+        }
+        int key = blend ? maskVersion : -2;
+        if (levelEffectsFor != key) {
+            levelEffectsFor = key;
             for (int i = 0; i < levels.length; i++) {
-                levels[i] = new RenderNode("LiquidGlassEdgeBlurLevel" + i);
-                levels[i].setRenderEffect(levelBlur(i, frost));
+                RenderEffect effect = levelBlur(i, frost);
+                // The mask is part of the effect: the level is blurred and faded in one go, with
+                // no layer of its own to fade it in.
+                if (blend) {
+                    effect = RenderEffect.createBlendModeEffect(effect,
+                            RenderEffect.createShaderEffect(levelMasks[i].getShader()),
+                            android.graphics.BlendMode.DST_IN);
+                }
+                levels[i].setRenderEffect(effect);
             }
         }
         for (int i = 0; i < levels.length; i++) {
@@ -270,6 +292,9 @@ final class EdgeBlurView extends View {
             canvas.restoreToCount(layer);
         }
     }
+
+    /** Bumped whenever the level masks are made again, and the one the level effects were made with. */
+    private int maskVersion, levelEffectsFor = -1;
 
     private void updateGradients(int h) {
         if (h == maskHeight && dark == maskDark) return;
@@ -306,6 +331,7 @@ final class EdgeBlurView extends View {
             levelMasks[i].setShader(easedGradient(from, to, TOP_RAMPS[i][0] * tail, TOP_RAMPS[i][1] * tail,
                     Color.BLACK, 0, 0xFF));
         }
+        maskVersion++;
         // The tint fades in over the whole tail, then keeps building up to the edge.
         int[] colors = new int[EASE_STOPS + 1];
         float[] stops = new float[EASE_STOPS + 1];

@@ -382,11 +382,13 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
         // drawing. Our own views (the lens, the bar's tint and glint, the edge blur) don't count:
         // they ask for their own frames. Checked before anything here invalidates.
         boolean live = true;
+        boolean forced = true;
         boolean barDirty = false;
         if (!preview) {
             barDirty = bar.isDirty();
-            live = contentChanged();
-            if (forcedFrames > 0) {
+            forced = forcedFrames > 0;
+            live = contentChanged(forced);
+            if (forced) {
                 forcedFrames--;
                 live = true;
             }
@@ -434,7 +436,7 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
                     boolean shown = isBarShown();
                     if (shown && !barWasShown) headerBlur.rescanSoon();
                     barWasShown = shown;
-                    if (headerBlur.onPreDraw(isDark(), live)) relaidOut = true;
+                    if (headerBlur.onPreDraw(isDark(), forced)) relaidOut = true;
                 } catch (Throwable t) {
                     // Keep the bar working if the header can't be handled.
                     headerBlur = null;
@@ -507,17 +509,20 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
      * Whether what the glass shows may have changed since the last frame: a view below the bar
      * (the pages) was invalidated, scrolled or moved, or one came or went, or the bar itself
      * moved. Their positions and looks are compared too, as changing them doesn't mark the view
-     * itself dirty. The frosted headers' pages count as well.
+     * itself dirty. Only what was redrawn near the bar counts (see {@link ChangeWatch}).
+     *
+     * @param forced the frame is redrawn anyway: only keep the bookkeeping up to date
      */
-    private boolean contentChanged() {
+    private boolean contentChanged(boolean forced) {
         ViewGroup parent = (ViewGroup) bar.getParent();
         int barIndex = parent.indexOfChild(bar);
         boolean changed = false;
+        boolean dirty = false;
         long state = barIndex;
         for (int i = 0; i < barIndex; i++) {
             View child = parent.getChildAt(i);
             if (child == shadow || child instanceof EdgeBlurView) continue;
-            if (child.isDirty()) changed = true;
+            if (child.isDirty()) dirty = true;
             state = state * 31 + System.identityHashCode(child);
             state = state * 31 + child.getVisibility();
             state = state * 31 + child.getLeft();
@@ -540,9 +545,23 @@ final class LiquidGlassController implements ViewTreeObserver.OnPreDrawListener 
             contentState = state;
             changed = true;
         }
-        if (!changed && headerBlur != null && headerBlur.pagesDirty()) changed = true;
-        return changed;
+        if (changed || forced) {
+            contentWatch.markChanged();
+            return true;
+        }
+        if (!dirty) return false;
+        // The glass, the lens poking out above it and the blur along the bottom of the screen.
+        float top = bar.getTop() + bar.getTranslationY() - dp(100);
+        if (bottomBlur != null && bottomBlur.getVisibility() == View.VISIBLE) {
+            top = Math.min(top, bottomBlur.getTop() + bottomBlur.getTranslationY());
+        }
+        watchRegion.set(0, top, parent.getWidth(), parent.getHeight() + bottomInset);
+        return contentWatch.changed(parent, 0, barIndex, watchRegion, shadow);
     }
+
+    /** What changed near the bar (see {@link #contentChanged}). */
+    private final ChangeWatch contentWatch = new ChangeWatch();
+    private final android.graphics.RectF watchRegion = new android.graphics.RectF();
 
     private void enforce() {
         enforce(true);
