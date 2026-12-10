@@ -1,3 +1,35 @@
+## [1.8.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.3...v1.8.0-dev.1) (2026-12-10)
+
+### 🐛 Bug Fixes
+
+* **Instagram - Bug reports:** Leave settings that may identify someone out of reports ([e719560](https://github.com/southstar21dev/southstar21-patches/commit/e7195606a6ffffd081d0f3f3bb7eb9dd5b426056))
+* **Instagram - Conscious gate:** Pause the feed's videos behind the gate too ([c5a3a8d](https://github.com/southstar21dev/southstar21-patches/commit/c5a3a8dcb09922418a8af127ce10871c0668073c)), closes [#84](https://github.com/southstar21dev/southstar21-patches/issues/84) [#60](https://github.com/southstar21dev/southstar21-patches/issues/60)
+* **Instagram - Liquid Glass:** Fill the screen on Reels every time ([c4a9470](https://github.com/southstar21dev/southstar21-patches/commit/c4a9470ea28e0d12f5e096c9839a152eb6ffff67)), closes [#72](https://github.com/southstar21dev/southstar21-patches/issues/72)
+* **Instagram - Liquid Glass:** Glass comments on slow phones too ([47e6cf6](https://github.com/southstar21dev/southstar21-patches/commit/47e6cf684dc879a8b0a711458988b62e10c89834)), closes [#74](https://github.com/southstar21dev/southstar21-patches/issues/74)
+* **Instagram - Liquid Glass:** Keep the feed in place after closing a story ([47864c1](https://github.com/southstar21dev/southstar21-patches/commit/47864c10a8749ffcd292abfe765adb3690a32ed3)), closes [#73](https://github.com/southstar21dev/southstar21-patches/issues/73)
+* **Instagram - Liquid Glass:** Keep the status bar frosted with Edge only ([bcff726](https://github.com/southstar21dev/southstar21-patches/commit/bcff72658fd4ebd64c332b864e55af981cf2fc01))
+* **Instagram - Liquid Glass:** Move the header buttons along on the swipe to the camera ([a2d1a34](https://github.com/southstar21dev/southstar21-patches/commit/a2d1a34167127ede4e8f00509ddbd73577d801ea)), closes [#59](https://github.com/southstar21dev/southstar21-patches/issues/59)
+* **Instagram - Liquid Glass:** No smear of the feed in the header's glass circles over the tray ([7c8012a](https://github.com/southstar21dev/southstar21-patches/commit/7c8012a1f8290087b00445ef10435c3397f9062f))
+* **YouTube Music - Liquid Glass:** Patch alongside Morphe Patches' Navigation bar ([cefe420](https://github.com/southstar21dev/southstar21-patches/commit/cefe420a088300af0abf5a38d540bc66edc8fb47))
+* **YouTube Music - Player tweaks:** Fades that work next to Morphe Patches ([3ad3ead](https://github.com/southstar21dev/southstar21-patches/commit/3ad3eadc6c705b93b09517e8622815245949c19a))
+
+### ✨ New Features
+
+* **Instagram - Compatibility:** Piko support, overlaps you choose, and a redesigned page ([7eb210c](https://github.com/southstar21dev/southstar21-patches/commit/7eb210cf4abdbad0e8f44a5405154370a69083ce)), closes [#79](https://github.com/southstar21dev/southstar21-patches/issues/79)
+* **Instagram - Hide ads:** Option to hide the group chat button in the share sheet ([6620ac4](https://github.com/southstar21dev/southstar21-patches/commit/6620ac46df91d0c36f1935bcb506a2e3079534bf))
+* **Instagram - Liquid Glass:** Glass chats, frosted screen edges and full screen opened reels ([21d284f](https://github.com/southstar21dev/southstar21-patches/commit/21d284fed049da8e8a0f0f01e484d28e63a7ae47))
+* **Instagram - Look:** New patch to give Instagram a look of your own ([d4c21ad](https://github.com/southstar21dev/southstar21-patches/commit/d4c21ad88e58dd46e5408856edb875e2da7f4eb4))
+* **Instagram:** add Edge only option for the edge blur ([2efc11b](https://github.com/southstar21dev/southstar21-patches/commit/2efc11ba02b393b8f40748fd2bcafda3c119e0f2))
+* **Instagram:** add Hide option for the floating bar on scroll ([584336c](https://github.com/southstar21dev/southstar21-patches/commit/584336ca568cfe54f06fef7461ef7b86ece7b93b))
+* **Instagram:** add option to hide the status bar on scroll ([157eb75](https://github.com/southstar21dev/southstar21-patches/commit/157eb753ed9fe87abe9f796e6a14dd4c169c1717))
+* **YouTube Music - Compatibility:** A Compatibility page for Morphe Patches' settings ([bf3986c](https://github.com/southstar21dev/southstar21-patches/commit/bf3986c7a8b8df79ac4922ea0bb20c195c1fbad3))
+
+### 🔧 Improvements
+
+* **Instagram - Liquid Glass:** Don't search the page for its list on every frame ([683164e](https://github.com/southstar21dev/southstar21-patches/commit/683164e68951cfd475b675487425760167dce9ea))
+* **Instagram - Liquid Glass:** Redraw the blurs only when what's behind them changed ([5e6ceed](https://github.com/southstar21dev/southstar21-patches/commit/5e6ceed21994318d488238d0315c34341637ade8)), closes [#75](https://github.com/southstar21dev/southstar21-patches/issues/75) [#80](https://github.com/southstar21dev/southstar21-patches/issues/80)
+* **YouTube Music - Liquid Glass:** Redraw the glass only when something under it changed ([37f8222](https://github.com/southstar21dev/southstar21-patches/commit/37f8222042351dc342ec1912f3c369a2a71052be))
+
 ## [1.7.3](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.2...v1.7.3) (2026-12-06)
 
 ### 🐛 Bug Fixes
