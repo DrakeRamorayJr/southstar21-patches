@@ -38,9 +38,11 @@ jobs:
     secrets:
       TEST_APKS_TOKEN: ${{ secrets.TEST_APKS_TOKEN }}
 
+  # Releases run automatically on main, and manually (workflow_dispatch) on dev.
   release:
     name: Release
     needs: verify
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
       packages: write
