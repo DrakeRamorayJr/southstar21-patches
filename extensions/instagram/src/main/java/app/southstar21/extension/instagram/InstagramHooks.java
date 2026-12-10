@@ -13,6 +13,9 @@ import java.util.WeakHashMap;
 
 import app.southstar21.extension.instagram.compat.Compatibility;
 import app.southstar21.extension.instagram.consciousgate.ConsciousGatePatch;
+import app.southstar21.extension.instagram.look.LookEngine;
+import app.southstar21.extension.instagram.look.LookPatch;
+import app.southstar21.extension.instagram.look.TabIcons;
 import app.southstar21.extension.instagram.mascot.MascotPatch;
 import app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch;
 import app.southstar21.extension.instagram.settings.ProfileSettingsButton;
@@ -45,6 +48,8 @@ public final class InstagramHooks {
             if (!(Settings.applicationOrNull() instanceof Application)) return;
             Application app = (Application) Settings.applicationOrNull();
             app.registerActivityLifecycleCallbacks(new BeforeFirstFrame(app, activity));
+            // Before Instagram inflates anything, so every screen reads the look's colors.
+            if (LookEngine.supported() && LookPatch.SETTINGS.isActive()) LookEngine.install(app);
         } catch (Throwable t) {
             Log.e(TAG, "Main activity constructor hook failed", t);
         }
@@ -120,6 +125,7 @@ public final class InstagramHooks {
             if (MascotPatch.SETTINGS.isIncluded()) {
                 MascotPatch.onMainActivityFocusChanged(activity);
             }
+            TabIcons.watch(activity);
             Compatibility.checkOnLaunch(activity);
             Compatibility.onFocus(activity);
             // Once: thanks on the first launch, or what's new after an update.
