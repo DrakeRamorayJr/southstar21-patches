@@ -101,6 +101,8 @@ final class HeaderBlurController {
         long buttonsFoundAt;
         /** Scroll speed tracking: a list item and where it was last frame. */
         float reveal;
+        /** The last status bar inset seen while the status bar was showing. */
+        int lastInset;
         /** The header row's fill while the stories tray hangs below it (see trayColor). */
         final ColorDrawable solid = new ColorDrawable();
         /** The white we give the title and its chevron. */
@@ -170,8 +172,8 @@ final class HeaderBlurController {
             appliedMargin = margin;
             appliedPadding = padding;
             if (l.getPaddingTop() == padding && lp.topMargin == margin) return false;
-            // Depending on timing a list keeps its items' old coordinates across the change, which
-            // moves them by up to the inset. Note where the first item is on screen and scroll it
+            // A list keeps its items' coordinates across a padding change, which scrolls it by the
+            // difference. Note how far the first item sits below the list's padding and scroll it
             // back there once the list has been laid out again.
             View anchor = l instanceof ViewGroup && ((ViewGroup) l).getChildCount() > 0
                     ? ((ViewGroup) l).getChildAt(0) : null;
@@ -187,19 +189,23 @@ final class HeaderBlurController {
         }
 
         private static void keepInPlace(View list, View anchor) {
-            int[] at = new int[2];
-            anchor.getLocationInWindow(at);
-            final int before = at[1];
+            final int before = anchor.getTop() - list.getPaddingTop();
             list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                 @Override
                 public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                     v.removeOnLayoutChangeListener(this);
                     // Scroll after this layout pass has finished positioning the items.
                     v.post(() -> {
-                        if (anchor.getParent() != v || !v.isAttachedToWindow()) return;
-                        int[] now = new int[2];
-                        anchor.getLocationInWindow(now);
-                        int drift = now[1] - before;
+                        if (!v.isAttachedToWindow() || !(v instanceof ViewGroup)) return;
+                        // The first item may be gone by then: Instagram builds a new feed list
+                        // whenever a story closes, and its first item is a placeholder it swaps for
+                        // the real one. Measure the item that took its place instead, or the feed
+                        // comes back scrolled by the inset, a little more after each story (#73).
+                        ViewGroup group = (ViewGroup) v;
+                        View item = anchor.getParent() == v ? anchor
+                                : group.getChildCount() > 0 ? group.getChildAt(0) : null;
+                        if (item == null) return;
+                        int drift = item.getTop() - v.getPaddingTop() - before;
                         if (drift != 0) v.scrollBy(0, drift);
                     });
                 }
@@ -362,6 +368,11 @@ final class HeaderBlurController {
         if (glassButtons) enforceButtons(h, dark);
 
         int inset = statusBarInset(h.page);
+        // A story (or any full screen view) hides the status bar for a while: keep the list's shift
+        // as it was, or the feed's padding goes to 0 and back and the feed comes back scrolled.
+        // Below a camera cutout the inset only drops to the cutout's height, not to 0: keep it then too.
+        if (h.lastInset > 0 && inset != h.lastInset && statusBarHidden()) inset = h.lastInset;
+        else h.lastInset = inset;
         View scroller = scroller(h);
         enforceTitle(h, scroller, tray != 0);
         if (h.shift != null && h.shift.apply(inset)) relaidOut = true;
@@ -723,6 +734,13 @@ final class HeaderBlurController {
         }
         page.getLocationInWindow(location);
         return Math.max(0, top - Math.round(location[1] - page.getTranslationY()));
+    }
+
+    /** Whether something (a story, a full screen video) has hidden the status bar. */
+    private boolean statusBarHidden() {
+        WindowInsets insets = root.getRootWindowInsets();
+        return insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && !insets.isVisible(WindowInsets.Type.statusBars());
     }
 
     /**
