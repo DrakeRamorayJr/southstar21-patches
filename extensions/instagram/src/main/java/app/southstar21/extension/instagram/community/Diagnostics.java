@@ -318,7 +318,8 @@ final class Diagnostics {
             Object value = all.get(key);
             if (Boolean.FALSE.equals(value)) continue;
             String worded = "navigation_tabs".equals(key) ? pikoTabs(value) : word(key, value);
-            if (worded != null) rows.add(new String[]{title(key, ""), worded, ""});
+            if (worded == null) continue;
+            rows.add(new String[]{title(key, ""), worded, Compatibility.clashOn(key) ? "clash" : ""});
         }
         return rows;
     }

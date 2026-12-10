@@ -70,6 +70,14 @@ final class Motion {
 
     /** Folds {@code view} away to nothing, fading it out, then hides it. */
     static void collapse(View view) {
+        collapse(view, 1.6f);
+    }
+
+    /**
+     * Folds {@code view} away; {@code fade} is how much faster than the fold it fades: 1 keeps
+     * what's inside readable as the fold clips it, higher clears it first.
+     */
+    static void collapse(View view, float fade) {
         Object running = view.getTag(TAG_ANIMATOR);
         if (running instanceof Animator) ((Animator) running).cancel();
         if (view.getVisibility() != View.VISIBLE) return;
@@ -85,7 +93,7 @@ final class Motion {
         animator.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
             setHeight(view, Math.round(start * (1f - f)));
-            view.setAlpha(startAlpha * Math.max(0f, 1f - f * 1.6f));
+            view.setAlpha(startAlpha * Math.max(0f, 1f - f * fade));
         });
         animator.addListener(new AnimatorListenerAdapter() {
             boolean cancelled;

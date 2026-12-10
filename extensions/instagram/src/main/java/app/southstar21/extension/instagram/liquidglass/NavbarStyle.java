@@ -1,5 +1,7 @@
 package app.southstar21.extension.instagram.liquidglass;
 
+import app.southstar21.extension.instagram.compat.Yields;
+
 import android.content.SharedPreferences;
 import android.graphics.Color;
 
@@ -191,7 +193,9 @@ final class NavbarStyle {
         selectionInsetDp = i(SELECTION_INSET);
         dropScale = i(DROP_SIZE) / 100f;
         shrunkScale = i(SHRUNK_SIZE) / 100f;
-        solid = b(LiquidGlassNavBarPatch.SOLID);
+        // The live bar is Solid while its glass stands down (see Yields); previews show what's picked.
+        solid = b(LiquidGlassNavBarPatch.SOLID)
+                || (overrides == null && Yields.yields(Yields.Part.GLASS_BAR));
         // The solid bar has none of the glass: its selection is the plain capsule.
         southstar21 = !solid && b(LiquidGlassNavBarPatch.SOUTHSTAR21_STYLE);
         glassyPill = !solid && b(LiquidGlassNavBarPatch.GLASSY_PILL);
