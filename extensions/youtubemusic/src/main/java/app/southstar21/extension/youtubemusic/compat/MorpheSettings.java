@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
+import android.util.Log;
 
 import org.xmlpull.v1.XmlPullParser;
 
@@ -12,6 +13,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
+import app.southstar21.extension.youtubemusic.Res;
+import app.southstar21.extension.youtubemusic.YouTubeMusicHooks;
 import app.southstar21.extension.youtubemusic.settings.Settings;
 
 /**
@@ -38,6 +41,8 @@ final class MorpheSettings {
     private static Method get;
     private static Method resetToDefault;
     private static Set<String> keys;
+    /** Keys already logged as unknown to their extension, so each is logged once. */
+    private static final Set<String> unknown = Collections.synchronizedSet(new HashSet<>());
 
     private MorpheSettings() {
     }
@@ -112,7 +117,13 @@ final class MorpheSettings {
     /** Their setting object for {@code key}, or null. */
     private static Object find(String key) throws Exception {
         if (setting() == null) return null;
-        return fromPath.invoke(null, key);
+        Object found = fromPath.invoke(null, key);
+        // A key that clash checks rely on, gone from their extension: those checks read it as
+        // off from now on, so say so once.
+        if (found == null && unknown.add(key)) {
+            Log.w(YouTubeMusicHooks.TAG, "Morphe Patches has no setting " + key + ": its clash check reads it as off");
+        }
+        return found;
     }
 
     /** Their Setting class with its methods looked up, once; null without Morphe Patches. */
@@ -130,6 +141,9 @@ final class MorpheSettings {
                 settingClass = c;
             } catch (Throwable t) {
                 settingClass = null;
+                // Their GmsCore support, which these patches require, brings their extension:
+                // without it found, the Compatibility page can't see any clash.
+                Log.w(YouTubeMusicHooks.TAG, "Morphe Patches' settings can't be read", t);
             }
         }
         return settingClass;
@@ -145,7 +159,7 @@ final class MorpheSettings {
         XmlResourceParser parser = null;
         try {
             Resources res = context.getResources();
-            int id = res.getIdentifier(PREFERENCES, "xml", context.getPackageName());
+            int id = Res.id(context, PREFERENCES, "xml");
             if (id != 0) {
                 parser = res.getXml(id);
                 for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
