@@ -19,6 +19,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.shared.settings.Fluid;
+import app.southstar21.extension.shared.settings.Motion;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -78,10 +81,10 @@ final class CustomRows {
                 choice.set(index, activity);
                 for (int k = 0; k < styles.length; k++) styles[k].setChosen(k == index);
                 swapText(note, STYLE_NOTES[Math.min(1, index)]);
-                menu.changed(choice, before);
+                menu.patchPages.changed(choice, before);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (i > 0) lp.leftMargin = menu.dp(10);
+            if (i > 0) lp.setMarginStart(menu.dp(10));
             cards.addView(styles[i], lp);
         }
         for (int k = 0; k < styles.length; k++) styles[k].setChosen(k == choice.get());
@@ -95,7 +98,7 @@ final class CustomRows {
         view.animate().cancel();
         view.animate().alpha(0f).setDuration(110).setInterpolator(Motion.EASE).withEndAction(() -> {
             view.setText(text);
-            view.animate().alpha(1f).setDuration(180).setInterpolator(Motion.EASE).start();
+            view.animate().alpha(1f).setDuration(Motion.SHORT).setInterpolator(Motion.EASE).start();
         }).start();
     }
 
@@ -140,7 +143,7 @@ final class CustomRows {
             sub.setLineSpacing(0, 1.15f);
             sub.setPadding(0, menu.dp(4), 0, 0);
             addView(sub);
-            SettingsMenu.dipOnPress(this, this, 0.97f);
+            SettingsMenu.dipOnPress(this, this, SettingsMenu.PRESS_BUTTON);
         }
 
         void setChosen(boolean chosen) {
@@ -205,7 +208,7 @@ final class CustomRows {
     // region Button order
 
     /** Each button's line icon, by its place in {@link ButtonOrder#KEYS}. */
-    private static final String[] BUTTON_ICONS = {"like", "comment", "save", "share", "download", "mix", "lyrics"};
+    private static final String[] BUTTON_ICONS = {"like", "lyrics", "comment", "save", "share", "download", "mix"};
 
     /**
      * The buttons under the song, in the order they'll show: drag one by the handle on its right
@@ -230,7 +233,7 @@ final class CustomRows {
         reset.setContentDescription("Reset the button order");
         LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 menu.dp(34));
-        resetLp.leftMargin = menu.dp(10);
+        resetLp.setMarginStart(menu.dp(10));
         head.addView(reset, resetLp);
         menu.attachLongPress(head, setting);
         row.addView(head);
@@ -246,7 +249,7 @@ final class CustomRows {
             Object before = order.value();
             order.put(stored(keys), activity);
             refresh.run();
-            menu.changed(order, before);
+            menu.patchPages.changed(order, before);
         });
         reset.setOnClickListener(v -> {
             if (!order.isChanged()) return;
@@ -254,9 +257,9 @@ final class CustomRows {
             order.put(Collections.<String>emptyList(), activity);
             list.setKeys(shownKeys(Collections.<String>emptyList()));
             refresh.run();
-            menu.changed(order, before);
+            menu.patchPages.changed(order, before);
         });
-        SettingsMenu.dipOnPress(reset, reset, 0.94f);
+        SettingsMenu.dipOnPress(reset, reset, SettingsMenu.PRESS_BUTTON);
         refresh.run();
         row.addView(list, SettingsMenu.matchWrap());
         return row;
@@ -350,14 +353,14 @@ final class CustomRows {
             String name = known >= 0 ? ButtonOrder.NAMES[known] : key;
             LinearLayout row = new LinearLayout(getContext());
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(menu.dp(20), 0, menu.dp(8), 0);
+            row.setPaddingRelative(menu.dp(20), 0, menu.dp(8), 0);
             row.addView(menu.lineIcon(known >= 0 ? BUTTON_ICONS[known] : "buttons"),
                     new LinearLayout.LayoutParams(menu.dp(22), menu.dp(22)));
             TextView title = Fluid.text(getContext(), name, 16, p.text, Fluid.BOLD);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            titleLp.leftMargin = menu.dp(14);
+            titleLp.setMarginStart(menu.dp(14));
             row.addView(title, titleLp);
             ImageView handle = new ImageView(getContext());
             handle.setImageDrawable(LineIcons.drawable(getContext(), "handle", p.sub, 22));
@@ -429,7 +432,7 @@ final class CustomRows {
         @Override
         protected void onDraw(Canvas canvas) {
             // The lines between the slots, from where the names start: they stay while rows slide.
-            float hair = Math.max(1f, getResources().getDisplayMetrics().density);
+            float hair = Dims.hairline(getResources().getDisplayMetrics().density);
             for (int i = 1; i < rows.size(); i++) {
                 float y = i * rowHeight;
                 canvas.drawRect(menu.dp(56), y - hair / 2f, getWidth() - menu.dp(20), y + hair / 2f, line);

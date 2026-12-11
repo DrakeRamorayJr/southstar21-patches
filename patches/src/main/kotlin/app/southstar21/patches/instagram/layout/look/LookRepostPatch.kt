@@ -7,6 +7,8 @@ import app.morphe.patcher.resource.ResourceType
 import app.morphe.patcher.resource.hasResourceId
 import app.morphe.patcher.resource.resourceId
 import app.southstar21.patches.instagram.misc.extension.sharedExtensionPatch
+import app.southstar21.patches.instagram.shared.isOwnCode
+import app.southstar21.util.reportHook
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
@@ -32,13 +34,13 @@ internal val lookRepostPatch = bytecodePatch {
         // feed button's, which follows the app's mode) is hooked.
         val names = listOf("repost_light", "unrepost_light")
         if (!names.all { hasResourceId(ResourceType.RAW, it) }) {
-            println("Look: repost icon skipped: no raw $names")
+            reportHook(LOOK_PATCH, "repost icon", false, "no raw $names")
             return@execute
         }
         val ids = names.map { resourceId(ResourceType.RAW, it).toInt() }.toSet()
         val hits = mutableListOf<Pair<ClassDef, Method>>()
         classDefForEach { classDef ->
-            if (classDef.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+            if (isOwnCode(classDef.type)) return@classDefForEach
             classDef.methods.forEach { method ->
                 val holds = method.implementation?.instructions?.any {
                     it.opcode in NARROW_CONSTS && (it as NarrowLiteralInstruction).narrowLiteral in ids
@@ -82,5 +84,6 @@ internal val lookRepostPatch = bytecodePatch {
             }
         }
         println("Look: repost icon hooked $count call(s) in ${hits.size} method(s)")
+        reportHook(LOOK_PATCH, "repost icon", count > 0, "no loader call in ${hits.size} method(s)")
     }
 }

@@ -10,6 +10,8 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.southstar21.patches.instagram.misc.extension.sharedExtensionPatch
+import app.southstar21.patches.instagram.shared.isOwnCode
+import app.southstar21.util.optionalHook
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -293,7 +295,7 @@ private fun BytecodePatchContext.hookComposePictures(): Int {
     val targets = mutableListOf<Pair<String, String>>()
     var skipped = 0
     classDefForEach { cls ->
-        if (cls.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+        if (isOwnCode(cls.type)) return@classDefForEach
         for (m in cls.methods) {
             val list = m.implementation?.instructions?.toList() ?: continue
             if (list.none { circleRead(it, COMPOSE_CIRCLE) != null }) continue
@@ -378,6 +380,7 @@ private fun BytecodePatchContext.addPictureShape(): Int {
 private fun BytecodePatchContext.hookPictureStyleShapes(): Int {
     val targets = mutableListOf<Pair<String, String>>()
     classDefForEach { cls ->
+        if (isOwnCode(cls.type)) return@classDefForEach
         for (m in cls.methods) {
             val list = m.implementation?.instructions ?: continue
             if (list.any { (it as? ReferenceInstruction)?.reference?.toString() == PICTURE_STYLE_SHAPE }) {
@@ -466,7 +469,7 @@ private fun BytecodePatchContext.addPictureClip() {
 private fun BytecodePatchContext.hookPictureClips(): Int {
     val targets = mutableListOf<Pair<String, String>>()
     classDefForEach { cls ->
-        if (cls.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+        if (isOwnCode(cls.type)) return@classDefForEach
         for (m in cls.methods) {
             val list = m.implementation?.instructions ?: continue
             if (list.none { (it as? ReferenceInstruction)?.reference?.toString() == CIRCLE_CLIP }) continue
@@ -523,7 +526,7 @@ private fun BytecodePatchContext.roundPictureDrawables(): Set<String> {
     val found = mutableSetOf<String>()
     classDefForEach { cls ->
         if (cls.superclass != "Landroid/graphics/drawable/Drawable;") return@classDefForEach
-        if (cls.type.startsWith("Lapp/")) return@classDefForEach
+        if (isOwnCode(cls.type)) return@classDefForEach
         var oval = false
         var shader = false
         for (method in cls.methods) {
@@ -591,12 +594,10 @@ internal val lookAvatarsPatch = bytecodePatch {
             },
         )
         for ((name, run) in parts) {
-            try {
+            optionalHook(LOOK_PATCH, name) {
                 val n = run()
                 if (n == 0) throw PatchException("no call found")
                 println("Look: $name redirected $n call(s)")
-            } catch (e: Exception) {
-                println("Look: $name skipped: ${e.message}")
             }
         }
     }

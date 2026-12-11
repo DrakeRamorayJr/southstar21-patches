@@ -1,16 +1,14 @@
 package app.southstar21.patches.youtubemusic.layout.liquidglass
 
-import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
-import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.intOption
-import app.southstar21.patches.youtubemusic.misc.extension.markYouTubeMusicPatchIncluded
-import app.southstar21.patches.youtubemusic.misc.extension.requireGmsCoreSupport
+import app.southstar21.patches.youtubemusic.misc.extension.youTubeMusicPatch
 import app.southstar21.patches.youtubemusic.misc.extension.youTubeMusicSharedExtensionPatch
-import app.southstar21.patches.youtubemusic.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
+import app.southstar21.util.extensionMethod
+import app.southstar21.util.markExtensionIncluded
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -21,27 +19,17 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 private const val EXTENSION_CLASS =
     "Lapp/southstar21/extension/youtubemusic/liquidglass/LiquidGlassNavBarPatch;"
 
-private fun extensionMethod(name: String, returnType: String) = Fingerprint(
-    definingClass = EXTENSION_CLASS,
-    name = name,
-    returnType = returnType,
-    parameters = listOf(),
-)
-
 @Suppress("unused")
-val youTubeMusicLiquidGlassNavBarPatch = bytecodePatch(
+val youTubeMusicLiquidGlassNavBarPatch = youTubeMusicPatch(
     name = "Liquid Glass navigation bar",
     description = "Turns the bottom tab bar into floating iOS 26 style Liquid Glass with live background blur " +
         "and edge refraction, with the mini player docked beside it as round album art with a progress ring, " +
         "a glass playback bar above, and the content scrolling on behind them. " +
         "Lightweight glass (the default, switchable to the full effect in the southstar21 Patches menu " +
         "in the top bar) blurs on Android 14+ and gets a solid pill before that; the full effect adds " +
-        "refraction on Android 13+ and blur on Android 12+. " +
-        "Requires Morphe Patches with GmsCore support, applied together in Expert mode.",
+        "refraction on Android 13+ and blur on Android 12+.",
     default = true,
 ) {
-    compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
-
     dependsOn(youTubeMusicSharedExtensionPatch)
 
     val blurRadius by intOption(
@@ -59,15 +47,16 @@ val youTubeMusicLiquidGlassNavBarPatch = bytecodePatch(
 
     val refractionStrength by intOption(
         key = "refractionStrength",
-        default = 100,
+        default = 60,
         values = mapOf(
             "Off" to 0,
             "Subtle" to 30,
-            "Medium" to 60,
-            "Default" to 100,
+            "Default" to 60,
+            "Strong" to 100,
         ),
         title = "Refraction strength",
-        description = "How strongly the glass edge bends the content behind it, from 0 to 100.",
+        description = "How strongly the glass edge bends the content behind it, from 0 to 100. " +
+            "Off turns refraction off everywhere, on the bar, the drop and the player's buttons.",
         required = true,
     ) { it!! in 0..100 }
 
@@ -75,27 +64,27 @@ val youTubeMusicLiquidGlassNavBarPatch = bytecodePatch(
         key = "southstar21Style",
         default = true,
         title = "southstar21 style",
-        description = "Thicker glass, and a press swells the selection into a magnifying drop of glass " +
-            "that wobbles and stretches as you drag it.",
+        description = "Thicker glass, and a press swells the selection into a drop of clear glass that " +
+            "bends what's under its rim outward and wobbles and stretches as you drag it.",
         required = true,
     )
 
     execute {
-        extensionMethod("blurRadiusDp", "I").method.addInstructions(
+        extensionMethod(EXTENSION_CLASS, "blurRadiusDp", "I").method.addInstructions(
             0,
             """
                 const/16 v0, $blurRadius
                 return v0
             """,
         )
-        extensionMethod("refractionPercent", "I").method.addInstructions(
+        extensionMethod(EXTENSION_CLASS, "refractionPercent", "I").method.addInstructions(
             0,
             """
                 const/16 v0, $refractionStrength
                 return v0
             """,
         )
-        extensionMethod("southstar21Style", "Z").method.addInstructions(
+        extensionMethod(EXTENSION_CLASS, "southstar21Style", "Z").method.addInstructions(
             0,
             """
                 const/4 v0, ${if (southstar21Style == true) 1 else 0}
@@ -160,11 +149,6 @@ val youTubeMusicLiquidGlassNavBarPatch = bytecodePatch(
             )
         }
 
-        markYouTubeMusicPatchIncluded(EXTENSION_CLASS)
-    }
-
-    // Stops the build without Morphe Patches' GmsCore support (see requireGmsCoreSupport).
-    finalize {
-        requireGmsCoreSupport()
+        markExtensionIncluded(EXTENSION_CLASS)
     }
 }

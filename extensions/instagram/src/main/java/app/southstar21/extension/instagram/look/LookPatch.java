@@ -1,6 +1,6 @@
 package app.southstar21.extension.instagram.look;
 
-import app.southstar21.extension.instagram.settings.Icons;
+import app.southstar21.extension.shared.settings.Icons;
 import app.southstar21.extension.instagram.settings.PatchSettings;
 import app.southstar21.extension.instagram.settings.SettingsGroup;
 
@@ -38,8 +38,8 @@ public final class LookPatch {
             .opensStudio()
             .icon(Icons.Glyph.PALETTE, 0xFF8B5CF6)
             .about("Gives Instagram one accent color, a style's or your own, across its buttons, links, icons, "
-                            + "story rings, badges, the like heart and your chat bubbles. Pick one of eight whole "
-                            + "looks in a tap, or set it yourself: dark mode pure black or tinted, light mode white, "
+                            + "story rings, badges, the like heart and your chat bubbles. Pick a whole look in a "
+                            + "tap, or set it yourself: dark mode pure black or tinted, light mode white, "
                             + "paper or tinted, rounder or squarer corners and buttons, rounded profile pictures, "
                             + "one font for the whole app, text size, tighter or roomier spacing, larger stories, "
                             + "a thicker story bar and a greeting or your own text at the top of Home. Posts can "

@@ -1,5 +1,7 @@
 package app.southstar21.extension.instagram.look;
 
+import app.southstar21.extension.instagram.Background;
+
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
@@ -15,13 +17,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import app.southstar21.extension.instagram.Health;
 
 
 /**
  * Look's font and text size. The studio calls in here for its previews and the file picker.
  */
 public final class LookFonts {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Font");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Typefaces the studio has asked for, by font index. */
     private static final Map<Integer, Typeface> previews = new HashMap<>();
@@ -37,26 +42,29 @@ public final class LookFonts {
 
     /**
      * Called once at the top of Application.onCreate, before Instagram has made a typeface or a
-     * screen. With Instagram's font and 100% text this returns after reading two settings. Never
-     * throws.
+     * screen. With Instagram's font and 100% text this returns after reading two settings (and
+     * asking the engine to install before the first activity). Never throws.
      */
     public static void start(Application app) {
         try {
             if (started) return;
             started = true;
             // Instagram's other processes draw nothing.
-            if (Build.VERSION.SDK_INT >= 28 && !app.getPackageName().equals(Application.getProcessName())) return;
-            if (Build.VERSION.SDK_INT < 30 || !LookPatch.SETTINGS.isActive()) return;
+            if (!app.getPackageName().equals(Application.getProcessName())) return;
+            if (Build.VERSION.SDK_INT < 30) return;
+            Shapes.readButtonsAtStart();
+            if (!LookPatch.SETTINGS.isActive()) return;
+            LookEngine.installBeforeFirstActivity(app);
             int font = LookSettings.font();
             int size = LookSettings.TEXT_SIZE.get();
             if (font == LookSettings.FONT_INSTAGRAM && size == 100) return;
             if (size != 100) {
                 FontScale.install(app, size);
-                Log.i(TAG, "Fonts: text size " + size + "%");
+                Log.d(TAG, "Fonts: text size " + size + "%");
             }
             if (font != LookSettings.FONT_INSTAGRAM) installFont(app, font);
         } catch (Throwable t) {
-            Log.w(TAG, "Fonts stopped: " + t);
+            Health.report(FEATURE, t);
         }
     }
 
@@ -69,27 +77,26 @@ public final class LookFonts {
         if (family == null) {
             // Not on disk yet (or gone): Instagram's font this time, and get it ready for the next start.
             Log.w(TAG, "Fonts: " + LookSettings.FONT_NAMES[font] + " is not on this device yet, using Instagram's");
-            if (font != LookSettings.FONT_FILE) fetchInBackground(app, font, null);
+            if (font != LookSettings.FONT_FILE) fetchInBackground(app, font, FontFetch.WEIGHTS, null);
             return;
         }
         FontApply.apply(app, family);
-        Log.i(TAG, "Fonts: " + LookSettings.FONT_NAMES[font] + " applied");
+        Log.d(TAG, "Fonts: " + LookSettings.FONT_NAMES[font] + " applied");
     }
 
-    private static void fetchInBackground(Context context, int font, Runnable then) {
+    private static void fetchInBackground(Context context, int font, int[] weights, Runnable then) {
         Context app = context.getApplicationContext();
-        Thread t = new Thread(() -> {
-            boolean ok = FontFetch.fetchAll(app, font);
+        Background.runLong(() -> {
+            boolean ok = FontFetch.fetch(app, font, weights);
             if (then != null) MAIN.post(then);
             if (!ok) Log.w(TAG, "Fonts: could not fetch " + LookSettings.FONT_NAMES[font]);
-        }, "look-font-fetch");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     /**
      * Hands the typeface for [font] (a LookSettings.FONT index) to [result] on the main thread,
-     * fetching it first if needed. Instagram's own font for FONT_INSTAGRAM.
+     * fetching it first if needed: only its regular and bold, all the previews use. Instagram's
+     * own font for FONT_INSTAGRAM.
      */
     public static void preview(Context context, int font, Result result) {
         try {
@@ -117,14 +124,14 @@ public final class LookFonts {
                 remember(font, picked);
                 result.done(picked);
             } else {
-                Typeface disk = FontBuild.load(app, font);
+                Typeface disk = FontBuild.loadPreview(app, font);
                 if (disk != null) {
                     remember(font, disk);
                     result.done(disk);
                     return;
                 }
-                fetchInBackground(app, font, () -> {
-                    Typeface loaded = FontBuild.load(app, font);
+                fetchInBackground(app, font, FontFetch.PREVIEW_WEIGHTS, () -> {
+                    Typeface loaded = FontBuild.loadPreview(app, font);
                     remember(font, loaded);
                     result.done(loaded);
                 });
@@ -187,7 +194,7 @@ public final class LookFonts {
             return mapped;
         } catch (Throwable t) {
             fontFailed = true;
-            Log.w(TAG, "Fonts: Instagram's typeface hook stopped: " + t);
+            Health.report(FEATURE, t);
             return original;
         }
     }
@@ -231,7 +238,7 @@ public final class LookFonts {
             return mapped;
         } catch (Throwable t) {
             fileFontFailed = true;
-            Log.w(TAG, "Fonts: Instagram's file font hook stopped: " + t);
+            Health.report(FEATURE, t);
             return original;
         }
     }
@@ -283,6 +290,15 @@ public final class LookFonts {
         previews.remove(LookSettings.FONT_FILE);
     }
 
+    /** The length of [bytes] up to [n] without a UTF-8 character cut off at the end. */
+    static int utf8Start(byte[] bytes, int n) {
+        int last = n - 1;
+        while (last > 0 && (bytes[last] & 0xC0) == 0x80) last--;
+        int lead = bytes[last] & 0xFF;
+        int length = lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+        return last + length <= n ? n : last;
+    }
+
     /** The picked file's name, or null if none was picked yet. */
     public static String pickedFileName(Context context) {
         try {
@@ -291,6 +307,8 @@ public final class LookFonts {
             try (InputStream in = new FileInputStream(file)) {
                 byte[] bytes = new byte[(int) Math.min(file.length(), 256)];
                 int n = in.read(bytes);
+                // A longer name is cut where a character starts, not in the middle of one.
+                if (n > 0 && n < file.length()) n = utf8Start(bytes, n);
                 return n > 0 ? new String(bytes, 0, n, "UTF-8") : null;
             }
         } catch (IOException e) {

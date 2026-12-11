@@ -1,5 +1,6 @@
 package app.southstar21.extension.instagram.liquidglass;
 
+import app.southstar21.extension.instagram.Health;
 import app.southstar21.extension.instagram.compat.Yields;
 
 import android.annotation.SuppressLint;
@@ -62,6 +63,8 @@ import java.util.WeakHashMap;
  * blur of the messages behind it, recorded again only when the messages under the bars moved.
  */
 final class ChatGlass {
+    /** Glass chats in Health: also reported when a chat comes in Instagram's newer layout, which it can't style yet. */
+    private static final Health.Feature FEATURE = Health.feature("Liquid Glass", "Glass chats");
     private static final long LOOK_MS = 200;
     /** Layout corrections in a row before giving up and leaving the chat alone. */
     private static final int MAX_CORRECTIONS = 8;
@@ -177,7 +180,7 @@ final class ChatGlass {
     private static final class Watcher implements ViewTreeObserver.OnPreDrawListener {
         private final Activity activity;
         private final View decor;
-        private final int list, header, blurView, composerBlur, background, loadMore;
+        private final int list, header, blurView, composerBlur, background, loadMore, composeList;
         private final int[] composers;
         private final Runnable lookLater = this::lookLater;
         private Session session;
@@ -190,6 +193,7 @@ final class ChatGlass {
             Resources res = activity.getResources();
             String pkg = activity.getPackageName();
             list = id(res, pkg, "message_list");
+            composeList = id(res, pkg, "direct_thread_lazy_column_host");
             header = id(res, pkg, "direct_thread_header");
             blurView = id(res, pkg, "thread_action_bar_background_blur");
             composerBlur = id(res, pkg, "blurred_background");
@@ -215,6 +219,7 @@ final class ChatGlass {
             decor.getViewTreeObserver().removeOnPreDrawListener(this);
             decor.removeCallbacks(lookLater);
             Log.e(LiquidGlassNavBarPatch.TAG, "Chat glass failed, the chat is left as Instagram draws it", t);
+            Health.report(FEATURE, t);
             endQuietly();
         }
 
@@ -272,12 +277,30 @@ final class ChatGlass {
             }
         }
 
+        /**
+         * Some accounts get Instagram's newer chat screen, whose messages are a Compose list
+         * (direct_thread_lazy_column_host) instead of message_list. Glass chats can't style it yet,
+         * so it says so in Health the first time one shows up, instead of doing nothing quietly.
+         */
+        private void noteNewLayout() {
+            if (composeList == 0 || Health.isBroken(FEATURE)) return;
+            View c = decor.findViewById(composeList);
+            View h = decor.findViewById(header);
+            if (c != null && c.isShown() && c.getWidth() > 0 && h != null && h.isShown()) {
+                Health.report(FEATURE, new UnsupportedOperationException(
+                        "This chat uses the newer Instagram chat screen, which Glass chats does not support yet"));
+            }
+        }
+
         /** Looks for a chat on screen and starts a session on it. @return whether one started */
         private boolean look() {
             lookAt = SystemClock.uptimeMillis();
             if (list == 0 || header == 0 || !on()) return false;
             View l = decor.findViewById(list);
-            if (!(l instanceof ViewGroup) || !l.isShown() || l.getWidth() == 0) return false;
+            if (!(l instanceof ViewGroup) || !l.isShown() || l.getWidth() == 0) {
+                noteNewLayout();
+                return false;
+            }
             View h = decor.findViewById(header);
             if (h == null || !h.isShown() || h.getHeight() == 0) return false;
             View c = null;
@@ -475,6 +498,9 @@ final class ChatGlass {
             boolean dark = readDark(activity.getResources(), null, topBar, bottomBar);
             float density = activity.getResources().getDisplayMetrics().density;
             boolean topDark = textDark(topBar, dark);
+            // Each chat tries the blur again: a drawing that failed once in another chat mustn't
+            // leave Blur messages off for good while its switch shows on.
+            Glass.broken = false;
             Session s = new Session(list, topBar, bottomBar, topBranch, bottomBranch, topHolder, bottomHolder,
                     blur, composerBlur, backdrop, loadMoreId, density, topDark, textDark(bottomBar, topDark));
             s.start();
@@ -1162,7 +1188,7 @@ final class ChatGlass {
      */
     @SuppressLint("NewApi")
     private static final class Glass extends Drawable {
-        /** Set when drawing the blur failed once: from then on chats get the lightweight glass. */
+        /** Set when drawing the blur failed: the chat open then gets the lightweight glass. */
         static boolean broken;
         private static boolean drawLogged;
 
@@ -1445,11 +1471,16 @@ final class ChatGlass {
             }
             ViewGroup g = (ViewGroup) v;
             int save = rc.save();
+            if (g.getClipChildren()) rc.clipRect(0, 0, g.getWidth(), g.getHeight());
             rc.translate(-g.getScrollX(), -g.getScrollY());
             for (int i = 0, n = g.getChildCount(); i < n; i++) {
                 View c = g.getChildAt(i);
                 if (c.getVisibility() != View.VISIBLE || c.getAlpha() == 0f) continue;
-                int s = rc.save();
+                // A row fading in or out draws faded in the glass too.
+                int s = c.getAlpha() < 1f
+                        ? rc.saveLayerAlpha(c.getLeft(), c.getTop(), c.getRight(), c.getBottom(),
+                        Math.round(c.getAlpha() * 255f))
+                        : rc.save();
                 rc.translate(c.getLeft(), c.getTop());
                 if (!c.getMatrix().isIdentity()) rc.concat(c.getMatrix());
                 drawWithoutSurfaces(rc, c);

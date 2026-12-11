@@ -24,9 +24,11 @@ final class HushGram {
     private static final String SETTING_CLASS = "app.hushgram.extension.shared.settings.Setting";
     private static final String PREFERENCES = "morphe_prefs";
 
-    private static Class<?> status;
-    private static boolean looked;
-    private static Boolean safeModeFile;
+    private static volatile Class<?> status;
+    private static volatile boolean looked;
+    private static volatile Boolean safeModeFile;
+    /** Its status methods, looked up once: they're asked on every focus and settings change. */
+    private static final java.util.Map<String, Method> methods = new java.util.concurrent.ConcurrentHashMap<>();
 
     private HushGram() {
     }
@@ -69,7 +71,11 @@ final class HushGram {
         Class<?> c = statusClass();
         if (c == null) return false;
         try {
-            Method method = c.getMethod(statusMethod);
+            Method method = methods.get(statusMethod);
+            if (method == null) {
+                method = c.getMethod(statusMethod);
+                methods.put(statusMethod, method);
+            }
             return Boolean.TRUE.equals(method.invoke(null));
         } catch (Throwable t) {
             return false;
@@ -137,11 +143,13 @@ final class HushGram {
 
     private static Class<?> statusClass() {
         if (!looked) {
+            Class<?> found;
             try {
-                status = Class.forName(STATUS_CLASS, false, HushGram.class.getClassLoader());
+                found = Class.forName(STATUS_CLASS, false, HushGram.class.getClassLoader());
             } catch (Throwable t) {
-                status = null;
+                found = null;
             }
+            status = found;
             looked = true;
         }
         return status;

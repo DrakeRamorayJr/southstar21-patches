@@ -4,15 +4,18 @@ import app.southstar21.extension.instagram.compat.Yields;
 
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
+import app.southstar21.extension.shared.settings.Dims;
 import java.lang.ref.WeakReference;
+import java.util.Collections;
+import java.util.Set;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Frosted screen edges: on Home and Search the feed or grid blurs and fades as it scrolls under
@@ -29,13 +32,18 @@ import java.util.WeakHashMap;
  */
 final class FrostedEdges implements ViewTreeObserver.OnPreDrawListener {
     private static final long SCAN_MS = 500;
-    /** Ids of the headers beyond Home's and Search's that get a top band. */
-    private static final String[] MORE_HEADERS = {};
     /** Activity's page and list ids, which count as a page with edges for the bottom band. */
     private static final String[] ACTIVITY_PAGES = {"newsfeed_you", "activity_feed_root"};
 
-    private static final WeakHashMap<Activity, FrostedEdges> WATCHED = new WeakHashMap<>();
+    /**
+     * The activities watched. A set: a FrostedEdges kept as a value here held its activity, the
+     * key, so the entry never went once the activity was destroyed without drawing again. Its
+     * window's pre-draw listener keeps it.
+     */
+    private static final Set<Activity> WATCHED = Collections.newSetFromMap(new WeakHashMap<>());
     private static boolean failed;
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Liquid Glass", "Frosted screen edges");
 
     private final Activity activity;
     private final View decor;
@@ -69,9 +77,9 @@ final class FrostedEdges implements ViewTreeObserver.OnPreDrawListener {
         try {
             if (failed || !LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.FROSTED_EDGES)
                     || Yields.yields(Yields.Part.FROSTED_EDGES)) return;
-            if (WATCHED.containsKey(activity)) return;
+            if (WATCHED.contains(activity)) return;
             FrostedEdges edges = new FrostedEdges(activity);
-            WATCHED.put(activity, edges);
+            WATCHED.add(activity);
             edges.decor.getViewTreeObserver().addOnPreDrawListener(edges);
         } catch (Throwable t) {
             stop(t);
@@ -81,7 +89,7 @@ final class FrostedEdges implements ViewTreeObserver.OnPreDrawListener {
     private static void stop(Throwable t) {
         if (failed) return;
         failed = true;
-        Log.e(LiquidGlassNavBarPatch.TAG, "Frosted edges stopped", t);
+        Health.report(FEATURE, t);
     }
 
     private void stopWatching() {
@@ -117,7 +125,7 @@ final class FrostedEdges implements ViewTreeObserver.OnPreDrawListener {
         if (forced > 0) forced--;
         if (ownTop) {
             // No video copies, like the bottom band: a video under the status bar is not copied every frame.
-            if (top == null) top = new HeaderBlurController(decor, density, false, MORE_HEADERS, false);
+            if (top == null) top = new HeaderBlurController(decor, density, false, new String[0], false);
             live |= top.pagesDirty();
             relaid = top.onPreDraw(dark, live);
         }
@@ -220,6 +228,6 @@ final class FrostedEdges implements ViewTreeObserver.OnPreDrawListener {
                 : insets.getSystemWindowInsetBottom();
         parent.getLocationInWindow(location);
         int gap = decor.getHeight() - (location[1] + parent.getHeight());
-        return nav > 0 && gap > 0 && gap <= nav + Math.round(4 * density) ? gap : 0;
+        return nav > 0 && gap > 0 && gap <= nav + Dims.dp(density, 4) ? gap : 0;
     }
 }

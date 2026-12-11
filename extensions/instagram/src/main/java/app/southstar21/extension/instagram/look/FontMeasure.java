@@ -2,13 +2,14 @@ package app.southstar21.extension.instagram.look;
 
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.icu.text.BreakIterator;
 import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.style.CharacterStyle;
 import android.text.style.MetricAffectingSpan;
-import android.util.Log;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Instagram makes names bold with spans that only change the typeface while the text is drawn
@@ -18,11 +19,18 @@ import android.util.Log;
  * This gives such text a span that measures it at the weight it is drawn at, once per layout.
  */
 final class FontMeasure {
-    private static final String TAG = "Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Font");
     private static final ThreadLocal<TextPaint> PROBE = new ThreadLocal<TextPaint>() {
         @Override
         protected TextPaint initialValue() {
             return new TextPaint();
+        }
+    };
+    private static final ThreadLocal<BreakIterator> CHARS = new ThreadLocal<BreakIterator>() {
+        @Override
+        protected BreakIterator initialValue() {
+            return BreakIterator.getCharacterInstance();
         }
     };
     private static boolean failed;
@@ -79,7 +87,7 @@ final class FontMeasure {
             return copy != null ? copy : text;
         } catch (Throwable t) {
             failed = true;
-            Log.w(TAG, "Fonts: measuring bold names stopped: " + t);
+            Health.report(FEATURE, t);
             return text;
         }
     }
@@ -106,11 +114,17 @@ final class FontMeasure {
                 if (Layout.getDesiredWidth(measured, start, mid, p) <= advance) lo = mid;
                 else hi = mid - 1;
             }
-            if (lo > start && lo < end && Character.isHighSurrogate(text.charAt(lo - 1))) lo--;
+            // Back to where a character as the reader sees it starts, so the cut never splits an
+            // emoji sequence, a flag or a letter from its accent.
+            if (lo > start && lo < end) {
+                BreakIterator chars = CHARS.get();
+                chars.setText(text.subSequence(start, end).toString());
+                if (!chars.isBoundary(lo - start)) lo = start + Math.max(0, chars.preceding(lo - start));
+            }
             return lo;
         } catch (Throwable t) {
             offsetFailed = true;
-            Log.w(TAG, "Fonts: measuring Litho's ellipsis stopped: " + t);
+            Health.report(FEATURE, t);
             return paint.getOffsetForAdvance(text, start, end, contextStart, contextEnd, rtl, advance);
         }
     }

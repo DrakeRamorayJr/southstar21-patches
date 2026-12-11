@@ -10,12 +10,14 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Profile pictures as rounded squares. The patch points Instagram's round avatar view (its
@@ -26,12 +28,16 @@ import java.util.List;
  * call straight back.
  */
 public final class AvatarShapes {
-    private static final String TAG = "southstar21-look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Rounded profile pictures");
     /** The corner as a share of the picture's side. */
-    private static final float CORNER = 0.28f;
+    static final float CORNER = 0.28f;
 
     private AvatarShapes() {
     }
+
+    /** The views that have a RingFollower. Main thread. */
+    private static final Map<View, Boolean> FOLLOWED = new WeakHashMap<>();
 
     /** 0 not read yet, 1 circle, 2 rounded square. Read once, then kept until the process ends. */
     private static volatile int mode;
@@ -57,7 +63,7 @@ public final class AvatarShapes {
     private static void fail(Throwable t) {
         if (failed) return;
         failed = true;
-        Log.w(TAG, "Rounded profile pictures stopped: " + t);
+        Health.report(FEATURE, t);
     }
 
     private static float corner(float w, float h) {
@@ -74,7 +80,10 @@ public final class AvatarShapes {
         }
         view.setOutlineProvider(use);
         try {
-            if (use == SQUARE) view.addOnLayoutChangeListener(new RingFollower());
+            // Once per view: Instagram may set the provider again when it binds or restyles one.
+            if (use == SQUARE && FOLLOWED.put(view, Boolean.TRUE) == null) {
+                view.addOnLayoutChangeListener(new RingFollower());
+            }
         } catch (Throwable t) {
             fail(t);
         }
@@ -193,7 +202,7 @@ public final class AvatarShapes {
             return shape;
         } catch (Throwable t) {
             composeFailed = true;
-            Log.w(TAG, "Rounded Compose pictures stopped: " + t);
+            Health.report(FEATURE, t);
             return circle;
         }
     }
@@ -235,7 +244,7 @@ public final class AvatarShapes {
             return composeShape(shape);
         } catch (Throwable t) {
             composeFailed = true;
-            Log.w(TAG, "Rounded Compose pictures stopped: " + t);
+            Health.report(FEATURE, t);
             return shape;
         }
     }

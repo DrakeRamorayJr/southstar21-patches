@@ -64,7 +64,7 @@ public final class Yields {
         /** What both change, e.g. "Both change Instagram's font." */
         public final String problem;
         /** Whose version shows while theirs is on, e.g. "HushGram's font is used". */
-        final String result;
+        public final String result;
         final Set<Part> parts;
         private final BooleanSupplier theirsOn;
         private final BooleanSupplier oursOn;
@@ -87,40 +87,26 @@ public final class Yields {
             this.parts = EnumSet.copyOf(Arrays.asList(parts));
         }
 
+        /** Look's part as the Look studio names it, e.g. "Style"; the whole name for another patch's. */
+        public String lookPart() {
+            return ours.startsWith(LOOK) ? ours.substring(LOOK.length()) : ours;
+        }
+
         /** Where their setting is, e.g. "HushGram settings > Layout > Accent color". */
         public String where() {
             return section == null ? source.title + " settings > " + theirs
                     : source.title + " settings > " + section + " > " + theirs;
         }
 
-        /** Where to find their setting, e.g. "HushGram settings > Layout". */
-        private String location() {
-            return section == null ? source.title + " settings" : source.title + " settings > " + section;
-        }
-
-        /** While theirs is on: what shows, and how to get ours back. */
-        public String nowText() {
-            String back = ignoresPause
-                    ? "patch Instagram again without " + source.title + "'s " + theirs + " to get it back."
-                    : "turn off " + theirs + " (" + location() + ") and restart Instagram to get it back.";
-            return "Right now " + result + ". Your " + ours + " choice is kept: " + back;
-        }
-
-        /** While theirs is off: what would happen, and where their setting is. */
-        public String ifOnText() {
-            return ignoresPause
-                    ? "If you patch it in, " + result + " and your " + ours + " choice waits. It's a "
-                            + source.title + " patch you pick in Morphe Manager."
-                    : "If you turn it on, " + result + " and your " + ours + " choice waits until you turn it "
-                            + "off. It's in " + location() + ".";
-        }
-
-        /** The launch toast. */
+        /**
+         * The launch toast. Short, since Android cuts a toast after two lines, and "Look's Font"
+         * rather than "Look > Font", which reads as "greater than" out loud.
+         */
         public String toastText() {
             if (parts.contains(Part.GLASS_BAR)) {
-                return source.title + "'s " + theirs + " is on, so " + result + ". Pick one in Compatibility.";
+                return source.title + "'s " + theirs + " is on, so the bar is Solid. See Compatibility.";
             }
-            return source.title + "'s " + theirs + " and your " + ours + " overlap. Pick one in Compatibility.";
+            return source.title + "'s " + theirs + " overlaps " + ours.replace(" > ", "'s ") + ". See Compatibility.";
         }
 
         /** A patch with no switch: it's in Instagram's resources, or nothing. */
@@ -149,7 +135,7 @@ public final class Yields {
         }
     }
 
-    private static Set<Part> taken;
+    private static volatile Set<Part> taken;
 
     private Yields() {
     }
@@ -329,6 +315,16 @@ public final class Yields {
         for (Yield yield : all()) {
             if (yield.source == source && yield.theirsOn() && yield.oursOn()) list.add(yield);
         }
+        return list;
+    }
+
+    /**
+     * The overlaps where HushGram or Piko take over a part of Look right now (theirs is on),
+     * whatever Look is set to, for the Look studio's note. Empty without HushGram and Piko.
+     */
+    public static List<Yield> takingOverLook() {
+        List<Yield> list = new ArrayList<>();
+        for (Yield yield : all()) if (yield.ours.startsWith(LOOK) && yield.theirsOn()) list.add(yield);
         return list;
     }
 

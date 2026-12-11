@@ -17,7 +17,7 @@ import java.io.OutputStream;
  * the glyphs and widths stay the font's own.
  */
 final class FontMetrics {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
     /** Instagram's text font (IGUI) ascent and descent, per em. */
     private static final float ASCENT = 0.952f;
     private static final float DESCENT = 0.241f;

@@ -30,7 +30,7 @@ import java.util.WeakHashMap;
  * Lays the look table over Instagram's resources. The shared hook and the menu call in here.
  */
 public final class LookEngine {
-    private static final String TAG = "southstar21-look";
+    private static final String TAG = "southstar21/Look";
 
     private LookEngine() {
     }
@@ -109,7 +109,7 @@ public final class LookEngine {
             }
             app.registerActivityLifecycleCallbacks(new Callbacks());
             status = "on, key " + values.key() + ", table " + file.length() + " bytes";
-            Log.i(TAG, "installed in " + (SystemClock.elapsedRealtime() - start) + " ms (table ready after "
+            Log.d(TAG, "installed in " + (SystemClock.elapsedRealtime() - start) + " ms (table ready after "
                     + (built - start) + " ms, load " + (SystemClock.elapsedRealtime() - built) + " ms)");
         } catch (Throwable t) {
             status = "failed: " + t;
@@ -118,6 +118,20 @@ public final class LookEngine {
         } finally {
             LookCodeColors.installed(codes);
             installDone = true;
+        }
+    }
+
+    /**
+     * From Application.onCreate: installs just before the process's first activity is created, when
+     * that isn't the main activity (whose constructor installs otherwise), as when a share or a link
+     * opens Instagram on another screen. Never throws.
+     */
+    public static void installBeforeFirstActivity(Application app) {
+        if (!supported() || installDone) return;
+        try {
+            app.registerActivityLifecycleCallbacks(new FirstActivity(app));
+        } catch (Throwable t) {
+            Log.w(TAG, "could not watch for the first activity", t);
         }
     }
 
@@ -143,7 +157,7 @@ public final class LookEngine {
             synchronized (TABLE_LOCK) {
                 built = ensureTableLocked(app, values, loader == null);
             }
-            Log.i(TAG, built != null ? "prepared table in " + (SystemClock.elapsedRealtime() - start) + " ms"
+            Log.d(TAG, built != null ? "prepared table in " + (SystemClock.elapsedRealtime() - start) + " ms"
                     : "prepare skipped: no usable scan");
         } catch (Throwable t) {
             Log.e(TAG, "prepare failed", t);
@@ -210,7 +224,7 @@ public final class LookEngine {
         // The table in use by this process is open already, so removing its file is safe.
         ResourceScan.deleteOthers(file, "table-");
         ResourceScan.deleteOthers(codesFile, "codes-");
-        Log.i(TAG, "built table: " + palette.size() + " colors, " + shapes.size() + " dimens, "
+        Log.d(TAG, "built table: " + palette.size() + " colors, " + shapes.size() + " dimens, "
                 + codes[0].length + " code colors, " + bytes.length
                 + " bytes; scan " + (scanned - start) + " ms, total " + (SystemClock.elapsedRealtime() - start) + " ms");
         return file;
@@ -284,20 +298,58 @@ public final class LookEngine {
         }
     }
 
+    /** Installs before the first activity of the process, then stops listening. */
+    private static final class FirstActivity implements Application.ActivityLifecycleCallbacks {
+        private final Application app;
+
+        FirstActivity(Application app) {
+            this.app = app;
+        }
+
+        @Override
+        public void onActivityPreCreated(Activity activity, Bundle savedInstanceState) {
+            app.unregisterActivityLifecycleCallbacks(this);
+            if (installDone || !LookPatch.SETTINGS.isActive()) return;
+            install(app);
+            // The callbacks install registers start with the next activity.
+            addTo(activity.getResources());
+        }
+
+        @Override
+        public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+        }
+
+        @Override
+        public void onActivityStarted(Activity activity) {
+        }
+
+        @Override
+        public void onActivityResumed(Activity activity) {
+        }
+
+        @Override
+        public void onActivityPaused(Activity activity) {
+        }
+
+        @Override
+        public void onActivityStopped(Activity activity) {
+        }
+
+        @Override
+        public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
+        }
+
+        @Override
+        public void onActivityDestroyed(Activity activity) {
+        }
+    }
+
     /** Gives each activity's resources the loader. Runs on lifecycle events only, never while drawing. */
     private static final class Callbacks implements Application.ActivityLifecycleCallbacks {
-        private boolean logged;
-
         @Override
         public void onActivityPreCreated(Activity activity, Bundle savedInstanceState) {
             Resources r = activity.getResources();
             addTo(r);
-            if (!logged) {
-                logged = true;
-                Log.i(TAG, "first activity " + activity.getClass().getName() + " resources " + r.getClass().getName()
-                        + " uiMode " + Integer.toHexString(r.getConfiguration().uiMode)
-                        + " base " + activity.getBaseContext().getClass().getName());
-            }
         }
 
         @Override
@@ -305,7 +357,6 @@ public final class LookEngine {
             // The resources can be swapped after creation (a night mode change); a lookup is all this costs.
             Resources r = activity.getResources();
             if (!added.containsKey(r)) {
-                Log.i(TAG, "late resources for " + activity.getClass().getName() + ": " + r.getClass().getName());
                 addTo(r);
             }
         }

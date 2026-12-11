@@ -54,4 +54,3 @@ internal object UserDetailFragmentOnViewCreatedFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("Landroid/view/View;", "Landroid/os/Bundle;"),
 )
-

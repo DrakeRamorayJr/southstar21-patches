@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Text size: the font scale of each activity's configuration is the system's times the chosen
@@ -27,10 +28,13 @@ import java.util.WeakHashMap;
  * Instagram's update, both before the views get the new configuration.
  */
 final class FontScale {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Text size");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Resources, Boolean> tracked = Collections.synchronizedMap(new WeakHashMap<>());
     private static float factor = 1f;
+    private static final float MAX_SCALE = 2f;
     private static boolean failed;
     /** A text size other than 100% is in use. */
     static volatile boolean installed;
@@ -134,7 +138,10 @@ final class FontScale {
     private static void apply(Resources res) {
         if (failed) return;
         try {
-            float target = Resources.getSystem().getConfiguration().fontScale * factor;
+            // Look's size on top of the system's, never past Android's own largest (2.0) unless the
+            // system is there already: 130% of a 2.0 system size is more than any screen is laid out for.
+            float system = Resources.getSystem().getConfiguration().fontScale;
+            float target = Math.min(system * factor, Math.max(system, MAX_SCALE));
             tracked.put(res, Boolean.TRUE);
             Configuration current = res.getConfiguration();
             if (Math.abs(current.fontScale - target) < 0.001f) return;
@@ -143,7 +150,7 @@ final class FontScale {
             res.updateConfiguration(next, res.getDisplayMetrics());
         } catch (Throwable t) {
             failed = true;
-            Log.w(TAG, "Text size stopped: " + t);
+            Health.report(FEATURE, t);
         }
     }
 }

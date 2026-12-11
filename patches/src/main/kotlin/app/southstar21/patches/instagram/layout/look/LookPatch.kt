@@ -6,9 +6,11 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
-import app.southstar21.patches.instagram.misc.extension.markPatchIncluded
 import app.southstar21.patches.instagram.misc.extension.sharedExtensionPatch
 import app.southstar21.patches.instagram.shared.Constants.COMPATIBILITY_INSTAGRAM
+import app.southstar21.patches.instagram.shared.isOwnCode
+import app.southstar21.util.markExtensionIncluded
+import app.southstar21.util.optionalHook
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -27,6 +29,9 @@ private const val EXTENSION_CLASS =
     "Lapp/southstar21/extension/instagram/look/LookPatch;"
 private const val POST_GLOW = "Lapp/southstar21/extension/instagram/look/PostGlow;"
 private const val CODE_COLORS = "Lapp/southstar21/extension/instagram/look/LookCodeColors;"
+
+/** The patch's name, as Look's parts report their optional hooks. */
+internal const val LOOK_PATCH = "Look"
 
 /** True when [ins] shifts the long in [reg] (and [reg] + 1) left. */
 private fun shiftsLong(ins: Instruction, reg: Int): Boolean = when (ins.opcode) {
@@ -210,14 +215,12 @@ private fun BytecodePatchContext.hookGlow(): Int {
         }
     }
     // A carousel coming to rest on a page, so the light follows the page. Optional.
-    try {
+    optionalHook(LOOK_PATCH, "glow carousel pages") {
         ReboundViewPagerScrollStateFingerprint.method.addInstructions(
             0,
             "invoke-static/range { p0 .. p1 }, $POST_GLOW->onPagerState(Landroid/view/View;Ljava/lang/Object;)V",
         )
         count++
-    } catch (e: Exception) {
-        println("Look: glow carousel pages skipped: ${e.message}")
     }
     return count
 }
@@ -282,7 +285,8 @@ val lookPatch = bytecodePatch(
     description = "Gives Instagram one accent color of your choice across its buttons, links and Compose " +
         "screens, and your chat bubbles if you like. Pick a whole look in one tap, or set the font, " +
         "button and picture shapes, spacing, Home header and a glow behind posts yourself. Needs " +
-        "Android 11 or newer, and a restart to apply. Each part is applied once as a screen or post appears.",
+        "Android 11 or newer, and a restart to apply. Each part is applied once as a screen or post appears. " +
+        "Off until you pick a look in the settings.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -302,7 +306,7 @@ val lookPatch = bytecodePatch(
     )
 
     execute {
-        markPatchIncluded(EXTENSION_CLASS)
+        markExtensionIncluded(EXTENSION_CLASS)
 
         // The two indigo literals sit in obfuscated classes, so they are found by value in one
         // pass. Each is only wrapped when exactly one of Instagram's methods holds it.
@@ -314,7 +318,7 @@ val lookPatch = bytecodePatch(
         // Meta's design system themes (Bloks sheets such as Add account) and their blues.
         val dspHits = mutableListOf<Pair<ClassDef, Method>>()
         classDefForEach { classDef ->
-            if (classDef.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+            if (isOwnCode(classDef.type)) return@classDefForEach
             classDef.methods.forEach { method ->
                 if (isIndigoStyle(method)) styleHits += classDef to method
                 if (isIndigoLink(method)) linkHits += classDef to method
@@ -370,11 +374,9 @@ val lookPatch = bytecodePatch(
             "glow" to { hookGlow() },
         )
         for ((name, run) in parts) {
-            try {
+            optionalHook(LOOK_PATCH, name) {
                 val n = run()
                 println("Look: $name wrapped $n literal(s)")
-            } catch (e: Exception) {
-                println("Look: $name skipped: ${e.message}")
             }
         }
     }

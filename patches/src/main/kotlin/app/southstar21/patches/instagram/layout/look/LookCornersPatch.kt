@@ -1,6 +1,7 @@
 package app.southstar21.patches.instagram.layout.look
 
 import app.morphe.patcher.patch.resourcePatch
+import app.southstar21.util.reportHook
 import java.io.File
 import java.math.BigDecimal
 import java.util.logging.Logger
@@ -13,7 +14,7 @@ import java.util.logging.Logger
  * pill). Look changes the first kind at runtime and never the pills. With Look off nothing changes.
  */
 
-private val log = Logger.getLogger("southstar21-look")
+private val log = Logger.getLogger("southstar21/Look")
 
 private const val LOOK_PREFIX = "look_radius_"
 private const val LOOK_BUTTON_PREFIX = "look_radius_btn_"
@@ -220,7 +221,7 @@ internal val lookCornersPatch = resourcePatch {
             }
 
             if (rewriter.created.isEmpty()) {
-                log.info("Look corners: no corner radius found")
+                reportHook(LOOK_PATCH, "corners", false, "no corner radius found")
                 return@execute
             }
             // The dimens go in first: if that fails, no file points at a missing one. They are
@@ -228,7 +229,7 @@ internal val lookCornersPatch = resourcePatch {
             val text = dimensFile.readText()
             val end = text.lastIndexOf("</resources>")
             if (end < 0) {
-                log.warning("Look corners: dimens.xml has no closing tag, nothing changed")
+                reportHook(LOOK_PATCH, "corners", false, "dimens.xml has no closing tag, nothing changed")
                 return@execute
             }
             val items = rewriter.created.entries.sortedBy { it.key }.joinToString("") { (n, v) ->
@@ -245,8 +246,9 @@ internal val lookCornersPatch = resourcePatch {
                     "$pillDrawables drawables pills by name (${rewriter.pillsByName} attributes), " +
                     "$skippedNames drawables left alone by name, ${(System.nanoTime() - started) / 1_000_000} ms",
             )
+            reportHook(LOOK_PATCH, "corners", true)
         } catch (e: Exception) {
-            log.warning("Look corners: not applied: $e")
+            reportHook(LOOK_PATCH, "corners", false, e.toString())
         }
     }
 }

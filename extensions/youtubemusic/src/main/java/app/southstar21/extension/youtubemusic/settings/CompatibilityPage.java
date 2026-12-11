@@ -9,6 +9,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import app.southstar21.extension.shared.settings.Fluid;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.util.List;
 
 import app.southstar21.extension.youtubemusic.compat.Compatibility;
@@ -21,8 +23,8 @@ import app.southstar21.extension.youtubemusic.compat.Compatibility;
  */
 final class CompatibilityPage {
     static final String TITLE = "Compatibility";
-    static final int GREEN = 0xFF34C759;
-    static final int ORANGE = 0xFFFF9F0A;
+    static final int GREEN = SystemColors.GREEN;
+    static final int ORANGE = SystemColors.ORANGE;
 
     private CompatibilityPage() {
     }
@@ -30,7 +32,7 @@ final class CompatibilityPage {
     /** The home's line under "Compatibility". */
     static String summary(List<Compatibility.Clash> active) {
         if (active.isEmpty()) return "Nothing clashes right now";
-        return active.size() == 1 ? "1 Morphe setting clashes" : active.size() + " Morphe settings clash";
+        return active.size() == 1 ? "1 Morphe Patches setting clashes" : active.size() + " Morphe Patches settings clash";
     }
 
     /** The home's icon: a green shield, or an orange warning while something clashes. */
@@ -45,6 +47,8 @@ final class CompatibilityPage {
         List<Compatibility.Clash> all = Compatibility.all();
         List<Compatibility.Clash> active = Compatibility.active();
         boolean clear = active.isEmpty();
+        // A setting turned back on in Morphe Patches' own screen needs no restart for us any more.
+        for (Compatibility.Clash clash : all) if (clash.theirsOn()) menu.restart.forgetRestartNeeded("morphe:" + clash.setting);
 
         LinearLayout list = menu.pageList();
         list.addView(menu.bigTitle(TITLE, "Settings of Morphe Patches' own YouTube Music patches that break these "
@@ -53,13 +57,13 @@ final class CompatibilityPage {
         // Where things stand: green, or orange with a way out.
         LinearLayout status = menu.cardView();
         ImageView statusIcon = new ImageView(activity);
-        statusIcon.setImageDrawable(icon(active, density, 30));
-        LinearLayout statusRow = menu.settingRow(statusIcon, 30, 0);
+        statusIcon.setImageDrawable(icon(active, density, 22));
+        LinearLayout statusRow = menu.settingRow(statusIcon, 22, 0);
         statusRow.setBackground(null);
         String statusLine;
         if (!clear) {
-            statusLine = active.size() == 1 ? "Turn it off here, or in Morphe's settings."
-                    : "Turn them off here, or in Morphe's settings.";
+            statusLine = active.size() == 1 ? "Turn it off here, or in Morphe Patches' settings."
+                    : "Turn them off here, or in Morphe Patches' settings.";
         } else if (Compatibility.morpheInstalled()) {
             statusLine = "None of the settings below is on.";
         } else {
@@ -74,7 +78,7 @@ final class CompatibilityPage {
         if (!clear) {
             View turnAllOff = menu.pillButton("Turn all off", true, () -> {
                 for (Compatibility.Clash clash : active) {
-                    if (Compatibility.turnOff(clash)) menu.markRestartNeeded("morphe:" + clash.setting, clash.setting);
+                    if (Compatibility.turnOff(clash)) menu.restart.markRestartNeeded("morphe:" + clash.setting, clash.setting);
                 }
                 menu.replaceTop();
             });
@@ -91,7 +95,7 @@ final class CompatibilityPage {
             card.addView(clashRow(menu, all.get(i), density));
         }
         list.addView(card);
-        list.addView(menu.footnote("Turning one off here turns it off in Morphe's settings too. Those that need "
+        list.addView(menu.footnote("Turning one off here turns it off in Morphe Patches' settings too. Those that need "
                 + "YouTube Music restarted add to the bar at the bottom. Checked with Morphe Patches 2.5.0 and 2.6.0-dev.4."));
 
         return menu.page("Patches", TITLE, list);
@@ -108,7 +112,7 @@ final class CompatibilityPage {
         LinearLayout row = menu.settingRow(icon, 22, 0);
         row.setGravity(Gravity.TOP);
         row.setBackground(null);
-        row.setPadding(row.getPaddingLeft(), menu.dp(14), row.getPaddingRight(), menu.dp(14));
+        row.setPaddingRelative(row.getPaddingStart(), menu.dp(14), row.getPaddingEnd(), menu.dp(14));
 
         LinearLayout words = new LinearLayout(activity);
         words.setOrientation(LinearLayout.VERTICAL);
@@ -126,7 +130,7 @@ final class CompatibilityPage {
         } else if (!clash.oursInBuild()) {
             state = clash.ours + " isn't in this build";
         } else if (!clash.theirsInBuild()) {
-            state = "Morphe's patch for it isn't in this build";
+            state = "Morphe Patches' patch for it isn't in this build";
         } else if (clash.theirsOn()) {
             state = "On, not clashing right now";
         } else {
@@ -138,14 +142,14 @@ final class CompatibilityPage {
 
         if (on) {
             TextView turnOff = Fluid.button(activity, p, "Turn off", false, () -> {
-                if (Compatibility.turnOff(clash)) menu.markRestartNeeded("morphe:" + clash.setting, clash.setting);
+                if (Compatibility.turnOff(clash)) menu.restart.markRestartNeeded("morphe:" + clash.setting, clash.setting);
                 menu.replaceTop();
             });
             turnOff.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
             turnOff.setBackground(Fluid.pill(p.idle));
             turnOff.setPadding(menu.dp(20), 0, menu.dp(20), 0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    menu.dp(40));
+                    menu.dp(46));
             lp.topMargin = menu.dp(12);
             words.addView(turnOff, lp);
         }

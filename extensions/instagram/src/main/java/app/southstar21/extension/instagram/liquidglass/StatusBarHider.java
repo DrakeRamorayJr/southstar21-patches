@@ -11,12 +11,15 @@ import android.view.WindowManager;
 /**
  * Hides and shows only the status bar for Hide-on-scroll.
  * <p>
- * One hide edge tries, in order: the bar's {@link View#getWindowInsetsController()},
- * the other controller (decor, then the window), {@code SYSTEM_UI_FLAG_FULLSCREEN},
- * then {@code FLAG_FULLSCREEN}. Each step waits {@link #STEP_WAIT_MS} of frame time.
- * The edge is consumed only after {@code hide()} runs on a non-null controller of an
- * attached, focused window. A thrown call cools down for {@link #COOLDOWN_MS} and may
- * try again. Nothing here touches the navigation bar.
+ * One hide edge starts with everything at once: {@code hide()} on the bar's
+ * {@link View#getWindowInsetsController()} (or the decor's, or the window's), with
+ * {@code SYSTEM_UI_FLAG_FULLSCREEN} and {@code FLAG_FULLSCREEN} set alongside. If the status bar
+ * still shows {@link #STEP_WAIT_MS} of frame time later, the other controller hides it too, then
+ * the flags are set again, a step per wait. The edge is consumed only after {@code hide()} runs on
+ * a non-null controller of an attached, focused window. A thrown call cools down for
+ * {@link #COOLDOWN_MS} and may try again. Only the status bar is hidden; the swipe to show it
+ * ({@code setSystemBarsBehavior}, {@code SYSTEM_UI_FLAG_IMMERSIVE_STICKY}) applies to all system
+ * bars, and is put back on release.
  */
 final class StatusBarHider {
     private static final long STEP_WAIT_MS = 250;
@@ -56,12 +59,6 @@ final class StatusBarHider {
     private boolean reassertStopped;
     private long cooldownUntil;
     private boolean releasing;
-    private WindowInsetsController listened;
-    private WindowInsetsController.OnControllableInsetsChangedListener listener;
-
-    boolean hiddenByUs() {
-        return hiddenByUs;
-    }
 
     /**
      * True while the header should keep the last status-bar inset: a hide is in effect
@@ -105,7 +102,6 @@ final class StatusBarHider {
                 return startLegacy(window, bar, attached, focus, now);
             }
             Pick pick = resolve(window, bar);
-            if (pick.chosen != null) watch(pick.chosen);
             if (!attached || !focus || pick.chosen == null) return false;
             hideOn(pick.chosen, bar);
             step = 1;
@@ -179,7 +175,7 @@ final class StatusBarHider {
     /** Undoes every step this edge applied, then shows the status bar. */
     void release(String reason) {
         if (releasing) return;
-        boolean work = hiddenByUs || behaviorChanged || sysUiTouched || addedFullscreenFlag || listened != null;
+        boolean work = hiddenByUs || behaviorChanged || sysUiTouched || addedFullscreenFlag;
         if (!work) return;
         releasing = true;
         boolean visual = hiddenByUs || behaviorChanged || sysUiTouched || addedFullscreenFlag;
@@ -194,7 +190,6 @@ final class StatusBarHider {
                 }
                 showAndRestoreBehavior();
             }
-            unwatch();
         } catch (Throwable t) {
             noteException(t);
         } finally {
@@ -240,7 +235,6 @@ final class StatusBarHider {
             stepSysUi(now);
             return;
         }
-        watch(other);
         hideOn(other, anchor);
     }
 
@@ -412,28 +406,6 @@ final class StatusBarHider {
         sysUiDecor = null;
     }
 
-    private void watch(WindowInsetsController controller) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || controller == null || controller == listened) return;
-        unwatch();
-        WindowInsetsController.OnControllableInsetsChangedListener added = (ignored, typeMask) -> {
-        };
-        controller.addOnControllableInsetsChangedListener(added);
-        listened = controller;
-        listener = added;
-    }
-
-    private void unwatch() {
-        if (listened != null && listener != null) {
-            try {
-                listened.removeOnControllableInsetsChangedListener(listener);
-            } catch (Throwable t) {
-                noteException(t);
-            }
-        }
-        listened = null;
-        listener = null;
-    }
-
     private Boolean readVisible(View bar) {
         if (bar == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
         WindowInsets insets = bar.getRootWindowInsets();
@@ -500,8 +472,6 @@ final class StatusBarHider {
         reassertCount = 0;
         reassertStopped = false;
         cooldownUntil = 0;
-        listened = null;
-        listener = null;
     }
 
     private static final class Pick {

@@ -1,13 +1,13 @@
 package app.southstar21.extension.instagram.look;
 
 import android.content.res.Resources;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 
 import java.util.Map;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Look's Large stories: bigger profile pictures in the Home stories row.
@@ -21,8 +21,9 @@ import java.util.WeakHashMap;
  * scale stays, and a story animation that reads the picture's unscaled size is a little smaller.
  */
 public final class LayoutStories {
-    private static final String TAG = "Look";
-    private static final float FACTOR = 1.2f;
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Large stories");
+    static final float FACTOR = 1.2f;
     /** How far up from the avatar view the tray's container may be. */
     private static final int TRAY_DEPTH = 4;
 
@@ -134,7 +135,7 @@ public final class LayoutStories {
 
     private static void read(View view) {
         state = 1;
-        if (!LookPatch.SETTINGS.isActive() || !LookSettings.largeStories()) return;
+        if (!LookEngine.supported() || !LookPatch.SETTINGS.isActive() || !LookSettings.largeStories()) return;
         Resources r = view.getResources();
         trayId = r.getIdentifier("reels_tray_container", "id", view.getContext().getPackageName());
         if (trayId != 0) state = 2;
@@ -143,7 +144,7 @@ public final class LayoutStories {
     private static void fail(Throwable t) {
         if (state == 1) return;
         state = 1;
-        Log.w(TAG, "Large stories stopped: " + t);
+        Health.report(FEATURE, t);
         // Instagram's size again: the items are measured at it from now on.
         for (View content : SCALED.keySet()) {
             try {

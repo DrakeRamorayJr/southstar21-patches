@@ -100,13 +100,13 @@ public final class Compatibility {
             }
         }
 
-        /** Where to find it: "In Morphe settings > Navigation > Navigation bar". */
+        /** Where to find it: "In Morphe Patches' settings > Navigation > Navigation bar". */
         public String path() {
-            return "In Morphe settings > " + where;
+            return "In Morphe Patches' settings > " + where;
         }
     }
 
-    private static final String GLASS_BAR = "Liquid Glass navigation bar";
+    private static final String GLASS_BAR = "Liquid Glass";
     private static final String NAVIGATION_BAR = "Navigation > Navigation bar";
 
     /** Every known clash, in the order the page lists them. */
@@ -122,7 +122,7 @@ public final class Compatibility {
                 new Clash("glass_navigation_bar", GLASS_BAR_KEY,
                         "Enable glass navigation bar", NAVIGATION_BAR, GLASS_BAR,
                         "Both restyle the same tab bar and undo each other's layout on every frame, which made "
-                                + "YouTube Music stutter. While it's on, the Liquid Glass bar stays off and Morphe's "
+                                + "YouTube Music stutter. While it's on, the Liquid Glass bar stays off and Morphe Patches' "
                                 + "glass bar shows, with its floating mini player instead of the docked album art.",
                         true, glass, always),
                 new Clash("hide_navigation_bar", "morphe_music_hide_navigation_bar",
@@ -132,11 +132,11 @@ public final class Compatibility {
                         true, glass, ourBar),
                 new Clash("glass_miniplayer", "morphe_music_miniplayer_glass",
                         "Enable glass effect", "Player > Miniplayer", GLASS_BAR,
-                        "Morphe's square glass frame is drawn around the round album art docked beside the bar, "
+                        "Morphe Patches' square glass frame is drawn around the round album art docked beside the bar, "
                                 + "and covers its progress ring.",
                         true, glass, ourBar),
                 new Clash("crossfade", "morphe_music_crossfade_enabled",
-                        "Enable crossfade", "Player > Crossfade", "Player tweaks' fades",
+                        "Enable crossfade", "Player > Crossfade", "Player tweaks (fades)",
                         "Both fade between songs. The fade out quiets a song's end before the crossfade starts, and "
                                 + "the fade in lowers both songs while they play together, so the crossfade is "
                                 + "hardly heard. Or set Fade in and Fade out to Off in Player tweaks.",
@@ -176,13 +176,6 @@ public final class Compatibility {
     /** Turns Morphe Patches' side of {@code clash} off. True if YouTube Music needs a restart for it. */
     public static boolean turnOff(Clash clash) {
         return MorpheSettings.reset(clash.key) && clash.restart;
-    }
-
-    /** Turns every clash in {@code clashes} off. True if YouTube Music needs a restart. */
-    public static boolean turnOffAll(List<Clash> clashes) {
-        boolean restart = false;
-        for (Clash clash : clashes) restart |= turnOff(clash);
-        return restart;
     }
 
     /**
@@ -245,8 +238,8 @@ public final class Compatibility {
             if (fresh.isEmpty()) return;
             // Android cuts a toast off after two lines, so it stays short.
             String message = fresh.size() == 1
-                    ? "A Morphe setting now clashes with southstar21 Patches. See Compatibility."
-                    : fresh.size() + " Morphe settings clash with southstar21 Patches. See Compatibility.";
+                    ? "A Morphe Patches setting now clashes with southstar21 Patches. See Compatibility."
+                    : fresh.size() + " Morphe Patches settings clash with southstar21 Patches. See Compatibility.";
             Toast.makeText(context, message, Toast.LENGTH_LONG).show();
         } catch (Throwable t) {
             Log.e(YouTubeMusicHooks.TAG, "Compatibility check failed", t);

@@ -179,7 +179,7 @@ public final class GlassPresets {
     /** What is on, in a few words, for the studio's Glass row. */
     public static String summary() {
         List<String> on = new ArrayList<>();
-        if (LiquidGlassNavBarPatch.SETTINGS.isActive()) on.add("tab bar");
+        if (LiquidGlassNavBarPatch.SETTINGS.isActive() && !LiquidGlassNavBarPatch.solidNow()) on.add("tab bar");
         if (LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.HEADER_BLUR)) on.add("header");
         if (LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.GLASS_SHARE_MENU)
                 || LiquidGlassNavBarPatch.effect(LiquidGlassNavBarPatch.GLASS_COMMENTS)) on.add("sheets");

@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -16,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Look's Spacing: the gap between posts in the Home feed.
@@ -34,7 +34,8 @@ import java.util.WeakHashMap;
  * they are checked again the same way.
  */
 public final class LayoutSpacing {
-    private static final String TAG = "Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Spacing");
     private static final String MAIN_FEED = "com.instagram.common.ui.widget.recyclerview.MainFeedRecyclerView";
     /** Instagram's room under a post's last row, and the height of its gap rows. */
     private static final float GAP_DP = 12f;
@@ -266,7 +267,7 @@ public final class LayoutSpacing {
 
     private static void read(View view) {
         state = OFF;
-        if (!LookPatch.SETTINGS.isActive()) return;
+        if (!LookEngine.supported() || !LookPatch.SETTINGS.isActive()) return;
         int density = LookSettings.DENSITY.get();
         if (density == LookSettings.DENSITY_COMPACT) factor = COMPACT;
         else if (density == LookSettings.DENSITY_ROOMY) factor = ROOMY;
@@ -337,6 +338,6 @@ public final class LayoutSpacing {
         if (state == OFF) return;
         state = OFF;
         APPLIED.clear();
-        Log.w(TAG, "Spacing stopped: " + t);
+        Health.report(FEATURE, t);
     }
 }

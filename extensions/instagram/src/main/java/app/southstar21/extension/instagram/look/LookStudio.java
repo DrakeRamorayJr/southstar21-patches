@@ -1,11 +1,12 @@
 package app.southstar21.extension.instagram.look;
 
+import app.southstar21.extension.instagram.Background;
+
 import android.annotation.SuppressLint;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -15,7 +16,6 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
@@ -24,6 +24,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.os.Build;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -31,11 +32,9 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.Window;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -45,25 +44,30 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.shared.settings.Motion;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import app.southstar21.extension.instagram.compat.Yields;
 import app.southstar21.extension.instagram.liquidglass.GlassPresets;
 import app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch;
 import app.southstar21.extension.instagram.settings.BooleanSetting;
-import app.southstar21.extension.instagram.settings.BottomSheet;
+import app.southstar21.extension.shared.settings.BottomSheet;
 import app.southstar21.extension.instagram.settings.ChoiceSetting;
-import app.southstar21.extension.instagram.settings.ColorWheelView;
-import app.southstar21.extension.instagram.settings.Fluid;
+import app.southstar21.extension.instagram.ui.ColorWheelView;
+import app.southstar21.extension.shared.settings.Fluid;
 import app.southstar21.extension.instagram.settings.IntSetting;
-import app.southstar21.extension.instagram.settings.PatchIcons;
-import app.southstar21.extension.instagram.settings.RestartSplash;
+import app.southstar21.extension.instagram.ui.PatchIcons;
+import app.southstar21.extension.shared.settings.RestartSplash;
 import app.southstar21.extension.instagram.settings.Setting;
-import app.southstar21.extension.instagram.settings.SettingsMenu;
-import app.southstar21.extension.instagram.settings.SpringSwitch;
+import app.southstar21.extension.instagram.ui.StudioBase;
+import app.southstar21.extension.shared.settings.SpringSwitch;
+import app.southstar21.extension.instagram.ui.Restart;
 
 /**
  * The Look studio: previews of Home, Profile and Chat you swipe between, the styles, the
@@ -71,24 +75,24 @@ import app.southstar21.extension.instagram.settings.SpringSwitch;
  * stores it, builds the color table and restarts Instagram (the table is read once, at start).
  * Leaving with changes asks first; leaving without Apply throws the draft away.
  */
-final class LookStudio {
-    private static final String TAG = "Look";
-    private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
-    private static final PathInterpolator GLIDE = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
+final class LookStudio extends StudioBase {
+    private static final String TAG = "southstar21/Look";
     /** How far apart the previews sit, in dp. */
     private static final float STEP_DP = 158f;
     private static final int STAGES = 3;
     private static final String CUSTOM = LookSettings.STYLE.customKey();
+    /** What a section costs the phone, at the end of its heading; the help sheet says what they mean. */
+    private static final String NO_COST = "No cost", SMALL_COST = "Small cost";
+    /** What the heart and icon rows say while the Instagram style is picked: unlike the others, they still apply. */
+    private static final String STYLE_TOO = "Applies in the Instagram style too, in its blue.";
+    /** The switches that still apply in the Instagram style, in Instagram's own blue. */
+    private static final BooleanSetting[] STYLE_TOO_ROWS = {LookSettings.HEART, LookSettings.ICONS};
     /** What the rows that need a style with a color say while the Instagram style is picked. */
     private static final String NEEDS_STYLE = "Needs a style other than Instagram.";
     /** The switches that do nothing in the Instagram style, which keeps Instagram's own colors there. */
     private static final BooleanSetting[] STYLE_ONLY = {LookSettings.RINGS, LookSettings.BUBBLES,
             LookSettings.BADGES};
 
-    private final Activity activity;
-    private final Fluid.Palette p;
-    private final float density;
-    private final Runnable onClose;
     private final Map<String, Integer> stored = new HashMap<>();
     private final Map<String, Integer> draft = new HashMap<>();
     private final List<Setting> settings = new ArrayList<>();
@@ -100,12 +104,9 @@ final class LookStudio {
     private final Typeface[] fonts = new Typeface[LookSettings.FONT_NAMES.length];
     private final boolean[] fontAsked = new boolean[LookSettings.FONT_NAMES.length];
 
-    private Dialog dialog;
-    private FrameLayout root;
-    private ScrollView scroll;
     private LinearLayout list;
     private Fluid.Glass band;
-    private TextView subtitle, apply, stageName, turnOff;
+    private TextView subtitle, stageName, turnOff;
     private LinearLayout dots, styleRow;
     private HorizontalScrollView styles;
     private SpringSwitch master;
@@ -144,14 +145,11 @@ final class LookStudio {
     private int stage;
     /** Whether the previews show night (dark mode) or day. */
     private boolean night;
-    private boolean closing, applying;
+    private boolean applying;
     private Object covered;
 
     private LookStudio(Activity activity, Runnable onClose) {
-        this.activity = activity;
-        this.p = Fluid.Palette.of(activity);
-        this.density = activity.getResources().getDisplayMetrics().density;
-        this.onClose = onClose;
+        super(activity, onClose);
         this.night = p.dark;
         settings.add(LookPatch.SETTINGS.enabled);
         settings.add(LookSettings.STYLE);
@@ -205,10 +203,6 @@ final class LookStudio {
         if (focus != null) studio.root.postDelayed(() -> studio.reveal(focus), 480);
     }
 
-    private int dp(float v) {
-        return Math.round(v * density);
-    }
-
     // region Values
 
     private static int read(Setting s) {
@@ -238,12 +232,9 @@ final class LookStudio {
         return v(s) != 0;
     }
 
-    private List<Setting> changed() {
-        List<Setting> list = new ArrayList<>();
-        for (Setting s : settings) {
-            if (counts(s) && !stored.get(s.key).equals(draft.get(s.key))) list.add(s);
-        }
-        return list;
+    @Override
+    protected List<Setting> changed() {
+        return changedOf(settings, s -> counts(s) && !stored.get(s.key).equals(draft.get(s.key)));
     }
 
     /**
@@ -286,7 +277,8 @@ final class LookStudio {
                 || v(LookSettings.LIGHT) == LookSettings.LIGHT_TINTED;
     }
 
-    private int changes() {
+    @Override
+    protected int changes() {
         // With Look off in the draft the other values do nothing, so only the switch counts, and
         // Instagram's look, which also sends what was stored back to the defaults.
         if (!b(LookPatch.SETTINGS.enabled)) {
@@ -431,72 +423,48 @@ final class LookStudio {
     // region Window
 
     private void show() {
-        dialog = new Dialog(activity, p.dark ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
-            @Override
-            public void onBackPressed() {
-                requestClose();
-            }
-        };
-        root = new FrameLayout(activity);
-        root.setBackgroundColor(p.bg);
+        dialog = newDialog();
+        root = newRoot();
 
-        scroll = new ScrollView(activity);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         list = new LinearLayout(activity);
-        list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll = addScroll(list);
 
         boolean supported = LookEngine.supported();
 
-        // The top: one band of glass under the round buttons.
-        band = new Fluid.Glass(activity, p, Fluid.Glass.BAND);
-        band.setSource(scroll);
-        root.addView(band, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100), Gravity.TOP));
-        FrameLayout top = new FrameLayout(activity);
-        top.addView(Fluid.roundButton(activity, p, Fluid.Icon.BACK, "Back", this::requestClose),
-                new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL));
-        if (supported) {
-            top.addView(Fluid.roundButton(activity, p, Fluid.Icon.RESET, "Reset to defaults", this::resetAll),
-                    new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL));
-        }
-        top.setPadding(dp(14), 0, dp(14), 0);
-        root.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.TOP));
+        band = addBand(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100), Gravity.TOP));
+        // What each thing does, then Reset, as in the Glass studio.
+        FrameLayout top = addTopRow(supported ? this::showHelp : null, supported ? this::resetAll : null);
 
         FrameLayout.LayoutParams barLp = null;
         if (supported) {
             // The bottom: Apply on a floating glass bar.
-            Fluid.Glass bar = new Fluid.Glass(activity, p, Fluid.Glass.BAR);
-            bar.setSource(scroll);
-            bar.setPadding(dp(7), dp(7), dp(7), dp(7));
-            apply = Fluid.text(activity, "Apply", 17, p.sub, Fluid.BOLD);
-            apply.setGravity(Gravity.CENTER);
-            apply.setClickable(true);
-            apply.setFocusable(true);
-            apply.setOnClickListener(v -> {
+            apply = applyText(() -> {
                 if (changes() > 0 && !applying) applySheet();
             });
-            Fluid.press(apply);
-            bar.addView(apply, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
             barLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            barLp.leftMargin = dp(16);
-            barLp.rightMargin = dp(16);
-            root.addView(bar, barLp);
+            barLp.setMarginStart(dp(16));
+            barLp.setMarginEnd(dp(16));
+            addBar(apply, barLp);
         }
 
         FrameLayout.LayoutParams bottomBar = barLp;
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int t = insets.getSystemWindowInsetTop(), b = insets.getSystemWindowInsetBottom();
+            // The bars, a cutout (the sides too, in landscape) and the keyboard while the header
+            // text is typed.
+            Bars bars = Bars.of(insets);
+            int t = bars.top, b = Math.max(bars.bottom, bars.keyboard), l = bars.left, r = bars.right;
             ((FrameLayout.LayoutParams) band.getLayoutParams()).height = t + dp(84);
-            ((FrameLayout.LayoutParams) top.getLayoutParams()).topMargin = t;
-            if (bottomBar != null) bottomBar.bottomMargin = b + dp(18);
-            scroll.setPadding(0, t + dp(54), 0, b + dp(110));
+            FrameLayout.LayoutParams topLp = (FrameLayout.LayoutParams) top.getLayoutParams();
+            topLp.topMargin = t;
+            topLp.leftMargin = l;
+            topLp.rightMargin = r;
+            if (bottomBar != null) {
+                bottomBar.bottomMargin = b + dp(18);
+                bottomBar.leftMargin = l + dp(16);
+                bottomBar.rightMargin = r + dp(16);
+            }
+            scroll.setPadding(l, t + dp(54), r, b + dp(110));
             root.requestLayout();
             return insets.consumeSystemWindowInsets();
         });
@@ -504,23 +472,10 @@ final class LookStudio {
         if (supported) buildContent(list);
         else buildUnsupported(list);
 
-        FrameLayout host = new FrameLayout(activity);
+        host = new FrameLayout(activity);
         host.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        dialog.setContentView(host);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            window.setStatusBarColor(Color.TRANSPARENT);
-            window.setNavigationBarColor(Color.TRANSPARENT);
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setWindowAnimations(0);
-            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | (p.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
-        }
+        fillWindow(true);
         dialog.setOnDismissListener(d -> {
             closing = true;
             cancelReveals();
@@ -538,7 +493,7 @@ final class LookStudio {
         root.setScaleX(0.94f);
         root.setScaleY(0.94f);
         dialog.show();
-        root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(GLIDE)
+        growIn()
                 // Over the whole screen now: the live previews under it pause.
                 // Not if it went with its activity meanwhile: nothing would uncover them then.
                 .withEndAction(() -> {
@@ -560,41 +515,28 @@ final class LookStudio {
         covered = null;
     }
 
-    private void close() {
+    @Override
+    protected void close() {
         if (closing) return;
         closing = true;
         cancelReveals();
         uncover();
-        root.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(220).setInterpolator(EASE)
+        shrinkOut()
                 .withEndAction(() -> {
                     if (dialog.isShowing()) dialog.dismiss();
                 }).start();
     }
 
     /** Closes, first asking about changes that aren't applied yet. */
-    private void requestClose() {
+    @Override
+    protected void requestClose() {
         if (applying) return;
         int count = changes();
         if (count == 0) {
             close();
             return;
         }
-        LinearLayout sheet = BottomSheet.card(activity, p);
-        sheet.addView(BottomSheet.title(activity, p, "Apply your changes?"));
-        sheet.addView(BottomSheet.note(activity, p, count == 1 ? "You changed 1 thing that isn't applied yet."
-                : "You changed " + count + " things that aren't applied yet."));
-        Runnable[] dismiss = new Runnable[1];
-        TextView discard = BottomSheet.plain(activity, p, "Discard", () -> {
-            dismiss[0].run();
-            close();
-        });
-        discard.setTextColor(p.danger);
-        sheet.addView(BottomSheet.buttons(activity, discard,
-                Fluid.button(activity, p, "Apply", true, () -> {
-                    dismiss[0].run();
-                    root.postDelayed(this::applySheet, 320);
-                })));
-        dismiss[0] = BottomSheet.present(activity, sheet, 0.3f, p.dark, false, null);
+        askApply(count, false, null, null);
     }
 
     // endregion
@@ -641,13 +583,20 @@ final class LookStudio {
         ImageView tile = new ImageView(activity);
         tile.setImageDrawable(PatchIcons.tile(LookPatch.SETTINGS, density, 34));
         LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        tileLp.rightMargin = dp(14);
+        tileLp.setMarginEnd(dp(14));
         masterRow.addView(tile, 0, tileLp);
-        masterRow.setPadding(dp(16), masterRow.getPaddingTop(), masterRow.getPaddingRight(),
+        masterRow.setPaddingRelative(dp(16), masterRow.getPaddingTop(), masterRow.getPaddingEnd(),
                 masterRow.getPaddingBottom());
         masterCard.addView(masterRow);
         list.addView(masterCard, cardLp(16));
         rows.put(LookPatch.SETTINGS.enabled, masterCard);
+        View stopped = app.southstar21.extension.instagram.ui.StoppedNote.line(activity, p,
+                LookPatch.SETTINGS.title, 32);
+        if (stopped != null) list.addView(stopped);
+        View status = app.southstar21.extension.instagram.ui.StatusNote.lines(activity, p, LookPatch.SETTINGS.title, 32);
+        if (status != null) list.addView(status);
+        TextView taken = takenNote();
+        if (taken != null) list.addView(taken);
 
         LinearLayout.LayoutParams carouselLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(282));
@@ -657,7 +606,7 @@ final class LookStudio {
 
         looksSection();
 
-        list.addView(heading(LookSettings.STYLE.title, "Free"));
+        list.addView(heading(LookSettings.STYLE.title, NO_COST));
         styles = new HorizontalScrollView(activity);
         styles.setHorizontalScrollBarEnabled(false);
         styles.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -668,7 +617,7 @@ final class LookStudio {
         rows.put(LookSettings.STYLE, styles);
         fillStyles();
 
-        list.addView(heading("Backgrounds", "Free"));
+        list.addView(heading("Backgrounds", NO_COST));
         backgrounds = card();
         darkChoice = choice(LookSettings.DARK, i -> put(LookSettings.DARK, i));
         backgrounds.addView(darkChoice.block);
@@ -690,7 +639,7 @@ final class LookStudio {
         rows.put(LookSettings.TINT, tintReveal.box);
         list.addView(backgrounds, cardLp(0));
 
-        list.addView(heading("Where your color shows", "Free"));
+        list.addView(heading("Where your color shows", NO_COST));
         LinearLayout where = card();
         for (BooleanSetting s : new BooleanSetting[]{LookSettings.RINGS, LookSettings.BUBBLES, LookSettings.BADGES,
                 LookSettings.HEART, LookSettings.ICONS}) {
@@ -698,7 +647,7 @@ final class LookStudio {
         }
         list.addView(where, cardLp(0));
 
-        list.addView(heading("Shapes", "Free"));
+        list.addView(heading("Shapes", NO_COST));
         LinearLayout shapes = card();
         cornerChoice = choice(LookSettings.CORNERS, i -> put(LookSettings.CORNERS, i));
         shapes.addView(cornerChoice.block);
@@ -725,7 +674,7 @@ final class LookStudio {
         typeSection();
         layoutSection();
 
-        list.addView(heading("Glow", "Light"));
+        list.addView(heading("Glow", SMALL_COST));
         glowCard = card();
         glowChoice = choice(LookSettings.GLOW, 11.5f, i -> put(LookSettings.GLOW, i));
         glowCard.addView(glowChoice.block);
@@ -760,7 +709,7 @@ final class LookStudio {
                 glowReveal.startHeight()));
         rows.put(LookSettings.GLOW_STRENGTH, glowReveal.box);
         rows.put(LookSettings.GLOW_SPREAD, glowReveal.box);
-        TextView glowNote = Fluid.text(activity, "Uses 16 points of each picture. Following a video samples it once "
+        TextView glowNote = Fluid.text(activity, "Reads 16 colors from each picture. Following a video reads it once "
                 + "a second. Pauses on Battery Saver.", 13, p.sub, Typeface.DEFAULT);
         glowNote.setPadding(dp(20), dp(10), dp(20), dp(4));
         glowCard.addView(glowNote);
@@ -793,9 +742,67 @@ final class LookStudio {
         return row;
     }
 
+    // region Help
+
+    /** What each part of the studio does, in one sheet. */
+    private static final String[][] HELP = {
+            {"The previews", "Home, a profile and a chat with your draft on them. Swipe or tap one at the "
+                    + "side to switch, and see them by day or by night."},
+            {"Looks", "Whole looks in one tap: each sets the style, backgrounds, shapes, type, layout and "
+                    + "glow, and Glass, Soft, Neon and Calm turn Liquid Glass on too. Change anything after to "
+                    + "make it your own mix."},
+            {"Style", "The color Instagram's blue turns into. Wallpaper takes your phone's accent color, "
+                    + "Custom any color you pick. In the Instagram style, Like heart and Icons still apply, in "
+                    + "Instagram's blue."},
+            {"No cost and Small cost", "What each part costs the phone. No cost parts are set once, as "
+                    + "Instagram starts. Small cost parts draw a little as posts and chats appear; the glow "
+                    + "pauses on Battery Saver."},
+            {"Type", "One font for all of Instagram, and the text size on top of your phone's. Google's "
+                    + "fonts download through Play services."},
+            {"Apply", "Nothing changes in Instagram until you press it, and Instagram restarts to show it. "
+                    + "Reset puts every value back to its default."},
+    };
+
+    private void showHelp() {
+        LinearLayout sheet = BottomSheet.card(activity, p);
+        sheet.addView(BottomSheet.title(activity, p, "What each thing does"));
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(24), dp(4), dp(24), dp(4));
+        for (String[] row : HELP) {
+            TextView name = Fluid.text(activity, row[0], 15, p.text, Fluid.BOLD);
+            name.setPadding(0, dp(14), 0, 0);
+            rows.addView(name);
+            TextView say = Fluid.text(activity, row[1], 14, p.sub, Typeface.DEFAULT);
+            say.setLineSpacing(0, 1.2f);
+            say.setPadding(0, dp(3), 0, 0);
+            rows.addView(say);
+        }
+        ScrollView scroller = new ScrollView(activity);
+        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.addView(rows);
+        int max = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        FrameLayout box = new FrameLayout(activity) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+            }
+        };
+        box.addView(scroller);
+        sheet.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        Runnable[] dismiss = new Runnable[1];
+        sheet.addView(BottomSheet.buttons(activity, Fluid.button(activity, p, "Got it", true,
+                () -> dismiss[0].run())));
+        dismiss[0] = BottomSheet.present(activity, sheet, 0.3f, p.dark, false, null);
+    }
+
+    // endregion
+
     // region Looks
 
-    /** The eight looks as small previews you tap to try, and which one the draft matches. */
+    /** The looks as small previews you tap to try, and which one the draft matches. */
     private void looksSection() {
         LinearLayout head = heading("Looks", "");
         looksStatus = (TextView) head.getChildAt(1);
@@ -899,6 +906,7 @@ final class LookStudio {
             ring.setStroke(on ? dp(2.5f) : Math.max(1, dp(1)), on ? p.accent : p.rim);
             lookCards.get(i).setBackground(ring);
             lookNames.get(i).setTextColor(on ? p.text : p.sub);
+            ((View) lookCards.get(i).getParent()).setSelected(on);
         }
         looksStatus.setText(now >= 0 ? LookPresets.ALL[now].name : "Your own mix");
     }
@@ -938,13 +946,13 @@ final class LookStudio {
     // region Type and layout
 
     private void typeSection() {
-        list.addView(heading("Type", "Free"));
+        list.addView(heading("Type", NO_COST));
         fontCard = card();
         for (int i = 0; i < LookSettings.FONT_NAMES.length; i++) {
             final int index = i;
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(20), dp(11), dp(16), dp(11));
+            row.setPaddingRelative(dp(20), dp(11), dp(16), dp(11));
             row.setMinimumHeight(dp(60));
             LinearLayout words = new LinearLayout(activity);
             words.setOrientation(LinearLayout.VERTICAL);
@@ -975,6 +983,11 @@ final class LookStudio {
             if (fromUser) put(LookSettings.TEXT_SIZE, value);
         });
         fontCard.addView(sliderRow(textSizeSlider, LookSettings.TEXT_SIZE));
+        TextView fontNote = Fluid.text(activity, "Google's fonts download through Play services when they first "
+                + "show here: regular and bold for the previews, the other weights when you apply one.", 13, p.sub,
+                Typeface.DEFAULT);
+        fontNote.setPadding(dp(20), dp(10), dp(20), dp(4));
+        fontCard.addView(fontNote);
         list.addView(fontCard, cardLp(0));
     }
 
@@ -998,8 +1011,9 @@ final class LookStudio {
             fontSamples[i].setTypeface(face);
             fontSamples[i].setText(fontSample(i));
             fontTicks[i].setVisibility(i == chosen ? View.VISIBLE : View.INVISIBLE);
-            ((View) fontNames[i].getParent().getParent()).setContentDescription(LookSettings.FONT_NAMES[i] + " font"
-                    + (i == chosen ? ", chosen" : ""));
+            View row = (View) fontNames[i].getParent().getParent();
+            row.setContentDescription(LookSettings.FONT_NAMES[i] + " font");
+            row.setSelected(i == chosen);
         }
     }
 
@@ -1037,7 +1051,7 @@ final class LookStudio {
     }
 
     private void layoutSection() {
-        list.addView(heading("Layout", "Free"));
+        list.addView(heading("Layout", NO_COST));
         LinearLayout card = card();
         densityChoice = choice(LookSettings.DENSITY, i -> put(LookSettings.DENSITY, i));
         card.addView(densityChoice.block);
@@ -1100,11 +1114,11 @@ final class LookStudio {
     // region Glass
 
     private void glassSection() {
-        list.addView(heading("Glass", "Light"));
+        list.addView(heading("Glass", SMALL_COST));
         LinearLayout card = card();
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), dp(12), dp(16), dp(12));
+        row.setPaddingRelative(dp(20), dp(12), dp(16), dp(12));
         row.setMinimumHeight(dp(56));
         LinearLayout words = new LinearLayout(activity);
         words.setOrientation(LinearLayout.VERTICAL);
@@ -1302,8 +1316,12 @@ final class LookStudio {
             Fluid.setRowSub(row, on ? s.summary : NEEDS_STYLE);
             float alpha = on ? 1f : 0.45f;
             row.animate().cancel();
-            if (animate) row.animate().alpha(alpha).setDuration(220).setInterpolator(EASE).start();
+            if (animate) row.animate().alpha(alpha).setDuration(Motion.BASE).setInterpolator(Motion.EASE).start();
             else row.setAlpha(alpha);
+        }
+        for (BooleanSetting s : STYLE_TOO_ROWS) {
+            LinearLayout row = switchRows.get(s);
+            if (row != null) Fluid.setRowSub(row, on ? s.summary : STYLE_TOO);
         }
     }
 
@@ -1376,8 +1394,8 @@ final class LookStudio {
                 return;
             }
             ValueAnimator grow = ValueAnimator.ofInt(from, to);
-            grow.setDuration(320);
-            grow.setInterpolator(GLIDE);
+            grow.setDuration(Motion.LONG);
+            grow.setInterpolator(Motion.SPRING);
             grow.addUpdateListener(a -> {
                 lp.height = (int) a.getAnimatedValue();
                 box.setLayoutParams(lp);
@@ -1406,8 +1424,28 @@ final class LookStudio {
             });
             anim = grow;
             grow.start();
-            box.animate().alpha(on ? 1f : 0f).setDuration(240).setInterpolator(EASE).start();
+            box.animate().alpha(on ? 1f : 0f).setDuration(240).setInterpolator(Motion.EASE).start();
         }
+    }
+
+    /**
+     * What HushGram or Piko take over from Look right now: the parts Instagram shows theirs of while
+     * their setting is on, whatever is picked here. Null when they take nothing.
+     */
+    private TextView takenNote() {
+        List<Yields.Yield> taken = Yields.takingOverLook();
+        if (taken.isEmpty()) return null;
+        StringBuilder text = new StringBuilder();
+        for (Yields.Yield y : taken) {
+            if (text.length() > 0) text.append('\n');
+            text.append(y.source.title).append("'s ").append(y.theirs).append(" is on, so ").append(y.result)
+                    .append(" in place of Look's ").append(y.lookPart()).append('.');
+        }
+        text.append("\nWhat you pick here for those shows once theirs is off.");
+        TextView note = Fluid.text(activity, text.toString(), 13, p.sub, Typeface.DEFAULT);
+        note.setLineSpacing(0, 1.15f);
+        note.setPadding(dp(32), dp(12), dp(32), 0);
+        return note;
     }
 
     private String masterSub() {
@@ -1420,7 +1458,8 @@ final class LookStudio {
         subtitle.setText(count == 0 ? "One color for all of Instagram" : count + (count == 1 ? " change" : " changes")
                 + " not applied yet");
         if (applying) apply.setText("Applying...");
-        else apply.setText(count == 0 ? "Apply" : "Apply " + count + (count == 1 ? " change" : " changes"));
+        else apply.setText(count == 0 ? "Applied" : "Apply " + count + (count == 1 ? " change" : " changes"));
+        apply.setContentDescription(count == 0 && !applying ? "Applied, nothing to apply" : null);
         apply.setTextColor(count == 0 ? p.sub : Color.WHITE);
         apply.setBackground(Fluid.pill(count == 0 ? p.idle : p.accent));
         // Only while Look is on for real, not just in the draft.
@@ -1503,7 +1542,7 @@ final class LookStudio {
 
             /** The previews follow the finger; past the first or last they give way slowly. */
             private void follow(float x) {
-                float position = startStage - (x - anchorX) / dp(STEP_DP);
+                float position = startStage - dir() * (x - anchorX) / dp(STEP_DP);
                 if (position < 0f) position *= 0.3f;
                 else if (position > STAGES - 1) position = STAGES - 1 + (position - (STAGES - 1)) * 0.3f;
                 layoutFrames(position);
@@ -1522,7 +1561,7 @@ final class LookStudio {
                     velocity.computeCurrentVelocity(1000);
                     float vx = velocity.getXVelocity();
                     if (Math.abs(vx) > dp(350)) {
-                        target = Math.max(0, Math.min(STAGES - 1, startStage + (vx < 0 ? 1 : -1)));
+                        target = Math.max(0, Math.min(STAGES - 1, startStage + (vx * dir() < 0 ? 1 : -1)));
                         if (Math.abs(target - startStage) < Math.abs(nearest - startStage)) target = nearest;
                     }
                 }
@@ -1579,10 +1618,10 @@ final class LookStudio {
             FrameLayout f = frames[i];
             f.setTranslationZ(d == 0 ? dp(4) : 0);
             f.setClickable(Math.abs(d) == 1);
-            float x = d * dp(STEP_DP), scale = frameScale(d), alpha = frameAlpha(d);
+            float x = dir() * d * dp(STEP_DP), scale = frameScale(d), alpha = frameAlpha(d);
             if (animate) {
                 f.animate().translationX(x).scaleX(scale).scaleY(scale).alpha(alpha).setDuration(460)
-                        .setInterpolator(GLIDE).start();
+                        .setInterpolator(Motion.SPRING).start();
             } else {
                 f.setTranslationX(x);
                 f.setScaleX(scale);
@@ -1598,7 +1637,7 @@ final class LookStudio {
             float d = i - position;
             FrameLayout f = frames[i];
             f.animate().cancel();
-            f.setTranslationX(d * dp(STEP_DP));
+            f.setTranslationX(dir() * d * dp(STEP_DP));
             f.setScaleX(frameScale(d));
             f.setScaleY(frameScale(d));
             f.setAlpha(frameAlpha(d));
@@ -1688,7 +1727,11 @@ final class LookStudio {
             TextView name = Fluid.text(activity, LookSettings.STYLE_NAMES[i], 13, p.sub, Fluid.BOLD);
             name.setGravity(Gravity.CENTER_HORIZONTAL);
             name.setPadding(0, dp(8), 0, 0);
-            tile.addView(name);
+            // One line: with large text a long name gets smaller instead of breaking mid-word.
+            name.setMaxLines(1);
+            name.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP);
+            tile.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
             tile.setTag(new Object[]{swatch, name, index});
             tile.setClickable(true);
             tile.setOnClickListener(v -> {
@@ -1719,8 +1762,8 @@ final class LookStudio {
             boolean on = index == style;
             ((Swatch) tag[0]).invalidate();
             ((TextView) tag[1]).setTextColor(on ? p.text : p.sub);
-            styleRow.getChildAt(i).setContentDescription(LookSettings.STYLE_NAMES[index] + " style"
-                    + (on ? ", chosen" : ""));
+            styleRow.getChildAt(i).setContentDescription(LookSettings.STYLE_NAMES[index] + " style");
+            styleRow.getChildAt(i).setSelected(on);
         }
     }
 
@@ -1767,8 +1810,8 @@ final class LookStudio {
         protected void onSizeChanged(int w, int h, int oldW, int oldH) {
             super.onSizeChanged(w, h, oldW, oldH);
             if (!LookSettings.STYLE.isCustom(index)) return;
-            rainbow = new SweepGradient(w / 2f, h / 2f, new int[]{0xFFFF375F, 0xFFFFD60A, 0xFF30D158, 0xFF0A84FF,
-                    0xFFBF5AF2, 0xFFFF375F}, null);
+            rainbow = new SweepGradient(w / 2f, h / 2f, new int[]{SystemColors.PINK, SystemColors.YELLOW, SystemColors.GREEN, SystemColors.BLUE,
+                    SystemColors.PURPLE, SystemColors.PINK}, null);
         }
 
         @Override
@@ -1834,16 +1877,16 @@ final class LookStudio {
             return dp(look == null ? dp : Shapes.previewRadius(look, dp));
         }
 
-        /** A text button's corner: the corners', or the Buttons choice's. */
+        /** A text button's corner: the corners', or the Buttons choice's, as the app works them out. */
         private float br(float dp, float height) {
             if (look == null) return dp(dp);
             switch (look.buttons) {
                 case LookSettings.BUTTONS_ROUNDER:
-                    return Math.max(r(dp), height * 0.4f);
+                    return Math.max(r(dp), dp(Shapes.ROUNDER_DP));
                 case LookSettings.BUTTONS_PILL:
                     return height / 2f;
                 case LookSettings.BUTTONS_SQUARE:
-                    return dp(1.5f);
+                    return dp(Math.min(dp, Shapes.SQUARE_DP));
                 default:
                     return r(dp);
             }
@@ -1865,7 +1908,8 @@ final class LookStudio {
             paint.setColor(accent);
             float rb = Math.min(br(10, bh), bh / 2f);
             canvas.drawRoundRect(rect, rb, rb, paint);
-            words.setTextSize(dp(11));
+            words.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11,
+                    getResources().getDisplayMetrics()));
             words.setColor(colors.onAccent);
             canvas.drawText("Button", rect.centerX(), rect.centerY() + dp(4), words);
             // Chip.
@@ -1932,7 +1976,7 @@ final class LookStudio {
         // It fades out, then the row is as it was.
         root.postDelayed(() -> {
             ValueAnimator fade = ValueAnimator.ofInt(255, 0);
-            fade.setDuration(360);
+            fade.setDuration(Motion.SLOW);
             fade.addUpdateListener(a -> lit.setAlpha((int) a.getAnimatedValue()));
             fade.addListener(new AnimatorListenerAdapter() {
                 @Override
@@ -2054,7 +2098,8 @@ final class LookStudio {
     }
 
     /** Says what Apply does, then stores the draft, builds the table and restarts (or waits for the next start). */
-    private void applySheet() {
+    @Override
+    protected void applySheet() {
         if (applying || changes() == 0) return;
         boolean off = !b(LookPatch.SETTINGS.enabled);
         LinearLayout sheet = BottomSheet.card(activity, p);
@@ -2124,7 +2169,7 @@ final class LookStudio {
             return;
         }
         int font = LookSettings.FONT.get();
-        Thread builder = new Thread(() -> {
+        Background.runLong(() -> {
             // A look's font may not be on the phone yet: get it now, so the restart shows it.
             boolean fontReady = true;
             if (font > LookSettings.FONT_PHONE && font < LookSettings.FONT_FILE) {
@@ -2141,25 +2186,30 @@ final class LookStudio {
                 Log.e(TAG, "Building the look failed", t);
             }
             boolean fontLater = !fontReady;
+            // Without Google's font provider no start will get it either.
+            boolean fontNever = fontLater && !FontFetch.providerUsable(app);
             activity.runOnUiThread(() -> {
-                if (fontLater) {
+                if (fontNever) {
+                    Toast.makeText(app, LookSettings.FONT_NAMES[font] + " can't download on this phone: it needs "
+                            + "Google Play services. Instagram keeps its own font.", Toast.LENGTH_LONG).show();
+                } else if (fontLater) {
                     Toast.makeText(app, LookSettings.FONT_NAMES[font] + " couldn't download yet. It shows from "
                             + "the next start.", Toast.LENGTH_LONG).show();
                 }
                 finishApply(restart, app);
             });
-        }, "look-prepare");
-        builder.start();
+        });
     }
 
     /** After the values are stored and the table built: the restart, or closing until the next start. */
     private void finishApply(boolean restart, Context app) {
+        Background.assertMain("LookStudio.finishApply");
         if (!activity.isDestroyed()) {
-            if (restart) RestartSplash.restart(activity);
+            if (restart) RestartSplash.restart(activity, Restart.SPLASH);
             else close();
         } else if (restart) {
             // The activity went (recreated) meanwhile; the restart was asked for, so do it from the app.
-            SettingsMenu.restartApp(app);
+            Restart.restartApp(app);
         }
     }
 

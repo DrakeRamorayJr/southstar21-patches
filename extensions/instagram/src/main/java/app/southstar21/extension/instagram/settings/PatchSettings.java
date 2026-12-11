@@ -1,5 +1,9 @@
 package app.southstar21.extension.instagram.settings;
 
+import android.text.TextUtils;
+
+import app.southstar21.extension.shared.settings.Icons;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -24,7 +28,7 @@ public final class PatchSettings {
 
     /** Shown in the menu list and on the patch's page. */
     public Icons.Glyph glyph = Icons.Glyph.PATCH;
-    public int color = 0xFF0095F6;
+    public int color = SystemColors.INSTAGRAM_BLUE;
 
     /** Shown behind the "What is this?" link on the patch's page: what it does, and what it's for. */
     public String aboutWhat, aboutWhy;
@@ -152,6 +156,8 @@ public final class PatchSettings {
     public PatchSettings about(String what, String why) {
         this.aboutWhat = what;
         this.aboutWhy = why;
+        // The patch's own switch gets the same words behind its "?".
+        if (!TextUtils.isEmpty(what)) enabled.help = what;
         return this;
     }
 
@@ -253,6 +259,20 @@ public final class PatchSettings {
         for (Setting s : unlisted) if (!all.contains(s)) all.add(s);
         for (Setting s : customizeSettings) if (!all.contains(s)) all.add(s);
         return all;
+    }
+
+    /**
+     * What the patch's row says: Off, On, or "Nothing picked" when it is on but every setting is a
+     * plain switch and none of them is, so it changes nothing yet.
+     */
+    public String stateWord() {
+        if (!enabled.get()) return "Off";
+        List<Setting> inside = pageSettings();
+        if (inside.isEmpty()) return "On";
+        for (Setting s : inside) {
+            if (!(s instanceof BooleanSetting) || ((BooleanSetting) s).get()) return "On";
+        }
+        return "Nothing picked";
     }
 
     /**

@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -16,6 +15,7 @@ import android.widget.ViewAnimator;
 import java.lang.ref.WeakReference;
 import java.util.Calendar;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Look's Home header: a greeting or your own text in the place of the Instagram logo. It uses
@@ -32,7 +32,8 @@ import java.util.WeakHashMap;
  * gets the greeting written back.
  */
 public final class HomeHeader {
-    private static final String TAG = "Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Home header");
 
     private HomeHeader() {
     }
@@ -58,7 +59,8 @@ public final class HomeHeader {
         if (!ready) {
             ready = true;
             try {
-                on = LookPatch.SETTINGS.isActive() && LookSettings.header() != LookSettings.HEADER_LOGO;
+                on = LookEngine.supported() && LookPatch.SETTINGS.isActive()
+                        && LookSettings.header() != LookSettings.HEADER_LOGO;
             } catch (Throwable t) {
                 stop(t);
             }
@@ -67,7 +69,7 @@ public final class HomeHeader {
     }
 
     private static void stop(Throwable t) {
-        if (!failed) Log.w(TAG, "Home header stopped: " + t);
+        Health.report(FEATURE, t);
         failed = true;
     }
 
@@ -265,7 +267,8 @@ public final class HomeHeader {
         return -1;
     }
 
-    private static String greetingText() {
+    /** The greeting for the time of day; the studio's preview shows the same. */
+    static String greetingText() {
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 18 ? "Good afternoon"
                 : "Good evening";

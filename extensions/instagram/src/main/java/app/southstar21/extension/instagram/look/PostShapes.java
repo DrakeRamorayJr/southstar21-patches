@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Look's post shapes: rounded media, posts as cards, and the rows that draw the glow.
@@ -52,7 +53,9 @@ public final class PostShapes {
     private PostShapes() {
     }
 
-    private static final String TAG = "southstar21-look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Rounded posts and cards");
 
     /** A card's inset from the screen's sides, small so Instagram's content keeps its room in the card. */
     static final int SIDE_INSET_DP = 4;
@@ -217,7 +220,7 @@ public final class PostShapes {
 
     private static void fail(Throwable t) {
         if (failed) return;
-        Log.w(TAG, "Post shapes stopped: " + t);
+        Health.report(FEATURE, t);
         failed = true;
         on = false;
         // Put back every row and tile that was changed, so none stays half styled.

@@ -28,7 +28,8 @@ final class LookPreview extends View {
     private static final String[] USERS = {"maya.lens", "the.wanderer", "noor.cooks", "leo_rides"};
     /** The names under the stories, cut short as Instagram does. */
     private static final String[] STORY_NAMES = {"Your story", "maya.lens", "the.wand", "noor.coo", "leo_rides"};
-    private static final String[] TABS = {"home", "search", "add", "reels"};
+    /** Instagram's tab bar as it ships: Home, Reels, Messages, Search, then the profile. */
+    private static final String[] TABS = {"home", "reels", "send", "search"};
     private static final String[] COUNTS = {"248", "12.4K", "381"};
     private static final String[] COUNT_LABELS = {"Posts", "Followers", "Following"};
     private static final String[] HIGHLIGHTS = {"New", "Trips", "Food", "Friends"};
@@ -66,8 +67,8 @@ final class LookPreview extends View {
     private String headerText = "";
     /** The preview is 300 units across for a phone about 390 dp wide. */
     private static final float UNIT_PER_DP = 0.77f;
-    /** A rounded square picture's corner, as a share of its radius (about a third of its width). */
-    private static final float ROUNDED_AVATAR = 0.64f;
+    /** A rounded square picture's corner, as a share of its radius: the app's, a share of its side, doubled. */
+    private static final float ROUNDED_AVATAR = 2 * AvatarShapes.CORNER;
     /** As PostShapes has them: the rows' side inset, the smallest card corner. */
     private static final float SIDE_INSET_DP = PostShapes.SIDE_INSET_DP;
     /** Instagram's room under a post; Spacing scales it. */
@@ -251,11 +252,11 @@ final class LookPreview extends View {
     private float button(float units, float height) {
         switch (values.buttons) {
             case LookSettings.BUTTONS_ROUNDER:
-                return Math.max(corner(units), height * 0.4f);
+                return Math.max(corner(units), units(Shapes.ROUNDER_DP));
             case LookSettings.BUTTONS_PILL:
                 return height / 2f;
             case LookSettings.BUTTONS_SQUARE:
-                return 1.5f;
+                return Math.min(units, units(Shapes.SQUARE_DP));
             default:
                 return corner(units);
         }
@@ -538,7 +539,7 @@ final class LookPreview extends View {
         // Stories. Large stories: bigger pictures, so a little more room before the post.
         boolean large = values.largeStories;
         float shift = large ? 10f : 0f;
-        float cy = 90f + (large ? 5f : 0f), r = large ? 27f : 22f, step = large ? 62f : 56f;
+        float cy = 90f + (large ? 5f : 0f), r = large ? 22f * LayoutStories.FACTOR : 22f, step = large ? 62f : 56f;
         for (int i = 0; i < STORY_NAMES.length; i++) {
             float cx = (large ? 36f : 38f) + i * step;
             if (i > 0) ring(c, cx, cy, r + 4f, 2.2f);
@@ -669,7 +670,7 @@ final class LookPreview extends View {
             sayIn(c, "Instagram", 16f, 42f, 21f, p.text, BOLD);
             return;
         }
-        String s = header == LookSettings.HEADER_GREETING ? "Good morning" : headerText.trim();
+        String s = header == LookSettings.HEADER_GREETING ? HomeHeader.greetingText() : headerText.trim();
         if (s.isEmpty()) {
             // The app keeps the logo while there is no text.
             sayIn(c, "Instagram", 16f, 42f, 21f, p.text, BOLD);

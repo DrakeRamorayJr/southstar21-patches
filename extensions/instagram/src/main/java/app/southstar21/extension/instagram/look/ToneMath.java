@@ -125,13 +125,22 @@ final class ToneMath {
 
     /**
      * {@code color} moved along lightness until it reaches {@code ratio} against {@code bg}: darker on a
-     * light background, lighter on a dark one. Hue and chroma stay.
+     * light background, lighter on a dark one. On a mid background where that way can't reach the
+     * ratio, the other way is tried. Hue and chroma stay.
      */
     static int nudge(int color, int bg, double ratio) {
         if (contrast(color, bg) >= ratio) return color;
+        boolean darker = luminance(bg) > 0.4;
+        int out = nudge(color, bg, ratio, darker);
+        if (contrast(out, bg) >= ratio) return out;
+        int other = nudge(color, bg, ratio, !darker);
+        return contrast(other, bg) >= ratio ? other : out;
+    }
+
+    /** {@code color} moved along lightness one way until it reaches {@code ratio}, or as far as it goes. */
+    private static int nudge(int color, int bg, double ratio, boolean darker) {
         double[] k = lch(color);
         int alpha = color >>> 24;
-        boolean darker = luminance(bg) > 0.4;
         double step = darker ? -0.005 : 0.005;
         double L = k[0];
         int out = color;

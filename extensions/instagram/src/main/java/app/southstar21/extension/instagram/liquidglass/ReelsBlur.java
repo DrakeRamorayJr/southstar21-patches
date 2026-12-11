@@ -20,6 +20,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 
+import app.southstar21.extension.shared.liquidglass.BackdropSampler;
+import app.southstar21.extension.shared.settings.Dims;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -142,13 +144,19 @@ final class ReelsBlur {
     /** Litho views kept wholly mounted (see keepMounted), and the ones to keep this frame. */
     private final WeakHashMap<View, Boolean> heldMounted = new WeakHashMap<>();
     private final ArrayList<View> holdNow = new ArrayList<>();
-    /** Per page, the Litho views holding its caption and seek bar. */
-    private final WeakHashMap<View, View[]> pageLitho = new WeakHashMap<>();
+    /**
+     * Per page, the Litho views holding its caption and seek bar. Held weakly: they sit inside the
+     * page, and a value holding them would keep its own key, so no page was ever let go.
+     */
+    private final WeakHashMap<View, LithoViews> pageLitho = new WeakHashMap<>();
     /** Video containers zoomed to fill their page, put back when the effect stops. */
     private final WeakHashMap<View, Boolean> filled = new WeakHashMap<>();
-    /** Per video layer: the scale and offset last written, and Instagram's own (see instagramsTransform). */
+    /**
+     * Per video layer: the scale and offset last written, Instagram's own (see instagramsTransform),
+     * and the pivot it had before the zoom set one (NaN: none set).
+     */
     private final WeakHashMap<View, float[]> transforms = new WeakHashMap<>();
-    private static final int WRITTEN_SCALE = 0, WRITTEN_TY = 1, BASE_SCALE = 2, BASE_TY = 3;
+    private static final int WRITTEN_SCALE = 0, WRITTEN_TY = 1, BASE_SCALE = 2, BASE_TY = 3, PIVOT_X = 4, PIVOT_Y = 5;
     /** How far Instagram shrinks the reel before the zoom has wholly handed over to it. */
     private static final float HANDOFF_SCALE = 0.15f;
     /**
@@ -177,8 +185,10 @@ final class ReelsBlur {
     private final float[] cardGeometry = new float[4];
     /** The Reels header, and the sheet dimmer kept off (see fadeForSheet). */
     private WeakReference<View> headerView, fadedDimmer, scrimView, fadedScrim;
-    /** The reel's UI and the header, faded while the reel is small (see fadeReelUi). */
-    private final WeakHashMap<View, Boolean> faded = new WeakHashMap<>();
+    /** The reel's UI and the header, faded while the reel is small (see fadeReelUi), with the alpha each had. */
+    private final WeakHashMap<View, Float> faded = new WeakHashMap<>();
+    /** The alpha Instagram last gave the sheet dimmer and the status bar's strip before they were kept off (NaN: untouched). */
+    private float dimmerAlpha = Float.NaN, scrimAlpha = Float.NaN;
     /** How far the reel showing has shrunk, last frame (see smallReel). */
     private float smallBy;
     /** Layers shaped as a card, with the outline each had before. */
@@ -265,7 +275,15 @@ final class ReelsBlur {
 
     /** Whether the ids it needs exist in this Instagram build. */
     boolean usable() {
-        return pagerId != 0 && videoId != 0 && infoId != 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+        return pagerId != 0 && videoId != 0 && infoId != 0;
+    }
+
+    /**
+     * Whether the glass bar's version can run: its frost, zoom and bands need Android 12's blur.
+     * The solid bar's plain strip is only a shade, and runs on any version.
+     */
+    static boolean frostSupported() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
     }
 
     /**
@@ -466,13 +484,15 @@ final class ReelsBlur {
         fade(scrubberHost, by);
     }
 
-    /** Fades {@code view} out by {@code by}, keeping it to put back (see {@link #faded}). */
+    /** Fades {@code view} out by {@code by}, keeping the alpha it had to put back (see {@link #faded}). */
     private void fade(View view, float by) {
         if (view == null) return;
-        if (by <= 0f && !faded.containsKey(view)) return;
-        float alpha = 1f - by;
+        Float own = faded.get(view);
+        if (by <= 0f && own == null) return;
+        if (own == null) own = view.getAlpha();
+        float alpha = own * (1f - Math.min(1f, by));
         if (view.getAlpha() != alpha) view.setAlpha(alpha);
-        if (by > 0f) faded.put(view, Boolean.TRUE);
+        if (by > 0f) faded.put(view, own);
         else faded.remove(view);
     }
 
@@ -493,24 +513,43 @@ final class ReelsBlur {
         if (sheetOpen) {
             View dimmer = dimmer();
             if (dimmer != null) {
-                if (dimmer.getAlpha() != 0f) dimmer.setAlpha(0f);
+                if (fadedDimmer == null || fadedDimmer.get() != dimmer) dimmerAlpha = Float.NaN;
+                // Anything but the 0 set here is Instagram's: the alpha it fades the dimmer to.
+                if (dimmer.getAlpha() != 0f) {
+                    dimmerAlpha = dimmer.getAlpha();
+                    dimmer.setAlpha(0f);
+                }
                 fadedDimmer = new WeakReference<>(dimmer);
             }
             View scrim = statusScrim();
             if (scrim != null) {
-                if (scrim.getAlpha() != 0f) scrim.setAlpha(0f);
+                if (fadedScrim == null || fadedScrim.get() != scrim) scrimAlpha = Float.NaN;
+                if (scrim.getAlpha() != 0f) {
+                    scrimAlpha = scrim.getAlpha();
+                    scrim.setAlpha(0f);
+                }
                 fadedScrim = new WeakReference<>(scrim);
             }
             return;
         }
+        restoreSheetFades(false);
+    }
+
+    /**
+     * Gives the sheet's dimmer and the status bar's strip back the alpha Instagram last gave them.
+     * The dimmer waits until it's out of sight, unless {@code now}.
+     */
+    private void restoreSheetFades(boolean now) {
         View dimmer = fadedDimmer != null ? fadedDimmer.get() : null;
-        if (dimmer != null && dimmer.isShown()) return;
-        if (dimmer != null) dimmer.setAlpha(1f);
+        if (dimmer != null && dimmer.isShown() && !now) return;
+        if (dimmer != null && !Float.isNaN(dimmerAlpha) && dimmer.getAlpha() == 0f) dimmer.setAlpha(dimmerAlpha);
         fadedDimmer = null;
+        dimmerAlpha = Float.NaN;
         // The status bar's dim goes with the sheet's, so it can't flash dark either.
         View scrim = fadedScrim != null ? fadedScrim.get() : null;
-        if (scrim != null) scrim.setAlpha(1f);
+        if (scrim != null && !Float.isNaN(scrimAlpha) && scrim.getAlpha() == 0f) scrim.setAlpha(scrimAlpha);
         fadedScrim = null;
+        scrimAlpha = Float.NaN;
     }
 
     /**
@@ -667,8 +706,8 @@ final class ReelsBlur {
             if (s < 1f) handoff = Math.max(handoff, smooth(Math.min(1f, (1f - s) / HANDOFF_SCALE)));
         }
         // Instagram leaves this sheet's reel full size: shrink it into a card of its own.
-        int cardTop = pagerTop + Math.round(CARD_TOP_DP * density);
-        int room = sheetTop - Math.round(CARD_BOTTOM_DP * density) - cardTop;
+        int cardTop = pagerTop + Dims.dp(density, CARD_TOP_DP);
+        int room = sheetTop - Dims.dp(density, CARD_BOTTOM_DP) - cardTop;
         boolean card = carousel == null && handoff == 0f && sheetTop >= 0 && resting
                 && container != null && container.getHeight() > 0 && room < container.getHeight();
         if (card) {
@@ -907,7 +946,9 @@ final class ReelsBlur {
     private float[] instagramsTransform(View layer) {
         float[] own = transforms.get(layer);
         if (own == null) {
-            own = new float[]{Float.NaN, Float.NaN, 1f, 0f};
+            boolean pivot = layer.isPivotSet();
+            own = new float[]{Float.NaN, Float.NaN, 1f, 0f,
+                    pivot ? layer.getPivotX() : Float.NaN, pivot ? layer.getPivotY() : Float.NaN};
             transforms.put(layer, own);
         }
         float scale = layer.getScaleX();
@@ -1191,7 +1232,8 @@ final class ReelsBlur {
 
     /** Adds the Litho views holding {@code page}'s caption and seek bar to {@code out}. */
     private void addLitho(ViewGroup page, List<View> out) {
-        View[] found = pageLitho.get(page);
+        LithoViews kept = pageLitho.get(page);
+        View[] found = kept != null ? kept.get() : null;
         if (found == null || found[0] == null && found[1] == null || !inPage(found, page)) {
             View info = infoId != 0 ? page.findViewById(infoId) : null;
             View scrubber = scrubberId != 0 ? page.findViewById(scrubberId) : null;
@@ -1202,10 +1244,24 @@ final class ReelsBlur {
             // Not kept: the caption's own Litho view is looked for again until it mounts.
             if (fallback) caption = lithoAbove(page.findViewById(videoId), page);
             found = new View[]{caption, lithoAbove(scrubber, page)};
-            if (!fallback) pageLitho.put(page, found);
+            if (!fallback) pageLitho.put(page, new LithoViews(found));
         }
         for (View v : found) {
             if (v != null && !out.contains(v)) out.add(v);
+        }
+    }
+
+    /** A page's caption and seek bar Litho views, held weakly (see {@link #pageLitho}). */
+    private static final class LithoViews {
+        private final WeakReference<View> caption, seekBar;
+
+        LithoViews(View[] views) {
+            caption = new WeakReference<>(views[0]);
+            seekBar = new WeakReference<>(views[1]);
+        }
+
+        View[] get() {
+            return new View[]{caption.get(), seekBar.get()};
         }
     }
 
@@ -1235,46 +1291,120 @@ final class ReelsBlur {
         keepMounted(java.util.Collections.emptyList());
         if (!active) return;
         active = false;
-        for (View v : lifted.keySet()) {
-            if (v != null) v.setScrollY(0);
+        putBack(false);
+    }
+
+    /**
+     * Puts back everything it changed and takes what it draws off the screen, for good: the bar's
+     * controller drops it when it fails. Each part on its own, so one that fails can't leave the
+     * others' changes on screen (zoomed reels, lifted captions, a stretched comment bar, pages
+     * kept from being recycled, the dimmer kept off).
+     */
+    void release() {
+        smallBy = 0f;
+        active = false;
+        attempt(this::restoreCommentBar);
+        attempt(() -> keepMounted(java.util.Collections.emptyList()));
+        putBack(true);
+        attempt(() -> {
+            for (java.util.Map.Entry<View, Strip> e : strips.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) e.getKey().getOverlay().remove(e.getValue());
+            }
+            strips.clear();
+        });
+        attempt(() -> {
+            View host = topHost != null ? topHost.get() : null;
+            if (host != null && topBand != null) host.getOverlay().remove(topBand);
+            topHost = null;
+        });
+        attempt(() -> {
+            View host = sheetBandHost != null ? sheetBandHost.get() : null;
+            if (host != null && sheetBand != null) host.getOverlay().remove(sheetBand);
+            sheetBandHost = null;
+        });
+        pageLitho.clear();
+    }
+
+    private static void attempt(Runnable part) {
+        try {
+            part.run();
+        } catch (Throwable t) {
+            android.util.Log.w(LiquidGlassNavBarPatch.TAG, "Could not put back part of Reels", t);
         }
-        lifted.clear();
-        for (View v : shifted.keySet()) {
-            if (v != null) v.setTranslationY(0f);
-        }
-        shifted.clear();
-        shiftedHost.clear();
-        pageSettle.clear();
-        unclipAll();
-        for (View v : filled.keySet()) {
-            if (v != null) {
-                // A reel Instagram has shrunk above a sheet goes back to how Instagram has it.
+    }
+
+    /**
+     * Puts back what the effect changed on the reels.
+     *
+     * @param now the sheet's dimmer too, even while it shows (see {@link #restoreSheetFades})
+     */
+    private void putBack(boolean now) {
+        attempt(() -> {
+            for (View v : lifted.keySet()) {
+                if (v != null) v.setScrollY(0);
+            }
+            lifted.clear();
+        });
+        attempt(() -> {
+            for (View v : shifted.keySet()) {
+                if (v != null) v.setTranslationY(0f);
+            }
+            shifted.clear();
+            shiftedHost.clear();
+            pageSettle.clear();
+        });
+        attempt(this::unclipAll);
+        attempt(() -> {
+            for (View v : filled.keySet()) {
+                if (v == null) continue;
+                // A reel Instagram has shrunk above a sheet goes back to how Instagram has it,
+                // pivot and all (it shrinks from the same one).
                 float[] own = transforms.get(v);
                 boolean shrunk = own != null && own[BASE_SCALE] < 1f;
                 v.setScaleX(shrunk ? own[BASE_SCALE] : 1f);
                 v.setScaleY(shrunk ? own[BASE_SCALE] : 1f);
                 v.setTranslationY(shrunk ? own[BASE_TY] : 0f);
+                if (!shrunk && own != null) {
+                    if (Float.isNaN(own[PIVOT_X])) {
+                        v.resetPivot();
+                    } else {
+                        v.setPivotX(own[PIVOT_X]);
+                        v.setPivotY(own[PIVOT_Y]);
+                    }
+                }
             }
-        }
-        filled.clear();
-        transforms.clear();
-        for (View v : new ArrayList<>(cardOutlines.keySet())) {
-            if (v != null) dropCardOutline(v);
-        }
-        cardOutlines.clear();
-        fadeForSheet(0f, false);
-        for (View v : faded.keySet()) {
-            if (v != null) v.setAlpha(1f);
-        }
-        faded.clear();
-        View owner = backdropOwner != null ? backdropOwner.get() : null;
-        if (owner != null && owner.getBackground() == backdrop) owner.setBackground(null);
-        backdropOwner = null;
-        if (sheetBand != null) sheetBand.hide();
-        for (Strip strip : strips.values()) {
-            if (strip != null) strip.hide();
-        }
-        if (topBand != null) topBand.hide();
+            filled.clear();
+            transforms.clear();
+        });
+        attempt(() -> {
+            for (View v : new ArrayList<>(cardOutlines.keySet())) {
+                if (v != null) dropCardOutline(v);
+            }
+            cardOutlines.clear();
+        });
+        attempt(() -> {
+            View header = headerView != null ? headerView.get() : null;
+            if (header != null) fade(header, 0f);
+        });
+        attempt(() -> restoreSheetFades(now));
+        attempt(() -> {
+            for (java.util.Map.Entry<View, Float> e : faded.entrySet()) {
+                if (e.getKey() != null) e.getKey().setAlpha(e.getValue());
+            }
+            faded.clear();
+        });
+        attempt(() -> {
+            View owner = backdropOwner != null ? backdropOwner.get() : null;
+            if (owner != null && owner.getBackground() == backdrop) owner.setBackground(null);
+            backdropOwner = null;
+        });
+        attempt(() -> {
+            if (sheetBand != null) sheetBand.hide();
+            for (Strip strip : strips.values()) {
+                if (strip != null) strip.hide();
+            }
+            if (topBand != null) topBand.hide();
+        });
     }
 
     /**
@@ -1353,7 +1483,7 @@ final class ReelsBlur {
                 // out to a flat grey over bright reels.
                 fieldGlass = new GradientDrawable();
                 fieldGlass.setColor(0x38000000);
-                fieldGlass.setStroke(Math.max(1, Math.round(0.8f * density)), 0x2EFFFFFF);
+                fieldGlass.setStroke(Math.max(1, Dims.dp(density, 0.8f)), 0x2EFFFFFF);
             }
             // Only on a change: setCornerRadius always invalidates, and from onPreDraw that asked
             // for another frame every frame, so the window never stopped drawing.
@@ -1368,8 +1498,8 @@ final class ReelsBlur {
             }
             field.getLocationInWindow(other);
             keptFieldTop = other[1];
-            captionTop = other[1] - Math.round(FOOTER_CAPTION_ABOVE_DP * density);
-            return keep(other[1] - Math.round(FOOTER_STRIP_ABOVE_DP * density));
+            captionTop = other[1] - Dims.dp(density, FOOTER_CAPTION_ABOVE_DP);
+            return keep(other[1] - Dims.dp(density, FOOTER_STRIP_ABOVE_DP));
         }
         footer.getLocationInWindow(other);
         keptFieldTop = other[1];
@@ -1554,8 +1684,9 @@ final class ReelsBlur {
 
     /** A page's frosted bottom strip, drawn in its video layout's overlay. */
     private final class Strip extends Drawable {
-        private final RenderNode backdrop = new RenderNode("ReelsBlurBackdrop");
-        private final RenderNode[] levels = new RenderNode[RADII_DP.length];
+        /** Made on the first frosted frame: the solid bar's shade needs neither (nor Android 10). */
+        private RenderNode backdrop;
+        private RenderNode[] levels;
         private final Paint tint = new Paint();
         /** The solid bar's strip: no video, only a shade (see {@link #drawShade}). */
         private final Paint shade = new Paint();
@@ -1567,11 +1698,7 @@ final class ReelsBlur {
         private float frostFor = Float.NaN, milkFor = Float.NaN;
         private boolean underBarFor;
         private float shadeFromFor = -1f;
-        private final int pad = Math.round(PAD_DP * density);
-
-        Strip() {
-            for (int i = 0; i < levels.length; i++) levels[i] = new RenderNode("ReelsBlurLevel" + i);
-        }
+        private final int pad = Dims.dp(density, PAD_DP);
 
         void update(View page, View video, int height, boolean plain) {
             this.video = new WeakReference<>(video);
@@ -1595,12 +1722,16 @@ final class ReelsBlur {
             // rate, a paused reel too. A shade doesn't change with the video.
             boolean changed = moved || video.isDirty() || frostFor != frost || milkFor != milk || underBarFor != underBar
                     || shadeFromFor != shadeFrom;
-            if (!plain && changed && page.getGlobalVisibleRect(visible)) invalidateSelf();
+            // The shade only when it moved (the bar shrinking or hiding, a sheet): nothing else
+            // redraws the video layout under a paused reel.
+            if ((plain ? moved : changed) && page.getGlobalVisibleRect(visible)) invalidateSelf();
         }
 
         void hide() {
             video = null;
+            if (getBounds().isEmpty()) return;
             setBounds(0, 0, 0, 0);
+            invalidateSelf();
         }
 
         @Override
@@ -1614,7 +1745,12 @@ final class ReelsBlur {
                 drawShade(canvas, b);
                 return;
             }
-            if (!canvas.isHardwareAccelerated()) return;
+            if (!canvas.isHardwareAccelerated() || !frostSupported()) return;
+            if (backdrop == null) {
+                backdrop = new RenderNode("ReelsBlurBackdrop");
+                levels = new RenderNode[RADII_DP.length];
+                for (int i = 0; i < levels.length; i++) levels[i] = new RenderNode("ReelsBlurLevel" + i);
+            }
             updateMasks(h);
             if (frostFor != frost || effectsFor != maskVersion) {
                 frostFor = frost;

@@ -2,6 +2,7 @@ package app.southstar21.extension.instagram.look;
 
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import app.southstar21.extension.shared.settings.ColorMath;
 
 /**
  * A soft light around a rectangle, in the colors of the 16 points {@link PostGlow#sample} read from
@@ -82,9 +83,9 @@ final class GlowHalo {
         float tx = smooth(fx - x0), ty = smooth(fy - y0);
         int a = SATURATED[y0 * GRID + x0], b = SATURATED[y0 * GRID + x0 + 1];
         int c = SATURATED[(y0 + 1) * GRID + x0], d = SATURATED[(y0 + 1) * GRID + x0 + 1];
-        int r = mix(mix(Color.red(a), Color.red(b), tx), mix(Color.red(c), Color.red(d), tx), ty);
-        int g = mix(mix(Color.green(a), Color.green(b), tx), mix(Color.green(c), Color.green(d), tx), ty);
-        int bl = mix(mix(Color.blue(a), Color.blue(b), tx), mix(Color.blue(c), Color.blue(d), tx), ty);
+        int r = ColorMath.mixInt(ColorMath.mixInt(Color.red(a), Color.red(b), tx), ColorMath.mixInt(Color.red(c), Color.red(d), tx), ty);
+        int g = ColorMath.mixInt(ColorMath.mixInt(Color.green(a), Color.green(b), tx), ColorMath.mixInt(Color.green(c), Color.green(d), tx), ty);
+        int bl = ColorMath.mixInt(ColorMath.mixInt(Color.blue(a), Color.blue(b), tx), ColorMath.mixInt(Color.blue(c), Color.blue(d), tx), ty);
         return (r << 16) | (g << 8) | bl;
     }
 
@@ -133,9 +134,5 @@ final class GlowHalo {
     private static float smooth(float x) {
         float t = Math.max(0, Math.min(1, x));
         return t * t * (3 - 2 * t);
-    }
-
-    private static int mix(int a, int b, float t) {
-        return Math.round(a + (b - a) * t);
     }
 }

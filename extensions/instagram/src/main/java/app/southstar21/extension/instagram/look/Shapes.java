@@ -3,11 +3,11 @@ package app.southstar21.extension.instagram.look;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.util.Log;
 import android.util.TypedValue;
 
 import java.util.ArrayList;
 import java.util.List;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Works out the corner radii Look puts in the table for Corners and Buttons, the radii of the text
@@ -58,8 +58,8 @@ public final class Shapes {
     private static final float ROUND_EXTRA_FROM_DP = 12f;
     private static final float MAX_DP = 60f;
     private static final float PILL_FROM_DP = 99f;
-    private static final float SQUARE_DP = 2f;
-    private static final float ROUNDER_DP = 12f;
+    static final float SQUARE_DP = 2f;
+    static final float ROUNDER_DP = 12f;
     /** Far past half of any button's height, which is where a corner stops being a corner. */
     private static final float BUTTON_PILL_DP = 200f;
 
@@ -169,13 +169,22 @@ public final class Shapes {
     }
 
     /* The code-drawn text buttons: the patch sends their drawRoundRect here. */
-    private static final String TAG = "southstar21-look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Button shapes");
     /** 0 not read yet, 1 nothing to change (Instagram's corners and buttons), 2 Look's shapes. */
     private static volatile int buttonMode;
     private static volatile boolean buttonsFailed;
     private static int buttons;
     private static int corners;
     private static float density;
+
+    /**
+     * From Application.onCreate: reads Buttons and Corners now, as the table is, so a code-drawn
+     * button first drawn after a change and "Restart later" keeps the shape of the table's buttons.
+     */
+    static void readButtonsAtStart() {
+        buttonMode();
+    }
 
     private static int buttonMode() {
         int m = buttonMode;
@@ -193,7 +202,7 @@ public final class Shapes {
                 }
             } catch (Throwable t) {
                 buttonsFailed = true;
-                Log.w(TAG, "Button shapes stopped: " + t);
+                Health.report(FEATURE, t);
             }
             buttonMode = m;
         }
@@ -239,7 +248,7 @@ public final class Shapes {
             }
         } catch (Throwable t) {
             buttonsFailed = true;
-            Log.w(TAG, "Button shapes stopped: " + t);
+            Health.report(FEATURE, t);
         }
         drawable.setCornerRadius(radius);
     }
@@ -253,7 +262,7 @@ public final class Shapes {
             }
         } catch (Throwable t) {
             buttonsFailed = true;
-            Log.w(TAG, "Button shapes stopped: " + t);
+            Health.report(FEATURE, t);
         }
         canvas.drawRoundRect(rect, rx, ry, paint);
     }

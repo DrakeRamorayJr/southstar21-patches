@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
+import app.southstar21.extension.instagram.BuildConfig;
 import app.southstar21.extension.instagram.InstagramHooks;
 import app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch;
 import app.southstar21.extension.instagram.settings.Settings;
@@ -31,6 +32,12 @@ public final class Compatibility {
     private static final String SEEN_KEY = "compat_hushgram_seen";
     private static final long TOAST_DELAY_MS = 2500;
 
+    /** The Instagram release these patches target, from the patches' one place for it: "457". */
+    private static final String PATCHED_RELEASE = BuildConfig.INSTAGRAM_VERSION.split("\\.")[0];
+    /** The Instagram build Piko 3.12.0 was tested on, and the release it supports. */
+    private static final String PIKO_TESTED_ON = "456.1";
+    private static final String PIKO_RELEASE = PIKO_TESTED_ON.split("\\.")[0];
+
     private static boolean checkedThisRun;
 
     private Compatibility() {
@@ -38,10 +45,10 @@ public final class Compatibility {
 
     /** The other patch sets people combine with these. */
     public enum Source {
-        HUSHGRAM("HushGram", "Tested with HushGram 0.0.24 on Instagram 457.",
-                "Its settings also open from the top of Instagram's Settings and activity."),
-        PIKO("Piko", "Tested with Piko 3.12.0 on Instagram 456.1.",
-                "Its settings also open from Instagram's Settings and activity.");
+        HUSHGRAM("HushGram", "Tested with HushGram 0.0.24 on Instagram " + PATCHED_RELEASE + ".",
+                "Its settings open from the top of Instagram's Settings and activity."),
+        PIKO("Piko", "Tested with Piko 3.12.0 on Instagram " + PIKO_TESTED_ON + ".",
+                "Its settings open from Instagram's Settings and activity.");
 
         public final String title;
         /** Which versions the list was made with. */
@@ -124,6 +131,15 @@ public final class Compatibility {
                 return false;
             }
         }
+
+        /** Whether their setting is on, ours on or not. */
+        boolean theirsOn() {
+            try {
+                return theirsOn.getAsBoolean();
+            } catch (Throwable t) {
+                return false;
+            }
+        }
     }
 
     /**
@@ -185,22 +201,24 @@ public final class Compatibility {
                         "Hide the tab bar on Reels", "Tab bar", NAVIGATION_BAR,
                         "On Reels the bar doesn't slide all the way off: a strip of it stays at the bottom of "
                                 + "the screen.",
-                        "Blur under Reels keeps working while the bar is slid off. The strip left behind "
+                        "Reels glass keeps working while the bar is slid off. The strip left behind "
                                 + "can't be fixed from our side.",
                         true,
-                        () -> !"NEVER".equals(HushGram.string("hushgram_glass_tab_bar_reels_hide", "NEVER")),
+                        () -> HushGram.inBuild("glassTabBar")
+                                && !"NEVER".equals(HushGram.string("hushgram_glass_tab_bar_reels_hide", "NEVER")),
                         bar),
                 new Clash(h, "blur_reel_bars", "hushgram_blur_reel_bars",
-                        "Blur the bars around a reel", "Liquid glass", NAVIGATION_BAR,
+                        "Blur the bars around a reel", "Liquid glass", "Liquid Glass > Reels glass",
                         "On Reels the bar turns white and its icons disappear.",
-                        "With Blur under Reels on, ours blurs that part of the reel and keeps the bar right, "
-                                + "so it only clashes with Blur under Reels off.",
+                        "With Reels glass on, ours blurs that part of the reel and keeps the bar right, "
+                                + "so it only clashes with Reels glass off. Keeping HushGram's turns Blur "
+                                + "under Reels on.",
                         false,
                         () -> HushGram.inBuild("reelBlurBars") && HushGram.bool("hushgram_blur_reel_bars", false),
                         () -> LiquidGlassNavBarPatch.barActive() && !LiquidGlassNavBarPatch.reelsBlurActive()),
                 new Clash(h, "fit_reel", "hushgram_fit_reel_screen",
-                        "Show the whole reel", "Reels", "Liquid Glass > Blur under Reels",
-                        "Does nothing: Blur under Reels zooms every reel to fill the screen.",
+                        "Show the whole reel", "Reels", "Liquid Glass > Reels glass",
+                        "Does nothing: Reels glass zooms every reel to fill the screen.",
                         "The two want opposite things, so turn off one of them.",
                         false,
                         () -> HushGram.inBuild("fullScreenBars") && HushGram.bool("hushgram_fit_reel_screen", false),
@@ -231,9 +249,10 @@ public final class Compatibility {
                         "HushGram refused to patch next to Disable Reels.",
                         "Fixed: Disable Reels filters Explore at another step. Both patch in either order."),
                 new Note(p, "Instagram version", "All patches",
-                        "Piko supports Instagram 456, these patches 457. On 457 Piko's Add settings fails, "
+                        "Piko supports Instagram " + PIKO_RELEASE + ", these patches " + PATCHED_RELEASE + ". On "
+                                + PATCHED_RELEASE + " Piko's Add settings fails, "
                                 + "even without these patches, and every Piko patch with it.",
-                        "On 456 both patch together, in either order, and nothing clashes."),
+                        "On " + PIKO_RELEASE + " both patch together, in either order, and nothing clashes."),
                 new Note(p, "Custom emoji font", NAVIGATION_BAR,
                         "Piko's font patch refused to patch next to the Navigation bar's preview.",
                         "Fixed: the preview leaves alone what Piko counts. Both patch in either order.")
@@ -263,6 +282,13 @@ public final class Compatibility {
     static boolean glassTabBarClash() {
         if (!HushGram.installed() || HushGram.paused()) return false;
         for (Clash clash : all()) if (clash.id.equals(GLASS_TAB_BAR)) return clash.active();
+        return false;
+    }
+
+    /** Whether HushGram's Glass tab bar itself is on, whether or not ours is. */
+    static boolean glassTabBarOn() {
+        if (!HushGram.installed() || HushGram.paused()) return false;
+        for (Clash clash : all()) if (clash.id.equals(GLASS_TAB_BAR)) return clash.theirsOn();
         return false;
     }
 
@@ -335,11 +361,6 @@ public final class Compatibility {
         }
     }
 
-    /** HushGram paused or in safe mode, so none of its settings can clash. */
-    public static boolean hushGramPaused() {
-        return Source.HUSHGRAM.paused();
-    }
-
     /** The clashes of {@code source} that are on right now. Empty without it, or while it's paused. */
     public static List<Clash> active(Source source) {
         if (!source.installed() || source.paused()) return Collections.emptyList();
@@ -360,15 +381,12 @@ public final class Compatibility {
      * restart for it to take effect.
      */
     public static boolean turnOff(Clash clash) {
-        boolean done = clash.source == Source.HUSHGRAM ? HushGram.reset(clash.key) : Piko.turnOff(clash.key);
-        return done && clash.restart;
+        return switchOff(clash) && clash.restart;
     }
 
-    /** Turns every clash in {@code clashes} off. True if Instagram needs a restart. */
-    public static boolean turnOffAll(List<Clash> clashes) {
-        boolean restart = false;
-        for (Clash clash : clashes) restart |= turnOff(clash);
-        return restart;
+    /** Turns {@code clash}'s setting off, through its own settings. False if that didn't work. */
+    static boolean switchOff(Clash clash) {
+        return clash.source == Source.HUSHGRAM ? HushGram.reset(clash.key) : Piko.turnOff(clash.key);
     }
 
     /** Opens {@code source}'s settings. False if it couldn't. */

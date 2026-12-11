@@ -23,6 +23,7 @@ import java.util.WeakHashMap;
  * stay as Instagram has them there, light over the video.
  */
 public final class TabIcons {
+    private static final String TAG = "southstar21/Look";
     private static final String PKG = "com.instagram.android";
     /** How often to look again for the tab bar while it is missing. */
     private static final long LOOKUP_MS = 1000;
@@ -36,18 +37,24 @@ public final class TabIcons {
         try {
             if (!LookEngine.supported() || !LookPatch.SETTINGS.isActive() || !LookSettings.icons()) return;
             if (watched.containsKey(activity)) return;
-            Resources res = activity.getResources();
-            int bar = res.getIdentifier("tab_bar", "id", PKG);
-            int icon = res.getIdentifier("tab_icon", "id", PKG);
-            int reels = res.getIdentifier("clips_tab", "id", PKG);
-            int color = res.getIdentifier("igds_primary_icon", "color", PKG);
+            int bar = id(activity, "tab_bar", "id");
+            int icon = id(activity, "tab_icon", "id");
+            int reels = id(activity, "clips_tab", "id");
+            int color = id(activity, "igds_primary_icon", "color");
             if (bar == 0 || icon == 0 || color == 0) return;
             watched.put(activity, Boolean.TRUE);
             View decor = activity.getWindow().getDecorView();
             decor.getViewTreeObserver().addOnPreDrawListener(new Watcher(activity, decor, bar, icon, reels, color));
         } catch (Throwable t) {
-            Log.e("southstar21", "Tab icon color failed", t);
+            Log.e(TAG, "Tab icon color failed", t);
         }
+    }
+
+    /** The id of Instagram's resource [name], also when the app runs under another package name. */
+    private static int id(Activity activity, String name, String type) {
+        Resources res = activity.getResources();
+        int id = res.getIdentifier(name, type, PKG);
+        return id != 0 ? id : res.getIdentifier(name, type, activity.getPackageName());
     }
 
     private static final class Watcher implements ViewTreeObserver.OnPreDrawListener {
@@ -74,7 +81,7 @@ public final class TabIcons {
                 frame();
             } catch (Throwable t) {
                 decor.getViewTreeObserver().removeOnPreDrawListener(this);
-                Log.e("southstar21", "Tab icon color failed", t);
+                Log.e(TAG, "Tab icon color failed", t);
             }
             return true;
         }

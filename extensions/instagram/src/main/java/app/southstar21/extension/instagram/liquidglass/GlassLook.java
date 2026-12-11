@@ -35,6 +35,18 @@ public final class GlassLook {
     public static final IntSetting[] PART_RIM = {rim("glass_look_header_rim"),
             rim("glass_look_reels_rim"), rim("glass_look_share_rim"), rim("glass_look_comments_rim")};
 
+    /** The parts' own Frost, Milk and Rim light, all twelve: reset with the patch, though no row shows them. */
+    static app.southstar21.extension.instagram.settings.Setting[] partSettings() {
+        app.southstar21.extension.instagram.settings.Setting[] all =
+                new app.southstar21.extension.instagram.settings.Setting[PART_FROST.length * 3];
+        for (int i = 0; i < PART_FROST.length; i++) {
+            all[i * 3] = PART_FROST[i];
+            all[i * 3 + 1] = PART_MILK[i];
+            all[i * 3 + 2] = PART_RIM[i];
+        }
+        return all;
+    }
+
     /** How far below the header the blur reaches. */
     public static final IntSetting HEADER_REACH = step("glass_look_header_reach", "Reach",
             "How far below the header the blur reaches.", false, 5);
@@ -43,7 +55,16 @@ public final class GlassLook {
      * edge. Off, both look as they did before this existed.
      */
     public static final BooleanSetting EDGE_ONLY = new BooleanSetting("glass_look_edge_only",
-            "Edge only", "A thin lip of blur at the top and bottom of the screen.", false, false);
+            "Edge only", "The header's blur, and the blur behind the bar, shrink to a thin lip.", false, false);
+    /**
+     * With Edge only, the top lip is 16dp from the physical edge, so it does not cover the status
+     * bar. Off, Edge only still covers the status bar and eases out over 16dp.
+     */
+    public static final BooleanSetting THIN_TOP_EDGE = new BooleanSetting("glass_look_thin_top_edge",
+            "Thin top edge",
+            "Top lip stays at the screen's edge instead of covering the status bar. "
+            + "Needs Edge only. Best with Hide status bar.",
+            false, false);
     /** How tall the frosted strip under a reel's caption is. */
     public static final IntSetting REELS_STRIP = step("glass_look_reels_strip", "Strip height",
             "How tall the frosted strip under a reel's caption is.", true, 5);
@@ -70,7 +91,7 @@ public final class GlassLook {
     }
 
     private static IntSetting rim(String key) {
-        return step(key, "Rim light", "How bright the light along the glass' edge is.", false, RIM_DEFAULT);
+        return step(key, "Rim light", "How bright the light along the glass's edge is.", false, RIM_DEFAULT);
     }
 
     private static IntSetting step(String key, String title, String summary, boolean restart, int def) {
@@ -180,6 +201,11 @@ public final class GlassLook {
     /** True while {@link #EDGE_ONLY} is on: a thin lip at the screen's edge, not the long band. */
     public static boolean edgeOnly() {
         return get(EDGE_ONLY);
+    }
+
+    /** True while Edge only and Thin top edge are both on: the top lip does not cover the status bar. */
+    public static boolean thinTopEdge() {
+        return get(EDGE_ONLY) && get(THIN_TOP_EDGE);
     }
 
     /** From half to one and a half times today's, 1 at the default step 5. */

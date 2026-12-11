@@ -9,8 +9,10 @@ import android.os.PowerManager;
 import android.util.Log;
 import android.view.TextureView;
 
+import app.southstar21.extension.shared.settings.ColorMath;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * "Follows the video": once a second, the glow of the one most visible playing video (in the feed,
@@ -26,7 +28,9 @@ final class GlowVideo {
     private GlowVideo() {
     }
 
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Glow following videos");
     private static final long TICK_MS = 1000;
     private static final long FIRST_MS = 250;
     private static final long STEP_MS = 100;
@@ -72,7 +76,7 @@ final class GlowVideo {
             try {
                 step++;
                 float t = smooth(step / (float) STEPS);
-                for (int i = 0; i < now.length; i++) now[i] = mix(from[i], to[i], t);
+                for (int i = 0; i < now.length; i++) now[i] = ColorMath.mix(from[i], to[i], t);
                 target.apply(tv, now);
                 if (step < STEPS) handler().postDelayed(this, STEP_MS);
             } catch (Throwable e) {
@@ -169,7 +173,7 @@ final class GlowVideo {
         if (failures == 1) Log.w(TAG, "Glow video skipped a frame: " + t);
         if (failures >= MAX_FAILURES) {
             off = true;
-            Log.w(TAG, "Glow stopped following videos: " + t);
+            Health.report(FEATURE, t);
         }
     }
 
@@ -254,11 +258,5 @@ final class GlowVideo {
     private static float smooth(float x) {
         float t = Math.max(0, Math.min(1, x));
         return t * t * (3 - 2 * t);
-    }
-
-    private static int mix(int a, int b, float t) {
-        return Color.rgb(Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * t),
-                Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * t),
-                Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
     }
 }
