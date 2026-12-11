@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
@@ -10,6 +10,8 @@ import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.view.MotionEvent;
 import android.view.View;
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.instagram.ui.ColorWheelView;
 
 /**
  * An HSV color wheel: hue around the circle, saturation from the white middle out to the rim.
@@ -40,7 +42,7 @@ public final class ColorWheelView extends View {
         thumbRing.setStrokeWidth(3 * density);
         thumbRing.setColor(Color.WHITE);
         thumbRing.setShadowLayer(3 * density, 0, density, 0x66000000);
-        setLayerType(LAYER_TYPE_SOFTWARE, null); // for the thumb's shadow
+        // The thumb's shadow needs a software layer below API 28.
     }
 
     public void setListener(Listener listener) {
@@ -72,7 +74,7 @@ public final class ColorWheelView extends View {
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         // Square, as wide as it may be but no more than 260dp.
-        int size = Math.min(MeasureSpec.getSize(widthSpec), Math.round(260 * density));
+        int size = Math.min(MeasureSpec.getSize(widthSpec), Dims.dp(density, 260));
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), size);
     }
 
@@ -139,6 +141,8 @@ public final class ColorWheelView extends View {
         private final Paint thumbFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbRing = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float[] scratch = new float[3];
+        private int trackEnd;
+        private float trackRight = -1f;
         private ColorWheelView wheel;
 
         public BrightnessBar(Context context) {
@@ -148,7 +152,6 @@ public final class ColorWheelView extends View {
             thumbRing.setStrokeWidth(3 * density);
             thumbRing.setColor(Color.WHITE);
             thumbRing.setShadowLayer(3 * density, 0, density, 0x66000000);
-            setLayerType(LAYER_TYPE_SOFTWARE, null);
         }
 
         private float inset() {
@@ -163,8 +166,13 @@ public final class ColorWheelView extends View {
             scratch[0] = wheel.hsv[0];
             scratch[1] = wheel.hsv[1];
             scratch[2] = 1f;
-            track.setShader(new LinearGradient(left, 0, right, 0, Color.BLACK, Color.HSVToColor(scratch),
-                    Shader.TileMode.CLAMP));
+            int end = Color.HSVToColor(scratch);
+            // Only rebuilt when the hue, saturation or width changed.
+            if (end != trackEnd || right != trackRight) {
+                trackEnd = end;
+                trackRight = right;
+                track.setShader(new LinearGradient(left, 0, right, 0, Color.BLACK, end, Shader.TileMode.CLAMP));
+            }
             canvas.drawRoundRect(left, mid - half, right, mid + half, half, half, track);
             float x = left + (right - left) * wheel.hsv[2];
             float r = 11 * density;

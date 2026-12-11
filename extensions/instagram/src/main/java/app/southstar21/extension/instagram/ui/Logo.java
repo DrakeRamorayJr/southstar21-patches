@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.ui;
 
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
@@ -11,6 +11,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import app.southstar21.extension.instagram.ui.Logo;
 
 /**
  * The southstar21.dev horizontal lockup (Orbit 21 mark + wordmark) as it shows at the top of the
@@ -22,9 +23,9 @@ import android.graphics.drawable.Drawable;
 public final class Logo extends Drawable {
     /** Size of the artwork, in path units. */
     static final float WIDTH = 1133.07f;
-    static final float HEIGHT = 111.66f;
+    public static final float HEIGHT = 111.66f;
     /** Room kept around the artwork for its shadow, in path units. */
-    static final float PAD_TOP = 20f, PAD_SIDE = 24f, PAD_BOTTOM = 30f;
+    public static final float PAD_TOP = 20f, PAD_SIDE = 24f, PAD_BOTTOM = 30f;
 
     // Outlines: M x y x y ... Z polygons, even-odd filled.
     private static final String RING = "M243.38 52.25 242.77 50.35 241.52 47.85 239.67 45.35 237.89 43.55 235.25 41.49 233.21 40.2 229.59 38.34 225.55 36.7 221.11 35.27 216.43 34.06 211.15 32.98 205.49 32.06 193.08 30.75 180.19 30.14 180.19 44.14 191.99 44.71 200.75 45.56 208.56 46.74 217.32 48.75 220.89 49.91 223.89 51.13 226.27 52.36 228 53.52 229.08 54.51 229.77 55.58 229.64 56.56 229.12 57.6 227.32 59.87 224.18 62.69 219.71 65.81 216.04 67.97 209.58 71.25 204.67 73.44 196.48 76.67 190.53 78.77 180.93 81.8 174.14 83.73 157.93 87.72 140.77 91.14 123.1 93.91 105.38 95.95 86.18 97.31 69.85 97.67 61.33 97.52 53.29 97.12 40.28 95.8 35.18 94.98 28.42 93.52 22.85 91.81 18.58 89.98 15.74 88.2 14.13 86.51 13.99 85.51 14.62 84.12 16.42 81.85 18.36 80.01 20.91 78.01 24.03 75.91 31.88 71.57 41.7 67.19 50.19 63.99 59.52 60.91 72.32 57.27 76.57 52.32 79.81 48.21 83.01 43.76 85.46 39.75 80.94 40.75 81.01 41.26 78.74 41.26 65.96 44.47 58.79 46.5 48.78 49.67 39.43 53.04 33.55 55.42 25.74 58.98 20.83 61.55 14.67 65.3 10.79 68.11 6.39 72.08 3.89 75.03 1.89 78.21 0.51 81.72 0 84.47 0.1 88.21 0.54 90.15 1.22 91.99 2.11 93.71 3.55 95.76 5.06 97.43 7 99.14 11.15 101.88 16.05 104.2 22.58 106.43 29.94 108.23 38.29 109.66 47.46 110.71 57.43 111.38 68.01 111.66 81.02 111.51 92.69 110.98 104.69 110.07 116.85 108.81 131.07 106.91 143.23 104.92 157.07 102.23 168.57 99.62 179.59 96.75 190.06 93.65 199.8 90.36 208.75 86.91 216.84 83.3 223.99 79.56 230.07 75.74 235.23 71.69 238.73 68.11 241.48 64.2 243.13 60.36 243.58 58.45 243.8 56.49 243.76 54.5ZM141.04 31.47 124.49 33.2 124.28 36.57 123.56 40.77 122.36 44.82 121.15 47.75 134.44 46.16 144.67 45.23 144.67 31.18Z";
@@ -72,7 +73,7 @@ public final class Logo extends Drawable {
     }
 
     /** The Orbit 21 mark alone, without the wordmark: its ring and its digits, in path units. */
-    static synchronized Path[] mark() {
+    public static synchronized Path[] mark() {
         if (shapes == null) shapes = new Path[]{parse(RING), parse(DIGITS), parse(WORDMARK)};
         return new Path[]{shapes[0], shapes[1]};
     }

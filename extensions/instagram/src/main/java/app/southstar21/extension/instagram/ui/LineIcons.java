@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.ui;
 
 import android.content.Context;
 import android.graphics.drawable.Drawable;
@@ -6,6 +6,13 @@ import android.graphics.drawable.Drawable;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import app.southstar21.extension.instagram.ui.LineIcons;
+import app.southstar21.extension.instagram.ui.PatchIcons;
+import app.southstar21.extension.instagram.settings.ActionSetting;
+import app.southstar21.extension.instagram.settings.ChoiceSetting;
+import app.southstar21.extension.instagram.settings.Setting;
+import app.southstar21.extension.instagram.settings.StringSetting;
+import app.southstar21.extension.instagram.settings.TimeSetting;
 
 /**
  * Which thin line icon each setting's row gets, picked to fit what it does: listed by key for
@@ -67,6 +74,19 @@ public final class LineIcons {
                 {"liquid_glass_shrunk_size", "size"},
                 {"glass_look_same", "layers"}, {"glass_look_share_buttons", "buttons"},
                 {"glass_look_comments_field", "message"},
+                // Look
+                {"look_style", "palette"}, {"look_dark", "moon"}, {"look_light", "sun"}, {"look_tint", "contrast"},
+                {"look_rings", "ring"}, {"look_bubbles", "message"}, {"look_badges", "dot"},
+                {"look_heart", "heart"}, {"look_icons", "tabs"}, {"look_corners", "corner"},
+                {"look_buttons", "pill"}, {"look_avatars", "person"}, {"look_font", "type"},
+                {"look_text_size", "text"}, {"look_density", "gap"}, {"look_large_stories", "stories"},
+                {"look_thick_story_bar", "stories"}, {"look_header", "home"}, {"look_header_text", "type"},
+                {"look_post_corners", "corner"}, {"look_post_cards", "layers"},
+                {"look_glow", "light"}, {"look_glow_reels", "reels"}, {"look_glow_chats", "message"},
+                {"look_glow_strength", "contrast"}, {"look_glow_spread", "expand"},
+                {"look_glass_owned", "frost"},
+                {"liquid_glass_chats", "message"}, {"liquid_glass_chats_blur", "blur"},
+                {"liquid_glass_frosted_edges", "frost"}, {"glass_look_edge_only", "ring"}, {"glass_look_thin_top_edge", "ring"},
                 // Mascot
                 {"mascot_character", "person"}, {"mascot_hue", "palette"}, {"mascot_wear", "sparkle"},
                 {"mascot_size", "size"}, {"mascot_name", "type"}, {"mascot_home", "home"},
@@ -88,7 +108,7 @@ public final class LineIcons {
             {"share", "share"}, {"video", "video"}, {"time", "clock"}, {"minute", "timer"}, {"hour", "clock"},
             {"day", "calendar"}, {"night", "moon"}, {"color", "palette"}, {"tint", "palette"},
             {"size", "size"}, {"height", "size"}, {"glass", "frost"}, {"shadow", "layers"}, {"light", "light"},
-            {"haptic", "vibrate"}, {"profile", "person"}, {"picture", "person"}, {"ad", "megaphone"},
+            {"haptic", "vibrate"}, {"profile", "person"}, {"picture", "person"},
     };
 
     /** The icon for a setting's row: listed by its key, else by words in its name, else a generic one. */
@@ -99,6 +119,9 @@ public final class LineIcons {
         for (String[] w : BY_WORD) {
             if (title.contains(w[0])) return w[1];
         }
+        // "ad" is a word of its own: inside "Header" or "Spread" it says nothing about ads.
+        if (title.equals("ad") || title.startsWith("ad ") || title.endsWith(" ad") || title.contains(" ad ")
+                || title.startsWith("ads") || title.contains(" ads")) return "megaphone";
         if (setting instanceof TimeSetting) return "clock";
         if (setting instanceof StringSetting) return "message";
         if (setting instanceof ActionSetting) return "play";

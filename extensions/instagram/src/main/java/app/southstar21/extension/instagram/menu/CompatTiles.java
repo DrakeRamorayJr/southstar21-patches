@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.menu;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -14,9 +14,14 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import app.southstar21.extension.instagram.ui.Logo;
+import app.southstar21.extension.instagram.ui.PatchIcons;
+import app.southstar21.extension.instagram.menu.CompatTiles;
 
 /** The Compatibility page's pictures: letter tiles for the other patch sets, our mark, the glow. */
 final class CompatTiles {
+    private static final Typeface BOLD = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
+
     private CompatTiles() {
     }
 
@@ -30,19 +35,26 @@ final class CompatTiles {
         return new Base() {
             private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF r = new RectF();
+            private int shaderSize = -1;
 
             @Override
             public void draw(Canvas canvas) {
                 Rect b = getBounds();
                 float s = Math.min(b.width(), b.height());
-                RectF r = new RectF(b.left, b.top, b.left + s, b.top + s);
-                fill.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,
-                        lighten(color, 0.3f), color, Shader.TileMode.CLAMP));
+                r.set(b.left, b.top, b.left + s, b.top + s);
+                // The gradient only depends on where the square is: rebuilt when that moves.
+                int key = (b.left * 31 + b.top) * 31 + (int) s;
+                if (key != shaderSize) {
+                    shaderSize = key;
+                    fill.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,
+                            lighten(color, 0.3f), color, Shader.TileMode.CLAMP));
+                }
                 fill.setAlpha(alpha);
                 canvas.drawRoundRect(r, s * 0.3f, s * 0.3f, fill);
                 ink.setColor(Color.WHITE);
                 ink.setAlpha(alpha);
-                ink.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+                ink.setTypeface(BOLD);
                 ink.setTextAlign(Paint.Align.CENTER);
                 ink.setTextSize(s * 0.48f);
                 float base = r.centerY() - (ink.descent() + ink.ascent()) / 2f;
@@ -59,21 +71,24 @@ final class CompatTiles {
             private final Paint digits = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path[] paths = Logo.mark();
             private final RectF box = new RectF();
+            private final RectF r = new RectF();
 
-            @Override
-            public void draw(Canvas canvas) {
-                Rect b = getBounds();
-                float s = Math.min(b.width(), b.height());
-                RectF r = new RectF(b.left, b.top, b.left + s, b.top + s);
-                tile.setColor(0xFF1F1A17);
-                tile.setAlpha(alpha);
-                canvas.drawRoundRect(r, s * 0.3f, s * 0.3f, tile);
-                box.setEmpty();
+            {
                 RectF one = new RectF();
                 for (Path path : paths) {
                     path.computeBounds(one, true);
                     box.union(one);
                 }
+            }
+
+            @Override
+            public void draw(Canvas canvas) {
+                Rect b = getBounds();
+                float s = Math.min(b.width(), b.height());
+                r.set(b.left, b.top, b.left + s, b.top + s);
+                tile.setColor(0xFF1F1A17);
+                tile.setAlpha(alpha);
+                canvas.drawRoundRect(r, s * 0.3f, s * 0.3f, tile);
                 // The kit's clear space: the mark spans about 80% of the tile's width.
                 float scale = s * 0.8f / box.width();
                 canvas.save();
@@ -90,10 +105,6 @@ final class CompatTiles {
         };
     }
 
-    /**
-     * A line icon on a rounded square: white on a gradient of {@code color}, or in {@code color}
-     * on a faint tint of it when {@code tinted}.
-     */
     /** A topic's tile, drawn like a patch's: a soft gradient squircle with a two-tone white shape. */
     static Drawable topic(android.content.Context context, String kind, int color) {
         return PatchIcons.topicTile(kind, color, context.getResources().getDisplayMetrics().density, 34);

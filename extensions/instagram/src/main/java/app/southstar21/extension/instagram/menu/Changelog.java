@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.menu;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import app.southstar21.extension.instagram.BuildConfig;
+import app.southstar21.extension.instagram.menu.Changelog;
 
 /**
  * The patches' changelog for Instagram, baked in at build time from CHANGELOG.md (see the

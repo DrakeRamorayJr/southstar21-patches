@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.menu;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -20,9 +20,14 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.lang.ref.WeakReference;
 
 import app.southstar21.extension.instagram.InstagramHooks;
+import app.southstar21.extension.instagram.menu.SettingsMenu;
+import app.southstar21.extension.instagram.menu.SettingsScreenRow;
+import app.southstar21.extension.instagram.menu.WhatsNew;
 
 /**
  * The menu's row on Instagram's own Settings and activity screen. Instagram draws that screen in
@@ -33,7 +38,6 @@ import app.southstar21.extension.instagram.InstagramHooks;
  * Called from the settings screen fragment's onCreateView: {@link #creating} when it starts,
  * {@link #withRow} with each view it returns.
  */
-@SuppressWarnings("unused")
 public final class SettingsScreenRow {
     /** The key the fragment's arguments keep the screen it shows under, an enum. */
     private static final String SCREEN_ID = "screen_id";
@@ -49,11 +53,13 @@ public final class SettingsScreenRow {
     private SettingsScreenRow() {
     }
 
+    @SuppressWarnings("unused")
     public static void creating(Object fragment) {
         creating = new WeakReference<>(fragment);
     }
 
     /** {@code screen} with the row above it on Settings and activity, else {@code screen}. */
+    @SuppressWarnings("unused")
     public static View withRow(View screen) {
         Object fragment = creating.get();
         creating = new WeakReference<>(null);
@@ -88,7 +94,7 @@ public final class SettingsScreenRow {
                 column.addView(row(context, colors), at, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 column.addView(divider(context, colors), at + 1,
-                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Dims.hairline(context.getResources().getDisplayMetrics().density)));
                 return screen;
             }
         }
@@ -98,7 +104,7 @@ public final class SettingsScreenRow {
         column.setBackgroundColor(colors.background);
         column.addView(row(context, colors), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        column.addView(divider(context, colors), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        column.addView(divider(context, colors), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Dims.hairline(context.getResources().getDisplayMetrics().density)));
         column.addView(screen, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return column;
     }
@@ -154,7 +160,7 @@ public final class SettingsScreenRow {
     }
 
     private static int dp(float density, int value) {
-        return Math.round(value * density);
+        return Dims.dp(density, value);
     }
 
     /** The settings button's sliders, or the row's chevron, in {@code color}. */
@@ -214,7 +220,7 @@ public final class SettingsScreenRow {
             boolean dark = night == Configuration.UI_MODE_NIGHT_YES;
             return new Colors(
                     themeColor(context, android.R.attr.colorBackground, dark ? 0xFF000000 : 0xFFFFFFFF),
-                    themeColor(context, android.R.attr.textColorPrimary, dark ? 0xFFF5F5F5 : 0xFF0C1014),
+                    themeColor(context, android.R.attr.textColorPrimary, dark ? SystemColors.TEXT_ON_DARK : SystemColors.PREVIEW_DARK),
                     themeColor(context, android.R.attr.textColorSecondary, dark ? 0xFFA8A8A8 : 0xFF737373),
                     dark ? 0xFF262626 : 0xFFDBDBDB);
         }

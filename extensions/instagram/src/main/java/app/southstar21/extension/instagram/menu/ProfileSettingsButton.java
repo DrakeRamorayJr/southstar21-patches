@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.menu;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -10,6 +10,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.instagram.menu.ProfileSettingsButton;
+import app.southstar21.extension.instagram.menu.SettingsMenu;
+import app.southstar21.extension.instagram.menu.WhatsNew;
 
 /**
  * Button in the profile page's top bar, next to the Threads and menu buttons, that opens
@@ -26,9 +30,9 @@ public final class ProfileSettingsButton extends View {
         density = activity.getResources().getDisplayMetrics().density;
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
-        line.setStrokeWidth(2f * density);
+        line.setStrokeWidth(1.8f * density);
         knob.setStyle(Paint.Style.STROKE);
-        knob.setStrokeWidth(2f * density);
+        knob.setStrokeWidth(1.8f * density);
         setContentDescription("southstar21 Patches");
         setClickable(true);
         setOnClickListener(v -> SettingsMenu.show(activity, this));
@@ -54,7 +58,7 @@ public final class ProfileSettingsButton extends View {
         // match_parent/weighted, so use the measured width.
         View ref = buttons.getChildAt(0);
         float density = res.getDisplayMetrics().density;
-        int width = ref.getWidth() > 0 ? ref.getWidth() : Math.round(48 * density);
+        int width = ref.getWidth() > 0 ? ref.getWidth() : Dims.dp(density, 48);
         ProfileSettingsButton button = new ProfileSettingsButton(activity);
         button.setColor(iconColor(activity));
         buttons.addView(button, 0, new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -94,21 +98,10 @@ public final class ProfileSettingsButton extends View {
         return super.onTouchEvent(event);
     }
 
-    /** A "sliders" icon: three lines with a knob on each, in a 24dp box like Instagram's icons. */
+    /** A "sliders" icon: three lines with a knob on each, a little under Instagram's 24dp box like its neighbours. */
     @Override
     protected void onDraw(Canvas canvas) {
-        float size = 24 * density;
-        float left = (getWidth() - size) / 2f;
-        float top = (getHeight() - size) / 2f;
-        float r = 2.6f * density;
-        float[] rows = {0.22f, 0.5f, 0.78f};
-        float[] knobs = {0.68f, 0.32f, 0.58f};
-        for (int i = 0; i < rows.length; i++) {
-            float y = top + size * rows[i];
-            float kx = left + size * knobs[i];
-            canvas.drawLine(left + 2 * density, y, kx - r, y, line);
-            canvas.drawLine(kx + r, y, left + size - 2 * density, y, line);
-            canvas.drawCircle(kx, y, r, knob);
-        }
+        float size = 22 * density;
+        WhatsNew.drawSliders(canvas, (getWidth() - size) / 2f, (getHeight() - size) / 2f, size, line, knob, null);
     }
 }

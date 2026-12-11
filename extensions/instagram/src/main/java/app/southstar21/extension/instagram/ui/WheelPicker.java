@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.ui;
 
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
@@ -13,7 +13,10 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.PathInterpolator;
+import app.southstar21.extension.shared.settings.BottomSheet;
+import app.southstar21.extension.shared.settings.Fluid;
+import app.southstar21.extension.shared.settings.Motion;
+import app.southstar21.extension.instagram.ui.WheelPicker;
 
 /**
  * A wheel of values, as in the menu's time sheet: five rows showing, the picked one in the middle
@@ -21,12 +24,11 @@ import android.view.animation.PathInterpolator;
  * past it. It goes round, so after the last value comes the first again.
  */
 @SuppressLint("ViewConstructor")
-public final class WheelPicker extends View {
+public final class WheelPicker extends View implements BottomSheet.DragsVertically {
     public interface Listener {
         void onPicked(int index);
     }
 
-    private static final PathInterpolator LAND = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
     private static final int SHOWN = 5;
 
     private final Fluid.Palette p;
@@ -178,7 +180,7 @@ public final class WheelPicker extends View {
         float from = offset;
         settle = ValueAnimator.ofFloat(from, target);
         settle.setDuration((long) Math.min(700, 220 + 60 * Math.abs(target - from)));
-        settle.setInterpolator(LAND);
+        settle.setInterpolator(Motion.SPRING);
         int[] lastRow = {Math.round(from)};
         settle.addUpdateListener(a -> {
             offset = (float) a.getAnimatedValue();
@@ -200,7 +202,8 @@ public final class WheelPicker extends View {
     @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        info.setContentDescription(labels[picked]);
+        CharSequence what = getContentDescription();
+        info.setContentDescription(what != null && what.length() > 0 ? what + ", " + labels[picked] : labels[picked]);
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
     }

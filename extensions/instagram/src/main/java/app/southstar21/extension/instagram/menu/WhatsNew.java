@@ -1,7 +1,8 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.instagram.menu;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
@@ -27,14 +28,26 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import app.southstar21.extension.shared.settings.BottomSheet;
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.shared.settings.Fluid;
+import app.southstar21.extension.shared.settings.Motion;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.util.List;
+import app.southstar21.extension.instagram.ui.Logo;
+import app.southstar21.extension.instagram.ui.PatchIcons;
+import app.southstar21.extension.instagram.menu.Changelog;
+import app.southstar21.extension.instagram.menu.ProfileSettingsButton;
+import app.southstar21.extension.instagram.menu.SettingsMenu;
+import app.southstar21.extension.instagram.menu.WhatsNew;
+import app.southstar21.extension.instagram.settings.BooleanSetting;
+import app.southstar21.extension.instagram.settings.Settings;
 
 /**
  * Once, on the first launch after the patches are installed: thanks, and where the settings
@@ -42,15 +55,12 @@ import java.util.List;
  * what changed since the version before, unless that's switched off in the menu.
  */
 public final class WhatsNew {
-    private static final String TAG = "southstar21";
+    private static final String TAG = app.southstar21.extension.instagram.InstagramHooks.TAG;
     private static final String KEY_SEEN = "whats_new_seen_version";
     private static final int ACCENT = 0xFF4F5BD5;
-    private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
-    /** Fast at first, a soft landing, and never past where it ends. */
-    private static final PathInterpolator LAND = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
 
     public static final BooleanSetting SHOW = new BooleanSetting("show_whats_new",
-            "Show what's new after updates", "A banner with the changes, once per update", false, true);
+            "Show what's new after updates", "A banner with the changes, once per update.", false, true);
 
     private static boolean checked;
 
@@ -62,7 +72,7 @@ public final class WhatsNew {
         if (checked) return;
         checked = true;
         try {
-            SharedPreferences prefs = Settings.preferencesOrNull();
+            SharedPreferences prefs = Settings.stateOrNull();
             if (prefs == null) return;
             String now = Changelog.installed();
             String seen = prefs.getString(KEY_SEEN, null);
@@ -104,7 +114,7 @@ public final class WhatsNew {
     }
 
     private static int dp(Activity activity, float v) {
-        return Math.round(v * activity.getResources().getDisplayMetrics().density);
+        return Dims.dp(activity, v);
     }
 
     private static TextView text(Activity activity, String value, float sp, int color, boolean bold) {
@@ -170,7 +180,7 @@ public final class WhatsNew {
         boolean dark = p.dark;
         int textPrimary = p.text;
         int textSecondary = p.sub;
-        int inset = dark ? 0xFF26262C : p.bg;
+        int inset = dark ? SystemColors.TRACK_DARK : p.bg;
 
         Dialog dialog = new Dialog(activity, dark
                 ? android.R.style.Theme_DeviceDefault_NoActionBar
@@ -203,7 +213,7 @@ public final class WhatsNew {
                 shotOf.getLocationOnScreen(shotAt);
                 blurred.setTranslationX(shotAt[0] - rootAt[0]);
                 blurred.setTranslationY(shotAt[1] - rootAt[1]);
-                behind.animate().alpha(1f).setDuration(260).setInterpolator(EASE).start();
+                behind.animate().alpha(1f).setDuration(Motion.STANDARD).setInterpolator(Motion.EASE).start();
             });
         }
 
@@ -255,7 +265,7 @@ public final class WhatsNew {
             else showMe(activity);
         });
         LinearLayout.LayoutParams showLp = new LinearLayout.LayoutParams(0, dp(activity, 52), 1.4f);
-        showLp.leftMargin = dp(activity, 10);
+        showLp.setMarginStart(dp(activity, 10));
         buttons.addView(show, showLp);
         LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -264,6 +274,7 @@ public final class WhatsNew {
 
         int width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 36), dp(activity, 380));
         root.addView(card, new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        Fluid.mirrorText(root);
         dialog.setContentView(root);
         Window window = dialog.getWindow();
         if (window != null) {
@@ -283,8 +294,9 @@ public final class WhatsNew {
         card.setTranslationY(dp(activity, 28));
         card.setScaleX(0.97f);
         card.setScaleY(0.97f);
+        BottomSheet.dismissWithActivity(activity, dialog);
         dialog.show();
-        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(460).setInterpolator(LAND).start();
+        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(460).setInterpolator(Motion.SPRING).start();
     }
 
     /** "1  Open your profile tab", or "2  Tap [the button] at the top right". */
@@ -298,7 +310,7 @@ public final class WhatsNew {
         n.setBackground(round(ACCENT, dp(activity, 11)));
         row.addView(n, new LinearLayout.LayoutParams(dp(activity, 22), dp(activity, 22)));
         TextView a = text(activity, before, 14, color, false);
-        a.setPadding(dp(activity, 8), 0, 0, 0);
+        a.setPaddingRelative(dp(activity, 8), 0, 0, 0);
         row.addView(a);
         if (after != null) {
             SlidersIcon icon = new SlidersIcon(activity, color);
@@ -310,12 +322,24 @@ public final class WhatsNew {
         return row;
     }
 
-    /** The settings button's icon: two sliders, like the one on the profile. */
+    /** How long a banner stays: at least {@code base}, longer when the system's accessibility timeout says so. */
+    private static int readingTime(Activity activity, int base) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager am = (android.view.accessibility.AccessibilityManager)
+                    activity.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (am != null) {
+                return Math.max(base, am.getRecommendedTimeoutMillis(base,
+                        android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
+                                | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS));
+            }
+        }
+        return base;
+    }
+
+    /** The settings button's icon: three sliders, like the one on the profile. */
     private static final class SlidersIcon extends View {
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int fill = Color.TRANSPARENT;
 
         SlidersIcon(Activity activity, int color) {
             super(activity);
@@ -329,16 +353,11 @@ public final class WhatsNew {
             knob.setColor(color);
         }
 
-        void fill(int color) {
-            fill = color;
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
-            float s = Math.min(getWidth(), getHeight()), u = s / 24f;
+            float s = Math.min(getWidth(), getHeight());
             float ox = (getWidth() - s) / 2f, oy = (getHeight() - s) / 2f;
-            f.setColor(fill);
-            drawSliders(canvas, ox, oy, s, line, knob, f);
+            drawSliders(canvas, ox, oy, s, line, knob, null);
         }
     }
 
@@ -465,7 +484,7 @@ public final class WhatsNew {
     private static void spotlight(Activity activity, View button) {
         Window app = activity.getWindow();
         View decor = app.getDecorView();
-        if (Build.VERSION.SDK_INT < 26 || decor.getWidth() == 0) {
+        if (decor.getWidth() == 0) {
             SettingsMenu.show(activity, button);
             return;
         }
@@ -481,7 +500,6 @@ public final class WhatsNew {
     }
 
     private static void showSpotlight(Activity activity, View button, Bitmap shot) {
-        boolean dark = dark(activity);
         Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
         FrameLayout root = new FrameLayout(activity);
 
@@ -509,7 +527,7 @@ public final class WhatsNew {
         Fluid.Palette p = Fluid.Palette.of(activity);
         bubble.setBackground(Fluid.card(activity, p, 24));
         bubble.setElevation(dp(activity, 16));
-        bubble.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 16), dp(activity, 12));
+        bubble.setPaddingRelative(dp(activity, 18), dp(activity, 16), dp(activity, 16), dp(activity, 12));
         TextView here = text(activity, "Your settings are here", 16, p.text, true);
         here.setTypeface(Fluid.BOLD);
         bubble.addView(here);
@@ -545,6 +563,7 @@ public final class WhatsNew {
             window.setWindowAnimations(0);
         }
         root.setAlpha(0f);
+        BottomSheet.dismissWithActivity(activity, dialog);
         dialog.show();
         root.post(() -> {
             // Lines the picture up with the screen, wherever this window starts on it.
@@ -567,7 +586,7 @@ public final class WhatsNew {
             bubble.setScaleY(0.94f);
             bubble.setAlpha(0f);
             root.animate().alpha(1f).setDuration(240).start();
-            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(380).setInterpolator(LAND).start();
+            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(380).setInterpolator(Motion.SPRING).start();
         });
     }
 
@@ -673,7 +692,7 @@ public final class WhatsNew {
         card.setClickable(true);
         card.setBackground(Fluid.card(activity, p, 28));
         card.setElevation(dp(activity, 14));
-        card.setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 14), dp(activity, 8));
+        card.setPaddingRelative(dp(activity, 16), dp(activity, 14), dp(activity, 14), dp(activity, 8));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -683,8 +702,8 @@ public final class WhatsNew {
         head.addView(tile, new LinearLayout.LayoutParams(dp(activity, 40), dp(activity, 40)));
         LinearLayout names = new LinearLayout(activity);
         names.setOrientation(LinearLayout.VERTICAL);
-        names.setPadding(dp(activity, 12), 0, dp(activity, 8), 0);
-        TextView updated = Fluid.text(activity, "Updated to " + Changelog.installed(), 16, p.text, Fluid.BOLD);
+        names.setPaddingRelative(dp(activity, 12), 0, dp(activity, 8), 0);
+        TextView updated = Fluid.text(activity, "Updated to v" + Changelog.installed(), 16, p.text, Fluid.BOLD);
         updated.setSingleLine(true);
         updated.setEllipsize(TextUtils.TruncateAt.END);
         names.addView(updated);
@@ -702,18 +721,19 @@ public final class WhatsNew {
         close.setContentDescription("Close");
         close.setClickable(true);
         head.addView(close, new LinearLayout.LayoutParams(dp(activity, 32), dp(activity, 32)));
+        Fluid.reach(close);
         card.addView(head);
 
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, dp(activity, 4), dp(activity, 2), 0);
+        list.setPaddingRelative(0, dp(activity, 4), dp(activity, 2), 0);
         for (Changelog.Section s : changes) {
             list.addView(kindLabel(activity, p, s.kind));
             for (String item : s.items) list.addView(item(activity, p, item));
         }
         TextView all = Fluid.text(activity, "Full changelog", 15, p.accentInk, Fluid.BOLD);
         all.setGravity(Gravity.CENTER);
-        all.setBackground(Fluid.pill(p.dark ? 0xFF2A2A31 : 0xFFEBECF0));
+        all.setBackground(Fluid.pill(p.dark ? SystemColors.TRACK_DARK : SystemColors.TRACK_LIGHT));
         all.setClickable(true);
         Fluid.press(all, 0.97f, 0.94f);
         LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 44));
@@ -747,7 +767,7 @@ public final class WhatsNew {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         lp.leftMargin = lp.rightMargin = dp(activity, 8);
         int top = 0;
-        if (Build.VERSION.SDK_INT >= 23 && decor.getRootWindowInsets() != null) {
+        if (decor.getRootWindowInsets() != null) {
             top = decor.getRootWindowInsets().getSystemWindowInsetTop();
         }
         lp.topMargin = top + dp(activity, 6);
@@ -762,7 +782,7 @@ public final class WhatsNew {
             gone[0] = true;
             handler.removeCallbacksAndMessages(null);
             card.animate().translationY(-card.getHeight() - lp.topMargin - away).setDuration(280)
-                    .setInterpolator(EASE).withEndAction(() -> decor.removeView(card)).start();
+                    .setInterpolator(Motion.EASE).withEndAction(() -> decor.removeView(card)).start();
         };
         close.setOnClickListener(v -> dismiss.run());
         all.setOnClickListener(v -> {
@@ -770,7 +790,7 @@ public final class WhatsNew {
             SettingsMenu.showChangelog(activity);
         });
         // Closes by itself after a while, unless it's being read (touched or scrolled).
-        handler.postDelayed(dismiss, 15_000);
+        handler.postDelayed(dismiss, readingTime(activity, 15_000));
         scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> handler.removeCallbacksAndMessages(null));
 
         // Swipe up to close: the card follows the finger up, and eases back if let go early.
@@ -782,7 +802,7 @@ public final class WhatsNew {
                 case MotionEvent.ACTION_DOWN:
                     downY[0] = e.getRawY();
                     dragging[0] = false;
-                    if (v == close) close.animate().scaleX(0.92f).scaleY(0.92f).setDuration(120).start();
+                    if (v == close) close.animate().scaleX(0.92f).scaleY(0.92f).setDuration(Motion.FAST).start();
                     return v == card;
                 case MotionEvent.ACTION_MOVE: {
                     float dy = e.getRawY() - downY[0];
@@ -795,10 +815,10 @@ public final class WhatsNew {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    if (v == close) close.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(EASE).start();
+                    if (v == close) close.animate().scaleX(1f).scaleY(1f).setDuration(Motion.STANDARD).setInterpolator(Motion.EASE).start();
                     if (dragging[0]) {
                         if (card.getTranslationY() < -dp(activity, 40)) dismiss.run();
-                        else card.animate().translationY(0).setDuration(260).setInterpolator(LAND).start();
+                        else card.animate().translationY(0).setDuration(Motion.STANDARD).setInterpolator(Motion.SPRING).start();
                         dragging[0] = false;
                         return true;
                     }
@@ -816,7 +836,7 @@ public final class WhatsNew {
         card.post(() -> {
             card.setTranslationY(-card.getHeight() - lp.topMargin - away);
             card.setAlpha(1f);
-            card.animate().translationY(0).setDuration(520).setInterpolator(LAND).start();
+            card.animate().translationY(0).setDuration(520).setInterpolator(Motion.SPRING).start();
         });
     }
 
@@ -832,10 +852,10 @@ public final class WhatsNew {
         LinearLayout row = new LinearLayout(activity);
         row.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
         View dot = new View(activity);
-        dot.setBackground(Fluid.pill(p.dark ? 0xFF5A5A64 : p.off));
+        dot.setBackground(Fluid.pill(p.dark ? SystemColors.CHEVRON_ON_DARK : p.off));
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(activity, 6), dp(activity, 6));
         dotLp.topMargin = dp(activity, 7);
-        dotLp.rightMargin = dp(activity, 10);
+        dotLp.setMarginEnd(dp(activity, 10));
         row.addView(dot, dotLp);
         TextView words = Fluid.text(activity, text, 14, p.text, Typeface.DEFAULT);
         words.setLineSpacing(0f, 1.25f);
@@ -857,53 +877,43 @@ public final class WhatsNew {
         head.addView(Fluid.text(activity, "v" + version.name, 18, p.text, Fluid.BOLD),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (version.name.equals(Changelog.installed())) {
-            TextView badge = Fluid.text(activity, "Installed", 11, p.accentInk, Fluid.BOLD);
-            badge.setBackground(Fluid.pill((p.accent & 0x00FFFFFF) | (p.dark ? 0x38000000 : 0x1F000000)));
-            badge.setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4));
+            TextView badge = Fluid.text(activity, "Installed", 12, p.accentInk, Fluid.BOLD);
+            badge.setBackground(Fluid.pill((p.accent & 0x00FFFFFF) | (p.dark ? 0x33000000 : 0x1F000000)));
+            badge.setPadding(dp(activity, 9), dp(activity, 4), dp(activity, 9), dp(activity, 4));
             head.addView(badge);
         }
         card.addView(head);
         TextView date = Fluid.text(activity, longDate(version.date), 12, p.sub, Typeface.DEFAULT);
         date.setPadding(0, dp(activity, 4), 0, 0);
         card.addView(date);
-        for (Changelog.Section section : version.sections) {
-            card.addView(kindLabel(activity, p, section.kind));
-            for (String item : section.items) card.addView(item(activity, p, item));
+        // New, Improved, Fixed: the order the banner uses, whatever the release notes list first.
+        for (String kind : new String[] {Changelog.NEW, Changelog.BETTER, Changelog.FIX}) {
+            for (Changelog.Section section : version.sections) {
+                boolean other = !Changelog.NEW.equals(section.kind) && !Changelog.FIX.equals(section.kind);
+                if (!kind.equals(section.kind) && !(other && Changelog.BETTER.equals(kind))) continue;
+                card.addView(kindLabel(activity, p, section.kind));
+                for (String item : section.items) card.addView(item(activity, p, item));
+            }
         }
         return card;
     }
 
     private static int kindColor(String kind, boolean dark) {
-        if (Changelog.NEW.equals(kind)) return dark ? 0xFF30D158 : 0xFF248A3D;
+        if (Changelog.NEW.equals(kind)) return dark ? SystemColors.GREEN : 0xFF218739;
         if (Changelog.FIX.equals(kind)) return dark ? 0xFFFF6961 : 0xFFD92D20;
         return dark ? 0xFF9BA3F5 : ACCENT;
     }
 
     // endregion
 
-    /** For the changelog page: a version's date as "Dec 3", or as written if it won't parse. */
-    static String shortDate(String date) {
-        if (TextUtils.isEmpty(date)) return "";
-        try {
-            java.text.SimpleDateFormat in = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
-            return new java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(in.parse(date));
-        } catch (Exception e) {
-            return date;
-        }
-    }
-
-    /** A version's date as "December 4", or as written if it won't parse. */
+    /** A version's date as "4 Dec 2026", the way dates read across the menu, or as written if it won't parse. */
     static String longDate(String date) {
         if (TextUtils.isEmpty(date)) return "";
         try {
             java.text.SimpleDateFormat in = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
-            return new java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(in.parse(date));
+            return new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ENGLISH).format(in.parse(date));
         } catch (Exception e) {
             return date;
         }
-    }
-
-    static int kindColorFor(String kind, boolean dark) {
-        return kindColor(kind, dark);
     }
 }
