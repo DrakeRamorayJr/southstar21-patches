@@ -1,7 +1,5 @@
 package app.southstar21.extension.youtubemusic.player;
 
-import android.app.Notification;
-import android.app.NotificationManager;
 import android.content.Context;
 import android.media.AudioTrack;
 import android.media.MediaMetadata;
@@ -13,7 +11,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
-import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import java.util.ArrayList;
@@ -290,7 +287,10 @@ public final class PlayerFade {
         return Math.max(0, Math.min(length - 1, index));
     }
 
-    /** YouTube Music's media session, from its playback notification. */
+    /**
+     * YouTube Music's media session, from its playback notification (see Playback). Kept until
+     * the session ends rather than looked up every few seconds: its callbacks drive the fade.
+     */
     private static MediaController session() {
         if (controller != null) return controller;
         long now = SystemClock.elapsedRealtime();
@@ -298,26 +298,20 @@ public final class PlayerFade {
         sessionCheckedAt = now;
         Context context = Settings.context();
         if (context == null) return null;
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null) return null;
-        for (StatusBarNotification posted : manager.getActiveNotifications()) {
-            Object token = posted.getNotification().extras.getParcelable(Notification.EXTRA_MEDIA_SESSION);
-            if (token instanceof MediaSession.Token) {
-                controller = new MediaController(context, (MediaSession.Token) token);
-                controller.registerCallback(new MediaController.Callback() {
-                    @Override
-                    public void onSessionDestroyed() {
-                        controller = null;
-                    }
-
-                    @Override
-                    public void onPlaybackStateChanged(PlaybackState state) {
-                        kick();
-                    }
-                }, handler);
-                return controller;
+        MediaSession.Token token = Playback.notificationSession(context);
+        if (token == null) return null;
+        controller = new MediaController(context, token);
+        controller.registerCallback(new MediaController.Callback() {
+            @Override
+            public void onSessionDestroyed() {
+                controller = null;
             }
-        }
-        return null;
+
+            @Override
+            public void onPlaybackStateChanged(PlaybackState state) {
+                kick();
+            }
+        }, handler);
+        return controller;
     }
 }
