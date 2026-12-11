@@ -22,10 +22,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.lang.ref.WeakReference;
 
 import app.southstar21.extension.instagram.InstagramHooks;
-import app.southstar21.extension.instagram.settings.Icons;
+import app.southstar21.extension.shared.settings.Icons;
 
 /**
  * A banner the moment a HushGram or Piko setting known to clash with these patches is turned on,
@@ -34,8 +36,9 @@ import app.southstar21.extension.instagram.settings.Icons;
  * gone as soon as the setting is off again.
  */
 final class ClashWarning {
-    private static final int ORANGE = 0xFFFF9500;
-    private static final int ACCENT = 0xFF0A84FF;
+    private static final int ORANGE = SystemColors.ORANGE_LIGHT;
+    /** The system blue: the lighter one is for dark mode. */
+    private static final int ACCENT = 0xFF007AFF, ACCENT_DARK = SystemColors.BLUE;
     /** HushGram's settings dialog, shown over Instagram in a window of its own. */
     private static final String HUSHGRAM_DIALOG = "hushgram_settings";
 
@@ -153,14 +156,14 @@ final class ClashWarning {
         float density = activity.getResources().getDisplayMetrics().density;
         boolean dark = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int primary = dark ? 0xFFF5F5F5 : Color.BLACK;
-        int secondary = dark ? 0xFF98989F : 0xFF6C6C70;
+        int primary = dark ? SystemColors.TEXT_ON_DARK : Color.BLACK;
+        int secondary = dark ? SystemColors.GREY_SECONDARY_DARK : SystemColors.GREY_SECONDARY_LIGHT;
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(density, 14), dp(density, 14), dp(density, 14), dp(density, 6));
         GradientDrawable background = new GradientDrawable();
-        background.setColor(dark ? 0xFF2C2C2E : Color.WHITE);
+        background.setColor(dark ? SystemColors.GREY_DARK_RAISED : Color.WHITE);
         background.setCornerRadius(dp(density, 18));
         card.setBackground(background);
         card.setElevation(dp(density, 10));
@@ -176,12 +179,13 @@ final class ClashWarning {
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams labelsParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        labelsParams.leftMargin = dp(density, 10);
+        labelsParams.setMarginStart(dp(density, 10));
         top.addView(labels, labelsParams);
         String title = "Known to clash with southstar21 Patches";
         labels.addView(label(activity, title, 15, primary, true));
+        boolean blurOn = Overlaps.keepTurnsBlurOn(clash);
         String summary = clash.setting + " can cause glitches with them. " + clash.problem
-                + " You can keep it on if you like.";
+                + (blurOn ? " Keep it on, and your Reels glass turns on with it." : " You can keep it on if you like.");
         TextView body = label(activity, summary, 13, secondary, false);
         body.setPadding(0, dp(density, 3), 0, 0);
         labels.addView(body);
@@ -190,8 +194,8 @@ final class ClashWarning {
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.END);
-        TextView turnOff = button(activity, "Turn off", density);
-        TextView keep = button(activity, "Keep it on", density);
+        TextView turnOff = button(activity, "Turn off", density, dark);
+        TextView keep = button(activity, "Keep it on", density, dark);
         keep.setTypeface(Typeface.DEFAULT_BOLD);
         actions.addView(turnOff);
         actions.addView(keep);
@@ -200,15 +204,20 @@ final class ClashWarning {
         actionsParams.topMargin = dp(density, 4);
         card.addView(actions, actionsParams);
 
-        keep.setOnClickListener(v -> dismiss());
+        keep.setOnClickListener(v -> {
+            dismiss();
+            // This one has a fix on our side: Reels glass on, which ends the clash.
+            if (blurOn && Overlaps.keepTheirsFromBanner(clash)) {
+                android.widget.Toast.makeText(activity, "Kept. Restart Instagram for Reels glass to turn on.",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
         turnOff.setOnClickListener(v -> {
             dismiss();
             // Their own switch follows, since it reads the same settings.
-            boolean restart = Compatibility.turnOff(clash);
-            if (restart) {
-                android.widget.Toast.makeText(activity, "Turned off. Restart Instagram for it to take effect.",
-                        android.widget.Toast.LENGTH_LONG).show();
-            }
+            String said = !Compatibility.switchOff(clash) ? "It didn't turn off. Turn it off in " + clash.where() + "."
+                    : clash.restart ? "Turned off. Restart Instagram for it to take effect." : "Turned off.";
+            android.widget.Toast.makeText(activity, said, android.widget.Toast.LENGTH_LONG).show();
         });
 
         card.setContentDescription(title + ". " + summary);
@@ -216,8 +225,8 @@ final class ClashWarning {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM);
-        params.leftMargin = margin;
-        params.rightMargin = margin;
+        params.setMarginStart(margin);
+        params.setMarginEnd(margin);
         params.bottomMargin = margin + bottomInset(activity);
         card.setLayoutParams(params);
         return card;
@@ -232,11 +241,11 @@ final class ClashWarning {
         return text;
     }
 
-    private static TextView button(Activity activity, String value, float density) {
+    private static TextView button(Activity activity, String value, float density, boolean dark) {
         TextView text = new TextView(activity);
         text.setText(value);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        text.setTextColor(ACCENT);
+        text.setTextColor(dark ? ACCENT_DARK : ACCENT);
         text.setPadding(dp(density, 12), dp(density, 10), dp(density, 12), dp(density, 10));
         TypedValue ripple = new TypedValue();
         if (activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)) {
@@ -253,6 +262,6 @@ final class ClashWarning {
     }
 
     private static int dp(float density, int value) {
-        return Math.round(value * density);
+        return Dims.dp(density, value);
     }
 }

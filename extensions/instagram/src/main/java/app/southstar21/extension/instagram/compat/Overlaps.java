@@ -2,6 +2,7 @@ package app.southstar21.extension.instagram.compat;
 
 import android.content.SharedPreferences;
 
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -86,9 +87,9 @@ public final class Overlaps {
         }
     }
 
-    private static final int INDIGO = 0xFF5E5CE6, RED = 0xFFFF453A, PURPLE = 0xFFAF52DE, BLUE = 0xFF0A84FF,
-            ORANGE = 0xFFFF9F0A, SLATE = 0xFF6E7A99, PINK = 0xFFFF375F, CYAN = 0xFF32ADE6, GREEN = 0xFF30D158,
-            VIOLET = 0xFFBF5AF2, TEAL = 0xFF40C8E0;
+    private static final int INDIGO = SystemColors.INDIGO, RED = 0xFFFF453A, PURPLE = SystemColors.PURPLE_LIGHT, BLUE = SystemColors.BLUE,
+            ORANGE = SystemColors.ORANGE, SLATE = 0xFF6E7A99, PINK = SystemColors.PINK, CYAN = 0xFF32ADE6, GREEN = SystemColors.GREEN,
+            VIOLET = SystemColors.PURPLE, TEAL = 0xFF40C8E0;
 
     private static final Map<String, Topic> TOPICS = new HashMap<>();
 
@@ -135,7 +136,10 @@ public final class Overlaps {
     private static final Map<String, Side> picked = new HashMap<>();
     /** Overlaps picked since Instagram started, so they stay listed after their setting goes off. */
     private static final Map<String, Overlap> pickedOverlaps = new HashMap<>();
-    /** Their values before keeping ours turned them off, to put back if the pick changes. */
+    /**
+     * Their values before keeping ours turned them off, to put back if the pick changes. By
+     * overlap and key: two overlaps can share a key, and each puts back only what it turned off.
+     */
     private static final Map<String, Object> theirsBefore = new HashMap<>();
     private static final Object MISSING = new Object();
 
@@ -197,7 +201,10 @@ public final class Overlaps {
     public static Side side(Overlap o) {
         Side now = picked.get(o.id);
         if (now != null) return now;
-        return Settings.storedSet(KEPT_KEY).contains(o.id) ? Side.THEIRS : Side.NONE;
+        if (!Settings.storedSet(KEPT_KEY).contains(o.id)) return Side.NONE;
+        // Theirs was kept by changing our switch, and it's been changed back since: it's a new clash to pick.
+        if (o.clash != null && oursSwitch(o) != null && Compatibility.isOn(o.clash)) return Side.NONE;
+        return Side.THEIRS;
     }
 
     /**
@@ -226,9 +233,10 @@ public final class Overlaps {
         boolean changed = restoreOurs(o);
         SharedPreferences prefs = o.source.preferences();
         for (String key : keys(o)) {
-            if (prefs != null && !theirsBefore.containsKey(key)) {
+            String before = o.id + "|" + key;
+            if (prefs != null && !theirsBefore.containsKey(before)) {
                 Object value = prefs.getAll().get(key);
-                theirsBefore.put(key, value == null ? MISSING : value);
+                theirsBefore.put(before, value == null ? MISSING : value);
             }
             changed |= turnOff(o.source, key);
         }
@@ -236,28 +244,46 @@ public final class Overlaps {
     }
 
     /**
-     * Puts their setting back if keeping ours turned it off, and turns our side off for a clash.
-     * A yield's side of ours already stands down while theirs is on.
+     * Puts their setting back if keeping ours turned it off, and changes our switch for a clash:
+     * off, or on for Reels glass. A yield's side of ours already stands down while theirs is on.
      */
     private static boolean keepTheirs(Overlap o) {
         boolean changed = restoreTheirs(o);
         BooleanSetting ours = oursSwitch(o);
-        if (ours != null && ours.get()) {
-            ourBefore.put(ours.key, Boolean.TRUE);
-            ours.set(false);
+        boolean to = turnsOn(o);
+        if (ours != null && ours.get() != to) {
+            ourBefore.put(o.id, new Object[]{ours, !to});
+            ours.set(to);
             changed = true;
         }
         return changed;
     }
 
-    /** Ours as it was before keeping theirs turned it off. */
-    private static final Map<String, Boolean> ourBefore = new HashMap<>();
+    /** Our switch and its value before keeping theirs changed it, by overlap. */
+    private static final Map<String, Object[]> ourBefore = new HashMap<>();
 
     private static boolean restoreOurs(Overlap o) {
-        BooleanSetting ours = oursSwitch(o);
-        if (ours == null || !ourBefore.containsKey(ours.key)) return false;
-        ours.set(ourBefore.remove(ours.key));
+        Object[] before = ourBefore.remove(o.id);
+        if (before == null) return false;
+        ((BooleanSetting) before[0]).set((Boolean) before[1]);
         return true;
+    }
+
+    /**
+     * HushGram's Blur the bars around a reel only clashes with Reels glass off, so keeping it
+     * turns Reels glass on, where it can take effect (it needs Blur videos, glass rather than
+     * Solid, and Android 12), instead of the whole Navigation bar off.
+     */
+    private static boolean blurInstead(Overlap o) {
+        if (o.clash == null || !"blur_reel_bars".equals(o.clash.id)) return false;
+        BooleanSetting videos = LiquidGlassNavBarPatch.blurVideosSwitch();
+        return videos != null && videos.get() && !LiquidGlassNavBarPatch.solidChosen()
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S;
+    }
+
+    /** Whether keeping theirs turns our switch on (Reels glass) rather than off. */
+    private static boolean turnsOn(Overlap o) {
+        return blurInstead(o);
     }
 
     private static boolean restoreTheirs(Overlap o) {
@@ -266,8 +292,9 @@ public final class Overlaps {
         boolean changed = false;
         SharedPreferences.Editor edit = prefs.edit();
         for (String key : keys(o)) {
-            if (!theirsBefore.containsKey(key)) continue;
-            Object value = theirsBefore.remove(key);
+            String before = o.id + "|" + key;
+            if (!theirsBefore.containsKey(before)) continue;
+            Object value = theirsBefore.remove(before);
             if (value == MISSING) edit.remove(key);
             else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
             else if (value instanceof String) edit.putString(key, (String) value);
@@ -294,9 +321,10 @@ public final class Overlaps {
         return Piko.turnOff(key);
     }
 
-    /** Our switch that keeping theirs turns off, for a clash; null for a yield. */
+    /** Our switch that keeping theirs changes, for a clash; null for a yield. */
     private static BooleanSetting oursSwitch(Overlap o) {
         if (o.clash == null) return null;
+        if (blurInstead(o)) return LiquidGlassNavBarPatch.reelsBlurSwitch();
         switch (o.clash.id) {
             case "fit_reel":
                 return LiquidGlassNavBarPatch.reelsBlurSwitch();
@@ -335,8 +363,8 @@ public final class Overlaps {
                     t != null ? t.color : PURPLE));
         }
         for (Compatibility.Note note : Compatibility.notes(source)) {
-            String icon = note.theirs.contains("Reels") ? "reels" : note.theirs.contains("font") ? "type"
-                    : note.theirs.contains("version") ? "warning" : "compass";
+            String icon = note.theirs.contains("Reels") || note.ours.contains("Reels") ? "reels"
+                    : note.theirs.contains("font") ? "type" : "warning";
             list.add(new Known(note.theirs, note.ours, note.problem + " " + note.handled, icon, SLATE));
         }
         return list;
@@ -346,7 +374,24 @@ public final class Overlaps {
     public static String keepTheirsText(Overlap o) {
         BooleanSetting ours = oursSwitch(o);
         if (ours == null) return "Your " + o.ours + " pauses";
+        if (turnsOn(o)) return "Your Reels glass turns on";
+        // Reels glass can't take effect here: the bar goes, as for the other clashes.
+        if (o.clash != null && "blur_reel_bars".equals(o.clash.id)) return "Your Navigation bar turns off";
         return "Your " + o.ours + " turns off";
+    }
+
+    /**
+     * For the banner's Keep it on: keeps theirs where that changes nothing but a switch of ours that
+     * makes the clash go (Reels glass). True when it did, and a restart applies it.
+     */
+    static boolean keepTheirsFromBanner(Compatibility.Clash clash) {
+        Overlap o = overlap(clash, null);
+        return turnsOn(o) && keep(o, Side.THEIRS);
+    }
+
+    /** Whether the banner's Keep it on turns Reels glass on for {@code clash}. */
+    static boolean keepTurnsBlurOn(Compatibility.Clash clash) {
+        return turnsOn(overlap(clash, null));
     }
 
     /** What keeping ours does to theirs, e.g. "HushGram's Font turns off". */

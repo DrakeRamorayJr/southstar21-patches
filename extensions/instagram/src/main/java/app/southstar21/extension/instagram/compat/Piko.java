@@ -30,9 +30,9 @@ final class Piko {
             "app.morphe.extension.instagram.settings.preference.fragments.FragmentHook";
     static final String PREFERENCES = "piko_settings";
 
-    private static Class<?> status;
-    private static Class<?> store;
-    private static boolean looked;
+    private static volatile Class<?> status;
+    private static volatile Class<?> store;
+    private static volatile boolean looked;
 
     private Piko() {
     }
@@ -154,12 +154,15 @@ final class Piko {
         if (looked) return;
         ClassLoader loader = Piko.class.getClassLoader();
         try {
-            status = Class.forName(STATUS_CLASS, false, loader);
-            store = Class.forName(PREF_CLASS, false, loader);
+            Class<?> foundStatus = Class.forName(STATUS_CLASS, false, loader);
+            Class<?> foundStore = Class.forName(PREF_CLASS, false, loader);
+            status = foundStatus;
+            store = foundStore;
         } catch (Throwable t) {
             status = null;
             store = null;
         }
+        // Last: whoever sees it set sees both classes too.
         looked = true;
     }
 }
