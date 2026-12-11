@@ -10,6 +10,9 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
+import app.southstar21.extension.shared.settings.Dims;
+import app.southstar21.extension.shared.settings.Motion;
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +48,15 @@ public final class Builds {
     /** Whether {@code text} has something that looks like a code in it (SS21-G...). */
     public static boolean looksLikeCode(String text) {
         return BuildCode.find(text) != null;
+    }
+
+    /**
+     * How wide the real bar's screen is, in dp. Pictures of a build are laid out this wide, so
+     * margins, insets and the selection look as they will on the bar.
+     */
+    public static float barWidthDp(Activity activity) {
+        android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        return metrics.widthPixels / metrics.density;
     }
 
     /** The real stage, as the garage shows it, with a build on it. */
@@ -111,7 +123,7 @@ public final class Builds {
             return null;
         }
         float density = activity.getResources().getDisplayMetrics().density;
-        int virtualW = Math.round(virtualDp * density);
+        int virtualW = Dims.dp(density, virtualDp);
         NavbarPreview[] made = new NavbarPreview[1];
         FrameLayout box = new FrameLayout(activity) {
             @Override
@@ -131,19 +143,23 @@ public final class Builds {
                 fit(this, made[0], virtualW);
             }
         };
-        // Until its stage is built: the stage's own dark backdrop.
+        // A picture of the bar, placed by its top left corner: left to right whatever the page is.
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        // Until its stage is built: the stage's own backdrop.
         GradientDrawable round = new GradientDrawable();
-        round.setColor(0xFF0B0F14);
         round.setCornerRadius(cornerPx);
         box.setBackground(round);
         box.setClipToOutline(true);
         box.setClipChildren(true);
         box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         Stage stage = new Stage(box);
+        // Light or dark with the system, like the menu around it.
+        stage.dark = app.southstar21.extension.shared.settings.Fluid.Palette.of(activity).dark;
+        round.setColor(stage.dark ? SystemColors.PREVIEW_DARK : 0xFFEDEEF2);
 
         Runnable build = () -> {
             if (made[0] != null) return;
-            NavbarStyle style = NavbarStyle.withOverrides(values);
+            NavbarStyle style = GlassGarage.look(values);
             NavbarPreview preview = NavbarPreview.standalone(activity, () -> style);
             preview.garageTheme(stage.dark);
             if (stage.palette >= 0) preview.garagePoster(stage.palette);
@@ -155,7 +171,7 @@ public final class Builds {
             if (!live) {
                 preview.still();
                 preview.setAlpha(0f);
-                preview.animate().alpha(1f).setDuration(180).start();
+                preview.animate().alpha(1f).setDuration(Motion.SHORT).start();
             }
             box.addView(preview, new FrameLayout.LayoutParams(virtualW, Math.round(virtualW * 0.55f)));
             fit(box, preview, virtualW);
@@ -171,9 +187,9 @@ public final class Builds {
         watch[0] = () -> {
             if (made[0] == null && box.isAttachedToWindow() && box.getWidth() > 0 && box.getGlobalVisibleRect(seen)) {
                 box.getViewTreeObserver().removeOnPreDrawListener(watch[0]);
+                // Gone from the window by its turn: it watches again once it's back (see below).
                 enqueue(() -> {
                     if (box.isAttachedToWindow()) build.run();
-                    else box.getViewTreeObserver().addOnPreDrawListener(watch[0]);
                 });
             }
             return true;
@@ -213,16 +229,15 @@ public final class Builds {
         return c != null && SavedBuilds.withCode(c) != null;
     }
 
-    /** Saves a build, at the top of the garage's builds; nothing if it's saved already. */
-    public static void save(String name, String code) {
+    /**
+     * Saves a build, at the top of the garage's builds; nothing if it's saved already. Returns the
+     * name of the oldest build that made room for it (there are 40 at most), or null.
+     */
+    public static String save(String name, String code) {
         String c = canonical(code);
-        if (c == null || SavedBuilds.withCode(c) != null) return;
-        SavedBuilds.add(name, c);
-    }
-
-    public static void unsave(String code) {
-        String c = canonical(code);
-        if (c != null) SavedBuilds.remove(c);
+        if (c == null || SavedBuilds.withCode(c) != null) return null;
+        List<SavedBuilds.Build> added = SavedBuilds.add(name, c);
+        return added.size() > 1 ? added.get(added.size() - 1).name : null;
     }
 
     /** The saved builds, newest first, as {name, code} pairs. */
