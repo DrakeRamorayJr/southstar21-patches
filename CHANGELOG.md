@@ -1,3 +1,40 @@
+## [1.8.0-dev.2](https://github.com/southstar21dev/southstar21-patches/compare/v1.8.0-dev.1...v1.8.0-dev.2) (2026-12-11)
+
+### 🐛 Bug Fixes
+
+* **Instagram - Compatibility:** HushGram and Piko overlaps say the right thing and keep picks from undoing each other ([8b673bf](https://github.com/southstar21dev/southstar21-patches/commit/8b673bf620487a330139f6b5a8a85270462e4b9c))
+* **Instagram - Conscious gate:** Conscious gate forgets closed screens, keeps the day across clock changes and fits short screens ([250cf5b](https://github.com/southstar21dev/southstar21-patches/commit/250cf5b5e0e4f224618c44c89bf1549208688737))
+* **Instagram - Disable Reels:** Block Reels player lets the Reels tab through, and the settings say where each part applies ([58858e6](https://github.com/southstar21dev/southstar21-patches/commit/58858e61dc91e87741c25d6c6a9651b8907a947d))
+* **Instagram - Hide ads:** Hide ads keeps working when the group chat button moves, and says what it hides ([b74c837](https://github.com/southstar21dev/southstar21-patches/commit/b74c837ec020eea9760a868b0259f344a26ee51a))
+* **Instagram - Hide navigation buttons:** Navigation buttons list the tabs in the bar's order and add one listener per button ([2b27e3c](https://github.com/southstar21dev/southstar21-patches/commit/2b27e3cbc949d0c300d7ea3bf08995de7982ea74))
+* **Instagram - Liquid Glass:** Bring Glass chats back, and say in Health when a chat can't get it ([064ac29](https://github.com/southstar21dev/southstar21-patches/commit/064ac29a05a88aa567ad089306a3d746b834479d)), closes [#97](https://github.com/southstar21dev/southstar21-patches/issues/97)
+* **Instagram - Liquid Glass:** Glass garage, Glass studio and build pictures: glass for Solid users, real widths, hints and safer build codes ([62ba871](https://github.com/southstar21dev/southstar21-patches/commit/62ba87126d82976f0dff3fd7c34edeb3703c9b26))
+* **Instagram - Liquid Glass:** Header, Reels and sheet glass put everything back when they fail, and let go of old pages ([c35fe62](https://github.com/southstar21dev/southstar21-patches/commit/c35fe629695ed3c460b83350483e275e60b37d1e))
+* **Instagram - Liquid Glass:** The glass bar: margins, bottom gap, real-scroll Shrink and Hide, the capsule behind the icons and no leaked screens ([b137960](https://github.com/southstar21dev/southstar21-patches/commit/b137960f21093def466100bc692be42144584ae0))
+* **Instagram - Look:** Look keeps working part by part, loads less at startup and in the studio, and says what it does ([3c8a849](https://github.com/southstar21dev/southstar21-patches/commit/3c8a849e19e9d45c0183d7750198ad3c3d1ae7c8))
+* **Instagram - Mascot:** Mascot works with TalkBack, stays clear of the tab icons and says what it really does ([c8baac4](https://github.com/southstar21dev/southstar21-patches/commit/c8baac4fabad64aeff09f00c314bcf0d1abec8e2))
+* **Instagram - View profile picture:** View profile picture stops its spinner, animates zoom and sizes its badge like the story plus ([ef9e49e](https://github.com/southstar21dev/southstar21-patches/commit/ef9e49eeefc375d1cc3fca63ead51e1fe71afe1b))
+* **Instagram:** One patch registry, a background thread helper, id lookups and per-feature log tags ([7b7667a](https://github.com/southstar21dev/southstar21-patches/commit/7b7667a479567ecd6a5c9a9f19015d4567df2874))
+* **Instagram:** One shared settings kit and glass helpers for both apps, with disabled guards, font-scaled labels and knob-only slider taps ([4306755](https://github.com/southstar21dev/southstar21-patches/commit/430675575cabc483a00fe76be8c53bd937b1d1e0))
+* **Instagram:** Signature check and build expired popup: plainer descriptions ([dcb3450](https://github.com/southstar21dev/southstar21-patches/commit/dcb345042d320cb32f28874fd9da6c74c8af0b3a))
+* **YouTube Music - Hide Ask Music:** Show the player's spacer with its button when switched off ([0f75e36](https://github.com/southstar21dev/southstar21-patches/commit/0f75e36593268245e79dbb4e0b51f3554bd477cf))
+* **YouTube Music - Hide Home background:** Hide Home background hides the picture again when it comes back without a layout ([e889174](https://github.com/southstar21dev/southstar21-patches/commit/e889174e8106b21139392f8d9632203e520c5390))
+* **YouTube Music - Hide Home shelves:** Hidden shelves only hide on Home, and the menu counts the hidden prompts ([3e39f59](https://github.com/southstar21dev/southstar21-patches/commit/3e39f59a1bfcc639ed3b824f5608b66261a14e79))
+* **YouTube Music - Library tweaks:** Pick the chip with exactly the noted label and pass on its accessibility data ([5c343c9](https://github.com/southstar21dev/southstar21-patches/commit/5c343c9ba6f886e85184c2f544fcf64e10bec707))
+* **YouTube Music - Liquid Glass:** The dock in landscape, late player pages, padded lists, a smoother backdrop and refraction defaults like Instagram's ([d93ee36](https://github.com/southstar21dev/southstar21-patches/commit/d93ee3608a8c1ef84b19fc7a99089354cbd95fef))
+* **YouTube Music - List cover size:** Keep search rows at their own size and find the row binders without a class name ([10cab4d](https://github.com/southstar21dev/southstar21-patches/commit/10cab4d8693fa4bb81c7c0cd3131bf74d962335e))
+* **YouTube Music - Notification tweaks:** Say the repeat button needs Android 13, and don't reuse the last song's color ([c31cc05](https://github.com/southstar21dev/southstar21-patches/commit/c31cc0555ced4370bbf7686ec56c96cbb0d1cc68))
+* **YouTube Music - Player tweaks:** Player tweaks fail feature by feature, show the real button order and keep their labels clear of the glass ([0e1e3ab](https://github.com/southstar21dev/southstar21-patches/commit/0e1e3abd8fbb997094ae8f052a33864674f986cd))
+* **YouTube Music - Settings menu:** The menu matches Instagram's spacing and names, asks before restarting and lets go of closed screens ([9dfa07d](https://github.com/southstar21dev/southstar21-patches/commit/9dfa07da9981bb182db507d2e3d6bee5802f4034))
+* **YouTube Music:** Only offer 9.46.51, start each patch on its own and share the Litho and resource helpers ([e2ebff5](https://github.com/southstar21dev/southstar21-patches/commit/e2ebff5767e087c5e8dbf6234d9377bb9eb4f96d))
+
+### ✨ New Features
+
+* **Instagram - Community:** Community and bug reports keep their privacy promises, can be cancelled and show what gets posted ([a6f9ea1](https://github.com/southstar21dev/southstar21-patches/commit/a6f9ea1deee73a93f59864eb0ec925de77b0da8d))
+* **Instagram - Health:** A Health page and notes for features that stop working, with my status messages ([d5b290b](https://github.com/southstar21dev/southstar21-patches/commit/d5b290b06d4b2662b8d9c13ebc4ba17621a2eb6f))
+* **Instagram:** add Thin top edge option for Edge only ([3df1110](https://github.com/southstar21dev/southstar21-patches/commit/3df11107a0ec826bda8ad6bdf92bffd2e6dc6426))
+* **Instagram:** The settings menu: greyed-out rows that don't apply, better search, right-to-left, 48dp targets and steadier restart and undo ([76c5871](https://github.com/southstar21dev/southstar21-patches/commit/76c5871659932e465eba2bf679eb58b4f3de6338))
+
 ## [1.8.0-dev.1](https://github.com/southstar21dev/southstar21-patches/compare/v1.7.3...v1.8.0-dev.1) (2026-12-10)
 
 ### 🐛 Bug Fixes
