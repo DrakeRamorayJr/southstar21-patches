@@ -22,6 +22,9 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import app.southstar21.extension.shared.liquidglass.BackdropSampler;
+import app.southstar21.extension.shared.liquidglass.SurfaceSnapshots;
+import app.southstar21.extension.shared.settings.Dims;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -40,9 +43,10 @@ import java.util.function.BooleanSupplier;
  * status bar (and a hole punch camera), so content scrolls all the way to the top edge and the
  * blur starts there. The header itself stays where it is.
  * <p>
- * Every size is measured from the live views and window insets each frame, so any font size,
- * display size, font or cutout works without constants. While this patch has hidden the status
- * bar, those two top measurements stay at the last values taken with the status bar shown.
+ * The header's and the blur's sizes are measured from the live views and window insets each
+ * frame, so any font size, display size, font or cutout works; only the glass circles keep a few
+ * fixed sizes (their 44dp diameter, gaps and margins, as on iOS). While this patch has hidden the
+ * status bar, those two top measurements stay at the last values taken with the status bar shown.
  */
 final class HeaderBlurController {
     private static final long SCAN_INTERVAL_MS = 500;
@@ -79,6 +83,8 @@ final class HeaderBlurController {
     /** Keyed by the header view; null values mark headers that can't be handled. */
     private final WeakHashMap<View, Header> headers = new WeakHashMap<>();
     private final ArrayList<View> found = new ArrayList<>();
+    /** Instagram's backgrounds replaced or cleared here (header, wrapper, buttons), to put back on release. */
+    private final WeakHashMap<View, Drawable> ownBackgrounds = new WeakHashMap<>();
     /** What was shifted, by list; only weakly holds its views. */
     private static final WeakHashMap<View, TopShift> shifts = new WeakHashMap<>();
     private final int[] location = new int[2];
@@ -139,7 +145,7 @@ final class HeaderBlurController {
         int base;
         long stepAt;
         long buttonsFoundAt;
-        /** Scroll speed tracking: a list item and where it was last frame. */
+        /** How far the glass circles have come in: 0 at the top of the feed, 1 scrolled (see updateReveal). */
         float reveal;
         /** The last status bar inset seen while the status bar was showing. */
         int lastInset;
@@ -167,9 +173,13 @@ final class HeaderBlurController {
         /** The white we give the title and its chevron. */
         final ColorStateList titleWhite = ColorStateList.valueOf(Color.WHITE);
         final PorterDuffColorFilter chevronWhite = new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
-        /** Instagram's own title colors, for the top of the feed. */
+        /** Instagram's own title colors and shadow, for the top of the feed. */
         ColorStateList titleOwn;
+        float shadowRadius, shadowDx, shadowDy;
+        int shadowColor;
         android.graphics.ColorFilter chevronOwn;
+        /** The hairline's alpha before it was hidden (NaN: never hidden). */
+        float dividerAlpha = Float.NaN;
 
         Header(View header, View wrapper, FrameLayout page, EdgeBlurView blur, int dividerId, float density,
                 boolean snapshot) {
@@ -495,13 +505,16 @@ final class HeaderBlurController {
         clearBackground(wrapper);
         if (tray != 0) {
             h.solid.setColor(tray);
-            if (h.header.getBackground() != h.solid) setBackgroundKeepingPadding(h.header, h.solid);
+            if (h.header.getBackground() != h.solid) replaceBackground(h.header, h.solid);
         } else if (h.header != wrapper) {
             clearBackground(h.header);
         }
 
         // Instagram shows a hairline under the header once content scrolls under it. iOS has none.
-        if (h.divider != null && h.divider.getAlpha() != 0f) h.divider.setAlpha(0f);
+        if (h.divider != null && h.divider.getAlpha() != 0f) {
+            h.dividerAlpha = h.divider.getAlpha();
+            h.divider.setAlpha(0f);
+        }
         if (glassButtons) enforceButtons(h, dark);
 
         int inset = statusBarInset(h.page);
@@ -627,7 +640,7 @@ final class HeaderBlurController {
             int bg = colorBehind(h.page, dark);
             h.base = Color.alpha(bg) == 0xFF ? bg : dark ? Color.BLACK : Color.WHITE;
             h.group.beginFrame(h.page.getWidth(),
-                    Math.min(h.page.getHeight(), h.wrapper.getTop() + h.wrapper.getHeight() + Math.round(24 * density)));
+                    Math.min(h.page.getHeight(), h.wrapper.getTop() + h.wrapper.getHeight() + Dims.dp(density, 24)));
         }
         long nanos = System.nanoTime();
         float dt = h.stepAt == 0 ? 0f : Math.min(1f / 30f, (nanos - h.stepAt) / 1e9f);
@@ -638,7 +651,7 @@ final class HeaderBlurController {
             glass.setDark(dark);
             glass.setReveal(reveal);
             glass.setDiameter(diameter);
-            if (button.getBackground() != glass) setBackgroundKeepingPadding(button, glass);
+            if (button.getBackground() != glass) replaceBackground(button, glass);
             // Where the circle's center is on the page, for the shared backdrop and bridging.
             // A proxied button is drawn in the overlay, so the walk through Instagram's
             // translated ancestors would sample the backdrop at the hidden row, not the circle.
@@ -700,7 +713,7 @@ final class HeaderBlurController {
         // A list miss used to force reveal to 0, drop the proxy, and leave bare icons until
         // the next successful pick. Keep the last reveal; a real top still reports 0.
         if (list == null) return h.reveal;
-        h.reveal = scrolledFraction(list, Math.round(REVEAL_RANGE_DP * density));
+        h.reveal = scrolledFraction(list, Dims.dp(density, REVEAL_RANGE_DP));
         return h.reveal;
     }
 
@@ -720,16 +733,31 @@ final class HeaderBlurController {
             if (button != null && button.getVisibility() == View.VISIBLE && button.getWidth() > 0) now.add(button);
         }
         if (now.equals(h.buttons)) return;
-        // Keep the circles of buttons still there, give new ones their own.
+        // Keep the circles of buttons still there, give new ones their own. Buttons gone from
+        // the header get back what they had.
         ArrayList<GlassButtonDrawable> glass = new ArrayList<>();
         for (View button : now) {
             int old = h.buttons.indexOf(button);
             glass.add(old >= 0 ? h.glass.get(old) : new GlassButtonDrawable(density, h.group));
         }
+        for (int i = 0; i < h.buttons.size(); i++) {
+            if (!now.contains(h.buttons.get(i))) releaseButton(h.buttons.get(i), h.glass.get(i));
+        }
         h.buttons.clear();
         h.buttons.addAll(now);
         h.glass.clear();
         h.glass.addAll(glass);
+    }
+
+    /** Gives a button back its own background, place and size. */
+    private void releaseButton(View button, GlassButtonDrawable glass) {
+        if (button.getBackground() == glass) putBackBackground(button);
+        if (button.getTranslationX() != 0f) button.setTranslationX(0f);
+        if (glass.appliedScale != 1f) {
+            glass.appliedScale = 1f;
+            button.setScaleX(1f);
+            button.setScaleY(1f);
+        }
     }
 
     /**
@@ -991,23 +1019,6 @@ final class HeaderBlurController {
                 || name.endsWith("RecyclerView") || name.endsWith("ListView");
     }
 
-    /** Where the header's bottom edge is now in the page, after Instagram slid it (or its wrapper) away. */
-    private static float visibleBottom(Header h) {
-        View wrapper = h.wrapper;
-        float wrapperTop = wrapper.getTop() + wrapper.getTranslationY();
-        if (wrapper.getVisibility() != View.VISIBLE || wrapper.getAlpha() == 0f) return wrapperTop;
-        float bottom = wrapperTop + wrapper.getHeight();
-        if (h.header != wrapper) {
-            float y = wrapperTop;
-            for (View v = h.header; v != wrapper && v.getParent() instanceof View; v = (View) v.getParent()) {
-                y += v.getTop() + v.getTranslationY();
-            }
-            if (h.header.getVisibility() != View.VISIBLE || h.header.getAlpha() == 0f) return wrapperTop;
-            bottom = Math.min(bottom, y + h.header.getHeight());
-        }
-        return bottom;
-    }
-
     /**
      * Where the status bar and camera cutout end, measured from the page's top (0 or less when
      * the page starts below them).
@@ -1051,7 +1062,7 @@ final class HeaderBlurController {
         page.getLocationInWindow(location);
         // Ignore the page's own slide (pager animations) when measuring where it sits.
         int y = Math.round(location[1] - page.getTranslationY());
-        return y > 0 && y <= top + Math.round(4 * density) ? y : 0;
+        return y > 0 && y <= top + Dims.dp(density, 4) ? y : 0;
     }
 
     /**
@@ -1257,7 +1268,7 @@ final class HeaderBlurController {
                 releaseLogos(h);
                 return;
             }
-            int slop = Math.round(8f * density);
+            int slop = Dims.dp(density, 8f);
             int headerBottom = headerBottomPx(h);
             View row = h.storiesOnScreen;
             View overlay = visibleOverlay(h);
@@ -1406,14 +1417,55 @@ final class HeaderBlurController {
         return (right - left) * (bottom - top);
     }
 
-    /** Drops overlays and puts row alphas back when the header blur is turned off. */
+    /**
+     * Puts back everything it changed on every header and takes its views out, for good: the bar's
+     * controller drops it when it fails. Each part on its own, so one that fails can't leave the
+     * others' changes on screen.
+     */
     void release() {
         for (Header h : headers.values()) {
             if (h == null) continue;
-            try {
-                clearScrollHide(h);
-            } catch (Throwable ignored) {
+            attempt(() -> clearScrollHide(h));
+            attempt(() -> {
+                if (h.blur.getParent() instanceof ViewGroup) ((ViewGroup) h.blur.getParent()).removeView(h.blur);
+            });
+            attempt(() -> {
+                View list = h.scroller != null ? h.scroller.get() : null;
+                if (h.shift != null) h.shift.apply(0);
+                if (list != null) shifts.remove(list);
+                h.shift = null;
+            });
+            attempt(() -> {
+                for (int i = 0; i < h.buttons.size(); i++) releaseButton(h.buttons.get(i), h.glass.get(i));
+                h.buttons.clear();
+                h.glass.clear();
+            });
+            attempt(() -> {
+                if (h.divider != null && !Float.isNaN(h.dividerAlpha) && h.divider.getAlpha() == 0f) {
+                    h.divider.setAlpha(h.dividerAlpha);
+                }
+            });
+            attempt(() -> {
+                if (h.clip.equals(h.wrapper.getClipBounds())) h.wrapper.setClipBounds(null);
+            });
+            attempt(() -> titleBack(h));
+        }
+        attempt(() -> {
+            for (View v : new ArrayList<>(ownBackgrounds.keySet())) {
+                if (v != null) putBackBackground(v);
             }
+            ownBackgrounds.clear();
+        });
+        headers.clear();
+        java.lang.ref.WeakReference<HeaderBlurController> glass = GLASS.get(root);
+        if (glass != null && glass.get() == this) GLASS.remove(root);
+    }
+
+    private static void attempt(Runnable part) {
+        try {
+            part.run();
+        } catch (Throwable t) {
+            android.util.Log.w(LiquidGlassNavBarPatch.TAG, "Could not put back part of the header", t);
         }
     }
 
@@ -1684,11 +1736,15 @@ final class HeaderBlurController {
             TextView text = (TextView) title;
             if (text.getTextColors() != h.titleWhite) h.titleOwn = text.getTextColors();
             if (white && text.getTextColors() != h.titleWhite) {
+                h.shadowRadius = text.getShadowRadius();
+                h.shadowDx = text.getShadowDx();
+                h.shadowDy = text.getShadowDy();
+                h.shadowColor = text.getShadowColor();
                 text.setTextColor(h.titleWhite);
                 text.setShadowLayer(4f * density, 0f, 0.5f * density, 0x59000000);
             } else if (!white && text.getTextColors() == h.titleWhite && h.titleOwn != null) {
                 text.setTextColor(h.titleOwn);
-                text.setShadowLayer(0f, 0f, 0f, 0);
+                text.setShadowLayer(h.shadowRadius, h.shadowDx, h.shadowDy, h.shadowColor);
             }
         }
         View view = titleChevronId != 0 ? h.header.findViewById(titleChevronId) : null;
@@ -1700,6 +1756,20 @@ final class HeaderBlurController {
             } else if (!white && chevron.getColorFilter() == h.chevronWhite) {
                 chevron.setColorFilter(h.chevronOwn);
             }
+        }
+    }
+
+    /** Gives the title Instagram's color and shadow back, and the chevron its own tint, if they're ours. */
+    private void titleBack(Header h) {
+        View title = titleTextId != 0 ? h.header.findViewById(titleTextId) : null;
+        if (title instanceof TextView && ((TextView) title).getTextColors() == h.titleWhite && h.titleOwn != null) {
+            TextView text = (TextView) title;
+            text.setTextColor(h.titleOwn);
+            text.setShadowLayer(h.shadowRadius, h.shadowDx, h.shadowDy, h.shadowColor);
+        }
+        View view = titleChevronId != 0 ? h.header.findViewById(titleChevronId) : null;
+        if (view instanceof ImageView && ((ImageView) view).getColorFilter() == h.chevronWhite) {
+            ((ImageView) view).setColorFilter(h.chevronOwn);
         }
     }
 
@@ -1789,11 +1859,37 @@ final class HeaderBlurController {
         }
     }
 
-    private static void clearBackground(View v) {
+    private void clearBackground(View v) {
         Drawable bg = v.getBackground();
         if (bg == null) return;
         if (bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) == 0) return;
-        setBackgroundKeepingPadding(v, null);
+        replaceBackground(v, null);
+    }
+
+    /**
+     * Puts {@code background} on {@code v}, keeping the one Instagram gave it last to put back.
+     * None counts too (the header's buttons have none), unless it's one cleared here.
+     */
+    private void replaceBackground(View v, Drawable background) {
+        Drawable current = v.getBackground();
+        if (!ours(current) && (current != null || !ownBackgrounds.containsKey(v))) ownBackgrounds.put(v, current);
+        setBackgroundKeepingPadding(v, background);
+    }
+
+    /** Gives {@code v} Instagram's background back, unless Instagram has set another since. */
+    private void putBackBackground(View v) {
+        if (!ownBackgrounds.containsKey(v)) return;
+        Drawable own = ownBackgrounds.remove(v);
+        Drawable current = v.getBackground();
+        if (current == null || ours(current)) setBackgroundKeepingPadding(v, own);
+    }
+
+    private boolean ours(Drawable d) {
+        if (d instanceof GlassButtonDrawable) return true;
+        for (Header h : headers.values()) {
+            if (h != null && d == h.solid) return true;
+        }
+        return false;
     }
 
     /** setBackground() resets the padding to the drawable's; keep the view's layout. */

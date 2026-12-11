@@ -73,6 +73,8 @@ final class ShareGlassDrawable extends Drawable {
     private final Paint sheenPaint = new Paint();
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    /** A sibling's bounds as it shows, scaled and rotated, while recording what's below the sheet. */
+    private final RectF shown = new RectF();
     private final Matrix matrix = new Matrix();
     private LinearGradient sheenShader, rimShader;
     private boolean shadersDark;
@@ -322,19 +324,21 @@ final class ShareGlassDrawable extends Drawable {
                 View child = p.getChildAt(i);
                 if (child == skip || child instanceof EdgeBlurView) continue;
                 if (child.getVisibility() != View.VISIBLE || child.getAlpha() == 0f) continue;
-                float left = child.getLeft() + child.getTranslationX() - px;
-                float top = child.getTop() + child.getTranslationY() - py;
-                if (left >= maxX || left + child.getWidth() <= minX
-                        || top >= maxY || top + child.getHeight() <= minY) continue;
-                int save;
+                // Where it shows: its translation, and any scale or rotation, from its pivot.
+                float left = child.getLeft() - px;
+                float top = child.getTop() - py;
+                android.graphics.Matrix m = child.getMatrix();
+                shown.set(0, 0, child.getWidth(), child.getHeight());
+                if (!m.isIdentity()) m.mapRect(shown);
+                shown.offset(left, top);
+                if (shown.left >= maxX || shown.right <= minX || shown.top >= maxY || shown.bottom <= minY) continue;
+                int save = rc.save();
+                rc.translate(left, top);
+                if (!m.isIdentity()) rc.concat(m);
                 float alpha = child.getAlpha();
                 if (alpha < 1f) {
-                    save = rc.saveLayerAlpha(left, top, left + child.getWidth(), top + child.getHeight(),
-                            Math.round(alpha * 255f));
-                } else {
-                    save = rc.save();
+                    rc.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(alpha * 255f));
                 }
-                rc.translate(left, top);
                 drawWithoutSurfaces(rc, child);
                 rc.restoreToCount(save);
             }

@@ -15,14 +15,16 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import app.southstar21.extension.shared.liquidglass.SurfaceSnapshots;
+import app.southstar21.extension.shared.settings.Dims;
 
 /**
  * iOS 26 "scroll edge effect": content behind the floating tab bar (or a header at the top)
  * is progressively blurred and faded towards the screen edge, so the glass floats over a
  * soft frosted band instead of sharp content.
  * <p>
- * Sits directly below the bar (or header) and re-records the siblings behind it each frame,
- * like {@link LiquidGlassDrawable} does for the pill.
+ * Sits directly below the bar (or header) and re-records the siblings behind it on each frame
+ * where something behind it changed, like {@link LiquidGlassDrawable} does for the pill.
  */
 @SuppressLint({"NewApi", "ViewConstructor"})
 final class EdgeBlurView extends View {
@@ -72,7 +74,7 @@ final class EdgeBlurView extends View {
 
     /** How far below its bottom edge the top variant records (see {@link #TOP_PAD_DP}), in px. */
     static int topPad(float density) {
-        return Math.round(TOP_PAD_DP * density);
+        return Dims.dp(density, TOP_PAD_DP);
     }
 
     /**
@@ -115,9 +117,9 @@ final class EdgeBlurView extends View {
         if (atTop) {
             readLook();
         } else {
-            this.extraTop = Math.round(36 * density);
+            this.extraTop = Dims.dp(density, 36);
         }
-        this.blurRadiusPx = Math.round(16 * density);
+        this.blurRadiusPx = Dims.dp(density, 16);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setWillNotDraw(false);
         // Drawn from a layer of its own: on the many frames where nothing under it changed (a video
@@ -147,7 +149,7 @@ final class EdgeBlurView extends View {
 
     /** The lip's height in px. */
     int edgeBandPx() {
-        return Math.round(EDGE_BAND_DP * density);
+        return Dims.dp(density, EDGE_BAND_DP);
     }
 
     /**
@@ -247,6 +249,33 @@ final class EdgeBlurView extends View {
 
     private boolean solid;
 
+    /** Drawing into another recording (the selection drop's) with this frame's backdrop as it is. */
+    private boolean replaying;
+
+    /**
+     * Draws the band as it is on screen into {@code canvas} without recording what's behind it
+     * again: the selection drop records the bar's siblings, this view among them, every frame
+     * it's shown, and drawing it the usual way re-recorded the whole page a second time.
+     */
+    void drawRecorded(Canvas canvas) {
+        replaying = true;
+        try {
+            draw(canvas);
+        } finally {
+            replaying = false;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        // Let go of the page's display lists; recorded again on the next draw once attached.
+        if (backdrop != null) backdrop.discardDisplayList();
+        if (levels != null) {
+            for (RenderNode level : levels) level.discardDisplayList();
+        }
+    }
+
     void setDark(boolean dark) {
         if (this.dark == dark) return;
         this.dark = dark;
@@ -297,9 +326,30 @@ final class EdgeBlurView extends View {
         float originY = getTop() + getTranslationY();
         // The top variant records a little further down than it draws (see TOP_PAD_DP). A bottom
         // lip records the same amount past its open end, which is up, above the view.
-        int pad = atTop || edgeLip ? Math.round(TOP_PAD_DP * density) : 0;
+        int pad = atTop || edgeLip ? Dims.dp(density, TOP_PAD_DP) : 0;
         int padBefore = edgeLip && !atTop ? pad : 0;
         int rh = h + pad;
+        if (!replaying || !backdrop.hasDisplayList()) {
+            recordBackdrop(parent, index, w, rh, originX, originY, padBefore);
+        }
+        if (atTop || edgeLip) {
+            // The single-blur path leaves its effect on the recording. The levels blur a sharp copy.
+            if (!atTop) backdrop.setRenderEffect(null);
+            drawLevels(canvas, w, h, rh);
+            return;
+        }
+        backdrop.setRenderEffect(blur);
+
+        // Fade the blurred copy in from the top so the blur ramps up progressively.
+        int layer = canvas.saveLayer(0, 0, w, h, null);
+        canvas.drawRenderNode(backdrop);
+        canvas.drawRect(0, 0, w, h, maskPaint);
+        canvas.restoreToCount(layer);
+    }
+
+    /** Records the siblings below this view, the part behind it and {@code rh - h} past its open end. */
+    private void recordBackdrop(ViewGroup parent, int index, int w, int rh, float originX, float originY,
+                                int padBefore) {
         backdrop.setPosition(0, 0, w, rh);
         RecordingCanvas rc = backdrop.beginRecording(w, rh);
         try {
@@ -326,19 +376,6 @@ final class EdgeBlurView extends View {
         } finally {
             backdrop.endRecording();
         }
-        if (atTop || edgeLip) {
-            // The single-blur path leaves its effect on the recording. The levels blur a sharp copy.
-            if (!atTop) backdrop.setRenderEffect(null);
-            drawLevels(canvas, w, h, rh);
-            return;
-        }
-        backdrop.setRenderEffect(blur);
-
-        // Fade the blurred copy in from the top so the blur ramps up progressively.
-        int layer = canvas.saveLayer(0, 0, w, h, null);
-        canvas.drawRenderNode(backdrop);
-        canvas.drawRect(0, 0, w, h, maskPaint);
-        canvas.restoreToCount(layer);
     }
 
     /** Light to strong: each level covers the one before it where it has fully faded in. */
