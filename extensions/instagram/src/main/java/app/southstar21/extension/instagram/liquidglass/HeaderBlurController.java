@@ -1793,6 +1793,17 @@ final class HeaderBlurController {
         if (storiesTrayId == 0 || h.header == h.wrapper) return 0;
         View tray = h.wrapper.findViewById(storiesTrayId);
         if (tray == null || !tray.isShown() || tray.getHeight() == 0 || tray.getAlpha() == 0f) return 0;
+        // Instagram leaves the tray laid out and shown after its story children are gone.
+        if (tray instanceof ViewGroup && !hasVisibleChild(tray)) return 0;
+        // While hide-on-scroll moves the header the tray is still laid out; a solid fill sticks.
+        // At the top (reveal 0, or progress 0) the stories fill stays.
+        if (hideActive.getAsBoolean()) {
+            float progress = hideProgress.getAsFloat();
+            if (progress < 0f) progress = 0f;
+            else if (progress > 1f) progress = 1f;
+            if (h.reveal == 0f) progress = 0f;
+            if (progress > 0f) return 0;
+        }
         tray.getLocationInWindow(location);
         int trayBottom = location[1] + tray.getHeight();
         h.header.getLocationInWindow(location);
@@ -1805,6 +1816,19 @@ final class HeaderBlurController {
         }
         int behind = colorBehind(h.page, dark);
         return behind != 0 ? behind : dark ? Color.BLACK : Color.WHITE;
+    }
+
+    /** A child that still draws. An empty stories tray is not a solid panel. */
+    private static boolean hasVisibleChild(View tray) {
+        if (!(tray instanceof ViewGroup)) return false;
+        ViewGroup group = (ViewGroup) tray;
+        for (int i = 0, n = group.getChildCount(); i < n; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE && child.getHeight() > 0 && child.getAlpha() > 0f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
