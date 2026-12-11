@@ -4,11 +4,9 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
-import app.southstar21.patches.youtubemusic.misc.extension.markYouTubeMusicPatchIncluded
-import app.southstar21.patches.youtubemusic.misc.extension.requireGmsCoreSupport
+import app.southstar21.patches.youtubemusic.misc.extension.youTubeMusicPatch
 import app.southstar21.patches.youtubemusic.misc.extension.youTubeMusicSharedExtensionPatch
-import app.southstar21.patches.youtubemusic.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
+import app.southstar21.util.markExtensionIncluded
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
@@ -19,16 +17,13 @@ private const val EXTENSION_CLASS =
     "Lapp/southstar21/extension/youtubemusic/notification/NotificationTweaksPatch;"
 
 @Suppress("unused")
-val youTubeMusicNotificationTweaksPatch = bytecodePatch(
+val youTubeMusicNotificationTweaksPatch = youTubeMusicPatch(
     name = "Notification tweaks",
-    description = "Puts the repeat button in the playback notification where the like button was, and can " +
-        "leave the album art out of the notification and the lock screen, with a plain color in its place. " +
-        "Pick them in the southstar21 Patches menu in the top bar. " +
-        "Requires Morphe Patches with GmsCore support, applied together in Expert mode.",
+    description = "Puts the repeat button in the playback notification where the like button was (Android 13 " +
+        "and up), and can leave the album art out of the notification and the lock screen, with a plain color " +
+        "in its place. Pick them in the southstar21 Patches menu in the top bar.",
     default = false,
 ) {
-    compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
-
     dependsOn(youTubeMusicSharedExtensionPatch)
 
     execute {
@@ -44,11 +39,23 @@ val youTubeMusicNotificationTweaksPatch = bytecodePatch(
             if (listIndex < 0 || moveResult?.opcode != Opcode.MOVE_RESULT_OBJECT) {
                 throw PatchException("Couldn't find the list of notification buttons")
             }
-            val nameCall = instructions.drop(listIndex).firstNotNullOfOrNull { instruction ->
+            // A button's action name is what the CustomAction it becomes is built with (its first
+            // argument): the last ()String interface call before it that gives that register.
+            val customAction = instructions.withIndex().firstOrNull { (index, instruction) ->
                 val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                index > listIndex && instruction.opcode == Opcode.INVOKE_DIRECT && ref != null &&
+                    ref.name == "<init>" && ref.definingClass.endsWith("PlaybackStateCompat\$CustomAction;")
+            } ?: throw PatchException("Couldn't find where the notification buttons are built")
+            val actionRegister = (customAction.value as? FiveRegisterInstruction)?.registerD
+                ?: throw PatchException("Couldn't find the notification buttons' names")
+            val nameCall = (customAction.index - 1 downTo listIndex).firstNotNullOfOrNull { index ->
+                val result = instructions[index + 1]
+                val ref = (instructions[index] as? ReferenceInstruction)?.reference as? MethodReference
                 ref?.takeIf {
-                    instruction.opcode == Opcode.INVOKE_INTERFACE &&
-                        it.returnType == "Ljava/lang/String;" && it.parameterTypes.isEmpty()
+                    instructions[index].opcode == Opcode.INVOKE_INTERFACE &&
+                        it.returnType == "Ljava/lang/String;" && it.parameterTypes.isEmpty() &&
+                        result.opcode == Opcode.MOVE_RESULT_OBJECT &&
+                        (result as OneRegisterInstruction).registerA == actionRegister
                 }
             } ?: throw PatchException("Couldn't find the notification buttons' names")
             val list = (moveResult as OneRegisterInstruction).registerA
@@ -79,7 +86,8 @@ val youTubeMusicNotificationTweaksPatch = bytecodePatch(
                 val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference
                 ref != null && ref.definingClass == "Landroid/media/session/MediaSession;" && ref.name == "setMetadata"
             }
-            val metadata = (instructions[index] as FiveRegisterInstruction).registerD
+            val metadata = (instructions.getOrNull(index) as? FiveRegisterInstruction)?.registerD
+                ?: throw PatchException("Couldn't find where the session's metadata is set")
             addInstructions(
                 index,
                 """
@@ -109,11 +117,6 @@ val youTubeMusicNotificationTweaksPatch = bytecodePatch(
             )
         }
 
-        markYouTubeMusicPatchIncluded(EXTENSION_CLASS)
-    }
-
-    // Stops the build without Morphe Patches' GmsCore support (see requireGmsCoreSupport).
-    finalize {
-        requireGmsCoreSupport()
+        markExtensionIncluded(EXTENSION_CLASS)
     }
 }
