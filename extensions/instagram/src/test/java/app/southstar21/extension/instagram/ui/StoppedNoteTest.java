@@ -14,6 +14,10 @@ public class StoppedNoteTest {
         assertEquals("All working", Health.status(0));
         assertEquals("1 stopped", Health.status(1));
         assertEquals("4 stopped", Health.status(4));
+        assertEquals("1 known issue", Health.status(0, 1));
+        assertEquals("3 known issues", Health.status(0, 3));
+        assertEquals("2 stopped, 1 known issue", Health.status(2, 1));
+        assertEquals("All working", Health.status(0, 0));
     }
 
     @Test

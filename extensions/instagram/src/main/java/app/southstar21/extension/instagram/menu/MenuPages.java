@@ -177,8 +177,14 @@ final class MenuPages {
             List<Health.Failure> failures = Health.now(patch.title);
             if (!first) card.addView(settingsMenu.homeDivider(true));
             first = false;
+            // A known issue I posted for this build shows like a stop, by its level's name.
+            HealthMessages.Level issue = null;
+            for (HealthMessages.Message m : HealthMessages.of(patch.title)) {
+                if (m.isIssue() && (issue == null || m.level == HealthMessages.Level.KNOWN_ISSUE)) issue = m.level;
+            }
+            String state = !failures.isEmpty() ? "Stopped" : issue != null ? issue.title : "Working";
             card.addView(healthRow(PatchIcons.tile(patch, settingsMenu.density, 34), 34, patch.title, null,
-                    failures.isEmpty() ? "Working" : "Stopped", failures.isEmpty() ? p.sub : orange, null));
+                    state, failures.isEmpty() && issue == null ? p.sub : orange, null));
             for (Health.Failure f : failures) {
                 card.addView(settingsMenu.homeDivider(true));
                 card.addView(healthRow(null, 34, f.feature, f.typeLine(), "Stopped", orange,

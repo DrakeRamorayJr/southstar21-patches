@@ -1430,9 +1430,14 @@ public final class SettingsMenu {
     View healthRow() {
         Fluid.Palette p = pal();
         int stopped = Health.stoppedCount();
-        View row = homeRow(PatchIcons.line("pulse", p.icon, density, 22), false, "Health", Health.status(stopped), null,
-                p.text, true, () -> push(pageBuilders::buildHealthPage, true));
-        if (stopped > 0) {
+        int issues = 0;
+        for (app.southstar21.extension.instagram.community.HealthMessages.Message m
+                : app.southstar21.extension.instagram.community.HealthMessages.all()) {
+            if (m.isIssue()) issues++;
+        }
+        View row = homeRow(PatchIcons.line("pulse", p.icon, density, 22), false, "Health", Health.status(stopped, issues),
+                null, p.text, true, () -> push(pageBuilders::buildHealthPage, true));
+        if (stopped > 0 || issues > 0) {
             // The line under the name, in the orange of the dot on a stopped patch.
             View words = ((ViewGroup) row).getChildAt(1);
             if (words instanceof ViewGroup && ((ViewGroup) words).getChildCount() > 1) {

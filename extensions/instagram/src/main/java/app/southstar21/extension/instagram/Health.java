@@ -132,7 +132,17 @@ public final class Health {
 
     /** The menu's word for {@code stopped} features: "All working", "1 stopped", "3 stopped". */
     public static String status(int stopped) {
-        return stopped <= 0 ? "All working" : stopped + " stopped";
+        return status(stopped, 0);
+    }
+
+    /**
+     * The menu's word for {@code stopped} features and {@code issues}, the known issues posted for
+     * this build: "All working", "1 stopped", "1 known issue", "2 stopped, 1 known issue".
+     */
+    public static String status(int stopped, int issues) {
+        String known = issues <= 0 ? null : issues == 1 ? "1 known issue" : issues + " known issues";
+        if (stopped <= 0) return known != null ? known : "All working";
+        return known != null ? stopped + " stopped, " + known : stopped + " stopped";
     }
 
     /** The failures restored from the stored copy: the last session's, oldest first. */

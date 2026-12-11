@@ -52,6 +52,11 @@ public final class HealthMessages {
         /** Instagram version codes it's for, 0 for no limit. */
         final long minBuild, maxBuild;
 
+        /** A known issue or one being fixed: counts against "All working". Info and Fixed don't. */
+        public boolean isIssue() {
+            return level == Level.KNOWN_ISSUE || level == Level.FIXING;
+        }
+
         Message(String patch, String part, Level level, String text, long minBuild, long maxBuild) {
             this.patch = patch;
             this.part = part;
