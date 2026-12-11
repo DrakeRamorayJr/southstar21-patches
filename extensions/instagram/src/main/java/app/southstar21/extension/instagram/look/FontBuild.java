@@ -14,7 +14,7 @@ import java.io.InputStream;
 
 /** Builds the typeface for a chosen font from the files kept in the app's files folder. */
 final class FontBuild {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
 
     private FontBuild() {
     }
@@ -32,11 +32,25 @@ final class FontBuild {
      * Reads small local files only. Italics are slanted by Android, since only upright fonts are kept.
      */
     static Typeface load(Context context, int font) {
+        if (font == LookSettings.FONT_FILE) return load(context, font, null);
+        return load(context, font, FontFetch.WEIGHTS);
+    }
+
+    /**
+     * For the studio's previews: [font] with every weight when they are there, else with the
+     * preview's regular and bold, else null.
+     */
+    static Typeface loadPreview(Context context, int font) {
+        if (font == LookSettings.FONT_FILE || FontFetch.hasAll(context, font)) return load(context, font);
+        return load(context, font, FontFetch.PREVIEW_WEIGHTS);
+    }
+
+    private static Typeface load(Context context, int font, int[] weights) {
         try {
             if (font == LookSettings.FONT_FILE) return fromPicked(context);
-            if (!FontFetch.hasAll(context, font)) return null;
+            if (!FontFetch.has(context, font, weights)) return null;
             FontFamily.Builder family = null;
-            for (int weight : FontFetch.WEIGHTS) {
+            for (int weight : weights) {
                 // Instagram's line height, so its rows fit the font as they fit its own.
                 File file = FontMetrics.lined(FontFetch.file(context, font, weight));
                 String variation = readText(FontFetch.variationFile(context, font, weight));
@@ -47,8 +61,9 @@ final class FontBuild {
             return typeface(family);
         } catch (Throwable t) {
             Log.w(TAG, "Fonts: could not load " + LookSettings.FONT_NAMES[font] + ": " + t);
-            // A broken download: fetch it again next time rather than fail on every start.
-            if (font != LookSettings.FONT_FILE) FontFetch.deleteAll(context, font);
+            // A broken download: fetch it again next time rather than fail on every start. Not for
+            // an Error (out of memory and the like), which says nothing about the files.
+            if (font != LookSettings.FONT_FILE && !(t instanceof Error)) FontFetch.deleteAll(context, font);
             return null;
         }
     }

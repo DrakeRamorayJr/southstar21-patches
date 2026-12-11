@@ -14,6 +14,8 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMuta
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.southstar21.patches.instagram.misc.extension.sharedExtensionPatch
 import app.southstar21.patches.instagram.shared.Constants.COMPATIBILITY_INSTAGRAM
+import app.southstar21.patches.instagram.shared.isOwnCode
+import app.southstar21.util.optionalHook
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -93,7 +95,7 @@ private fun BytecodePatchContext.hookHeaderNameLines(): Int {
     val id = resourceId(ResourceType.ID, name).toInt()
     val targets = mutableListOf<Pair<String, String>>()
     classDefForEach { cls ->
-        if (cls.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+        if (isOwnCode(cls.type)) return@classDefForEach
         for (m in cls.methods) {
             val list = m.implementation?.instructions ?: continue
             val tagged = list.any { it.opcode in NARROW_CONSTS && (it as NarrowLiteralInstruction).narrowLiteral == id }
@@ -149,56 +151,66 @@ internal val lookPostsPatch = bytecodePatch {
     dependsOn(sharedExtensionPatch)
 
     execute {
+        // Each hook is optional: a build where one doesn't match keeps the others and the rest of Look.
         // RecyclerView's own onChildAttachedToWindow is gone from Instagram's build (it was empty
         // and got removed), so the row comes from ViewGroup.onViewAdded, which every added row hits.
-        mutableClassDefBy(RECYCLER_VIEW).addOnViewAdded("$POST_SHAPES->onRow(Landroid/view/View;Landroid/view/View;)V")
-        mutableClassDefBy(COMPONENT_HOST).apply {
-            addOnViewAdded("$POST_SHAPES->onMount(Landroid/view/View;Landroid/view/View;)V")
-            // Litho sets a row's own outline again each time the post renders again, with no
-            // layout: what the row is clipped to goes through the extension first.
-            addOverride(
-                "setOutlineProvider",
-                OUTLINE_PROVIDER,
-                """
-                    invoke-static { p0, p1 }, $OUTLINE_HOOK
-                    move-result-object p1
-                    invoke-super { p0, p1 }, Landroid/view/View;->setOutlineProvider($OUTLINE_PROVIDER)V
-                    return-void
-                """,
-            )
-            addOverride(
-                "setClipToOutline",
-                "Z",
-                """
-                    invoke-static { p0, p1 }, $POST_SHAPES->clipToOutline(Landroid/view/View;Z)Z
-                    move-result p1
-                    invoke-super { p0, p1 }, Landroid/view/View;->setClipToOutline(Z)V
-                    return-void
-                """,
-            )
+        optionalHook(LOOK_PATCH, "post rows") {
+            mutableClassDefBy(RECYCLER_VIEW).addOnViewAdded("$POST_SHAPES->onRow(Landroid/view/View;Landroid/view/View;)V")
+        }
+        optionalHook(LOOK_PATCH, "post mounts") {
+            mutableClassDefBy(COMPONENT_HOST).addOnViewAdded("$POST_SHAPES->onMount(Landroid/view/View;Landroid/view/View;)V")
+        }
+        // Litho sets a row's own outline again each time the post renders again, with no
+        // layout: what the row is clipped to goes through the extension first. Both or neither.
+        optionalHook(LOOK_PATCH, "post outlines") {
+            mutableClassDefBy(COMPONENT_HOST).apply {
+                if (methods.any { it.name == "setOutlineProvider" || it.name == "setClipToOutline" }) {
+                    throw IllegalStateException("$type already has an outline method")
+                }
+                addOverride(
+                    "setOutlineProvider",
+                    OUTLINE_PROVIDER,
+                    """
+                        invoke-static { p0, p1 }, $OUTLINE_HOOK
+                        move-result-object p1
+                        invoke-super { p0, p1 }, Landroid/view/View;->setOutlineProvider($OUTLINE_PROVIDER)V
+                        return-void
+                    """,
+                )
+                addOverride(
+                    "setClipToOutline",
+                    "Z",
+                    """
+                        invoke-static { p0, p1 }, $POST_SHAPES->clipToOutline(Landroid/view/View;Z)Z
+                        move-result p1
+                        invoke-super { p0, p1 }, Landroid/view/View;->setClipToOutline(Z)V
+                        return-void
+                    """,
+                )
+            }
         }
 
         // Optional: with cards or a Look font a long name keeps to one line in the post header.
-        try {
+        optionalHook(LOOK_PATCH, "post header name lines") {
             println("Look: post header name lines hooked ${hookHeaderNameLines()} read(s)")
-        } catch (e: Exception) {
-            println("Look: post header name lines skipped: ${e.message}")
         }
 
-        ComponentHostOnLayoutFingerprint.method.apply {
-            val end = instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
-            // v0 is free at the end. Only the rows of a list go to the extension.
-            addInstructionsWithLabels(
-                end,
-                """
-                    invoke-virtual { p0 }, Landroid/view/View;->getParent()Landroid/view/ViewParent;
-                    move-result-object v0
-                    instance-of v0, v0, $RECYCLER_VIEW
-                    if-eqz v0, :done
-                    invoke-static { p0 }, $POST_SHAPES->onRowLayout(Landroid/view/View;)V
-                """,
-                ExternalLabel("done", instructions[end]),
-            )
+        optionalHook(LOOK_PATCH, "post row layout") {
+            ComponentHostOnLayoutFingerprint.method.apply {
+                val end = instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+                // v0 is free at the end. Only the rows of a list go to the extension.
+                addInstructionsWithLabels(
+                    end,
+                    """
+                        invoke-virtual { p0 }, Landroid/view/View;->getParent()Landroid/view/ViewParent;
+                        move-result-object v0
+                        instance-of v0, v0, $RECYCLER_VIEW
+                        if-eqz v0, :done
+                        invoke-static { p0 }, $POST_SHAPES->onRowLayout(Landroid/view/View;)V
+                    """,
+                    ExternalLabel("done", instructions[end]),
+                )
+            }
         }
     }
 }

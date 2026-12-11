@@ -16,9 +16,11 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.ImageView;
 
+import app.southstar21.extension.shared.settings.ColorMath;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Glow: a soft light in each feed post's own colors, next to the picture.
@@ -39,7 +41,9 @@ public final class PostGlow {
     private PostGlow() {
     }
 
-    private static final String TAG = "southstar21-look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Glow on posts");
 
     static final int GRID = 4;
     static final int PER_CELL = 3;
@@ -160,7 +164,7 @@ public final class PostGlow {
     private static void init() {
         ready = true;
         try {
-            boolean active = LookPatch.SETTINGS.isActive();
+            boolean active = LookEngine.supported() && LookPatch.SETTINGS.isActive();
             int mode = active ? LookSettings.postGlow() : LookSettings.GLOW_OFF;
             enabled = mode == LookSettings.GLOW_PICTURE || mode == LookSettings.GLOW_VIDEO;
             video = mode == LookSettings.GLOW_VIDEO;
@@ -177,7 +181,7 @@ public final class PostGlow {
     }
 
     private static void fail(Throwable t) {
-        if (!failed) Log.w(TAG, "Glow stopped: " + t);
+        Health.report(FEATURE, t);
         failed = true;
         enabled = false;
     }
@@ -219,7 +223,8 @@ public final class PostGlow {
                 feedImage(view);
                 return;
             }
-            if (others) {
+            // Reels and chats pause on Battery Saver like the feed.
+            if (others && !powerSave(view.getContext())) {
                 ReelGlow.onImage(view);
                 ChatMediaGlow.onImage(view);
             }
@@ -436,8 +441,8 @@ public final class PostGlow {
     /** [c] drawn over the opaque [bg]. */
     private static int over(int c, int bg) {
         float a = Color.alpha(c) / 255f;
-        return Color.rgb(mix(Color.red(bg), Color.red(c), a), mix(Color.green(bg), Color.green(c), a),
-                mix(Color.blue(bg), Color.blue(c), a));
+        return Color.rgb(ColorMath.mixInt(Color.red(bg), Color.red(c), a), ColorMath.mixInt(Color.green(bg), Color.green(c), a),
+                ColorMath.mixInt(Color.blue(bg), Color.blue(c), a));
     }
 
     private static float smoothstep(float e0, float e1, float x) {
@@ -522,9 +527,9 @@ public final class PostGlow {
             int x0 = Math.min(GRID - 2, (int) fx);
             float t = smoothstep(0, 1, fx - x0);
             int a = EDGE[x0], b = EDGE[x0 + 1];
-            int cr = mix(Color.red(a), Color.red(b), t);
-            int cg = mix(Color.green(a), Color.green(b), t);
-            int cb = mix(Color.blue(a), Color.blue(b), t);
+            int cr = ColorMath.mixInt(Color.red(a), Color.red(b), t);
+            int cg = ColorMath.mixInt(Color.green(a), Color.green(b), t);
+            int cb = ColorMath.mixInt(Color.blue(a), Color.blue(b), t);
             // What the texel ends up as over the background, at each step of the way from it to the
             // color. Each step keeps the farthest any step up to it went, so a part of the way that
             // meets the bound has the whole way before it meeting it too.
@@ -624,10 +629,6 @@ public final class PostGlow {
         Color.colorToHSV(c, HSV);
         HSV[1] = Math.min(1f, HSV[1] * SATURATION);
         return Color.HSVToColor(HSV);
-    }
-
-    private static int mix(int a, int b, float t) {
-        return Math.round(a + (b - a) * t);
     }
 
     /** The two strips of one picture, and what they were made for. */

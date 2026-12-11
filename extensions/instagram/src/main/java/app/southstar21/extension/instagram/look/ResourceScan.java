@@ -51,7 +51,7 @@ public final class ResourceScan {
         return -1;
     }
 
-    private static final String TAG = "southstar21-look";
+    private static final String TAG = "southstar21/Look";
     private static final int MAGIC = 0x4c534331;
     /**
      * Entry ids are dense, with gaps; this many misses in a row means the type is over. The
@@ -123,7 +123,7 @@ public final class ResourceScan {
             if (cached != null) return cached;
             long start = SystemClock.elapsedRealtime();
             ResourceScan scan = scan(context, type);
-            Log.i(TAG, "scanned " + type + ": " + scan.size() + " entries in " + (SystemClock.elapsedRealtime() - start) + " ms");
+            Log.d(TAG, "scanned " + type + ": " + scan.size() + " entries in " + (SystemClock.elapsedRealtime() - start) + " ms");
             // A short scan is kept out of the cache, so the next start tries again.
             if (scan.plausible()) store(context, scan);
             return scan;
@@ -150,7 +150,7 @@ public final class ResourceScan {
                 day[i] = in.readInt();
                 night[i] = in.readInt();
             }
-            Log.i(TAG, "loaded cached " + type + " scan: " + n + " entries in " + (SystemClock.elapsedRealtime() - start) + " ms");
+            Log.d(TAG, "loaded cached " + type + " scan: " + n + " entries in " + (SystemClock.elapsedRealtime() - start) + " ms");
             return new ResourceScan(type, names, ids, day, night);
         } catch (Throwable t) {
             Log.w(TAG, "cached " + type + " scan unreadable", t);

@@ -20,13 +20,15 @@ import android.widget.ImageView;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Glow in chats: a photo or a video's picture in a direct message thread gets a soft light around
  * it in its own colors. The colors are 16 points of the bitmap Instagram already decoded, read
  * once when the picture is set and kept by bitmap. The light is a small texture drawn behind the
- * picture as the background of the message's row, so it is drawn with the row and costs nothing
- * while the thread scrolls. It stays inside the row and fades out before its edge on each side.
+ * picture as the background of the message's row, so it is drawn with the row: it is made on the
+ * row's first draw (and again if the row changes size), and costs nothing more while the thread
+ * scrolls. It stays inside the row and fades out before its edge on each side.
  *
  * Only the thread's own list counts (its id is message_list, in the modal activity direct opens
  * in), and only pictures big enough to be media: a row gets the light only once one of its
@@ -37,7 +39,9 @@ final class ChatMediaGlow {
     private ChatMediaGlow() {
     }
 
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Glow in chats");
     private static final String ACTIVITY = "com.instagram.modal.ModalActivity";
     private static final int MAX_FAILURES = 5;
     /** Pictures at least this wide and tall get a light. */
@@ -76,7 +80,8 @@ final class ChatMediaGlow {
         ready = true;
         try {
             // The glow's strength and spread are read here, so the glow itself has to be on.
-            if (!LookPatch.SETTINGS.isActive() || LookSettings.GLOW.get() == LookSettings.GLOW_OFF
+            if (!LookEngine.supported() || !LookPatch.SETTINGS.isActive()
+                    || LookSettings.GLOW.get() == LookSettings.GLOW_OFF
                     || !LookSettings.GLOW_CHATS.get()) {
                 return;
             }
@@ -89,7 +94,7 @@ final class ChatMediaGlow {
     }
 
     private static void fail(Throwable t) {
-        if (!failed) Log.w(TAG, "Chat glow stopped: " + t);
+        Health.report(FEATURE, t);
         failed = true;
         enabled = false;
     }

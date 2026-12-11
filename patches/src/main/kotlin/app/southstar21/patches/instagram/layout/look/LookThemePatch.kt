@@ -2,11 +2,13 @@ package app.southstar21.patches.instagram.layout.look
 
 import app.morphe.patcher.patch.ResourcePatchContext
 import app.morphe.patcher.patch.resourcePatch
+import app.southstar21.util.optionalHook
+import app.southstar21.util.reportHook
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.util.logging.Logger
 
-private val log = Logger.getLogger("southstar21-look")
+private val log = Logger.getLogger("southstar21/Look")
 
 /**
  * Theme attributes Look gives their own colors, as attribute name to the short name used in
@@ -304,21 +306,23 @@ private fun ResourcePatchContext.colorFiles(names: Set<String>): Map<String, Map
 internal val lookThemePatch = resourcePatch {
     execute {
         val started = System.nanoTime()
-        try {
+        val applied = try {
             document("res/values-night/styles.xml").use { nightDoc ->
                 document("res/values/styles.xml").use { dayDoc ->
                     rewriteThemes(dayDoc, nightDoc)
                 }
             }
         } catch (e: Exception) {
-            log.warning("Look theme: not applied: $e")
+            reportHook(LOOK_PATCH, "theme", false, e.toString())
             return@execute
         }
+        reportHook(LOOK_PATCH, "theme", applied, "no theme attribute found, nothing added")
         log.info("Look theme: ${(System.nanoTime() - started) / 1_000_000} ms")
     }
 }
 
-private fun ResourcePatchContext.rewriteThemes(dayDoc: Document, nightDoc: Document) {
+/** Rewrites the theme styles. False when no theme attribute was found, so nothing changed. */
+private fun ResourcePatchContext.rewriteThemes(dayDoc: Document, nightDoc: Document): Boolean {
     fun read(doc: Document, night: Boolean): LinkedHashMap<String, Def> {
         val out = LinkedHashMap<String, Def>()
         val nodes = doc.getElementsByTagName("style")
@@ -333,16 +337,14 @@ private fun ResourcePatchContext.rewriteThemes(dayDoc: Document, nightDoc: Docum
 
     // Styles with a definition in another values directory (values-v31, values-land and so on).
     // A values-night copy of one of those would win over that definition in dark mode.
-    val qualified: Set<String>? = try {
+    // Without them no style is split.
+    val qualified: Set<String>? = optionalHook(LOOK_PATCH, "theme qualified styles") {
         val out = HashSet<String>()
         for (path in decode("res/values-*/styles.xml")) {
             if (path == "res/values-night/styles.xml") continue
             for (m in STYLE_NAME.findAll(get(path).readText())) out += m.groupValues[1]
         }
         out
-    } catch (e: Exception) {
-        log.info("Look theme: qualified styles not read, no style is split: $e")
-        null
     }
     fun splittable(name: String) = qualified != null && name !in qualified
 
@@ -396,12 +398,7 @@ private fun ResourcePatchContext.rewriteThemes(dayDoc: Document, nightDoc: Docum
     }
     // A color whose file can't be found or isn't a list Look can copy gets a look color holding a
     // plain reference to it: the same states with Look off, and the runtime replaces it as one color.
-    val files = try {
-        colorFiles(names)
-    } catch (e: Exception) {
-        log.info("Look theme: color files not decoded: $e")
-        emptyMap()
-    }
+    val files = optionalHook(LOOK_PATCH, "theme color files") { colorFiles(names) } ?: emptyMap()
     val stateLists = HashMap<String, StateList>()
     for (name in names.sorted()) {
         val byDir = files[name] ?: continue
@@ -528,10 +525,7 @@ private fun ResourcePatchContext.rewriteThemes(dayDoc: Document, nightDoc: Docum
         }
     }
 
-    if (reroutes.isEmpty() && additions.isEmpty()) {
-        log.warning("Look theme: no theme attribute found, nothing added")
-        return
-    }
+    if (reroutes.isEmpty() && additions.isEmpty()) return false
 
     // Colors first, then the state lists that use them, then the styles: a failure never leaves a
     // style or a list pointing at a color that isn't there.
@@ -576,4 +570,5 @@ private fun ResourcePatchContext.rewriteThemes(dayDoc: Document, nightDoc: Docum
             "${(clones.map { it.name } + nightCopies.keys.map { it.name })}, ${handed.values.sumOf { it.size }} " +
             "handed down to ${handed.keys.map { it.name }}, $skipped left alone",
     )
+    return true
 }

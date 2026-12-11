@@ -24,6 +24,7 @@ import android.widget.ImageView;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.WeakHashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Glow on Reels: when a reel doesn't fill the screen (4:5, 1:1, 16:9 leave bars above and below),
@@ -47,7 +48,9 @@ public final class ReelGlow {
     private ReelGlow() {
     }
 
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Glow on Reels");
     private static final int MAX_FAILURES = 5;
     /** The bars' light fades out over this part of the bar's height (more for a larger spread). */
     private static final float REACH_BASE = 0.5f;
@@ -56,8 +59,8 @@ public final class ReelGlow {
     private static final float PEAK_BASE = 0.45f;
     private static final float PEAK_SPAN = 0.5f;
     private static final float TAIL = 0.45f;
-    /** Luminance the light may reach: the caption and the header are white text over it. */
-    private static final float CAP = 0.2f;
+    /** Luminance the light may reach: the caption and the header are white text over it, kept at 4.5:1. */
+    private static final float CAP = 0.18f;
     /** Bars thinner than this show no light. */
     private static final float MIN_BAR_DP = 3;
     private static final long FIRST_FRAME_MS = 700;
@@ -98,7 +101,7 @@ public final class ReelGlow {
         ready = true;
         try {
             // The glow's strength and spread are read here, so the glow itself has to be on.
-            if (!LookPatch.SETTINGS.isActive() || !LookSettings.reelGlow()) {
+            if (!LookEngine.supported() || !LookPatch.SETTINGS.isActive() || !LookSettings.reelGlow()) {
                 return;
             }
             enabled = true;
@@ -111,7 +114,7 @@ public final class ReelGlow {
     }
 
     private static void fail(Throwable t) {
-        if (!failed) Log.w(TAG, "Reel glow stopped: " + t);
+        Health.report(FEATURE, t);
         failed = true;
         enabled = false;
     }

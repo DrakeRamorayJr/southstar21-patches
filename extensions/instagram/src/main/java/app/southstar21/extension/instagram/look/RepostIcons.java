@@ -6,7 +6,6 @@ import android.graphics.ColorFilter;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
-import android.util.Log;
 import android.util.TypedValue;
 
 import java.lang.reflect.Field;
@@ -14,6 +13,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashMap;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * The feed's repost button. Instagram draws it from a keyframes animation (raw repost_* and
@@ -23,7 +23,8 @@ import java.util.HashMap;
  * tree the color the other post buttons have.
  */
 public final class RepostIcons {
-    private static final String TAG = "Look";
+    /** Where it records that it stopped working. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Repost icon");
 
     private RepostIcons() {
     }
@@ -55,7 +56,7 @@ public final class RepostIcons {
     }
 
     private static void stop(Throwable t) {
-        if (!failed) Log.w(TAG, "repost icon stopped: " + t);
+        Health.report(FEATURE, t);
         failed = true;
     }
 

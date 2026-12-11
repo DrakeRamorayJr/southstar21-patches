@@ -22,6 +22,12 @@ public final class LookSettings {
     public static final String[] STYLE_NAMES = {
             "Instagram", "Grape", "Rose", "Ember", "Forest", "Ocean", "Sand", "Mono", "Wallpaper", "Custom"};
     public static final int STYLE_INSTAGRAM = 0;
+    public static final int STYLE_GRAPE = 1;
+    public static final int STYLE_ROSE = 2;
+    public static final int STYLE_EMBER = 3;
+    public static final int STYLE_FOREST = 4;
+    public static final int STYLE_OCEAN = 5;
+    public static final int STYLE_SAND = 6;
     public static final int STYLE_MONO = 7;
     public static final int STYLE_WALLPAPER = 8;
     public static final int STYLE_CUSTOM = 9;
@@ -61,7 +67,7 @@ public final class LookSettings {
     public static final BooleanSetting RINGS = new BooleanSetting("look_rings", "Story rings",
             "Shades of your color.", true, true);
     public static final BooleanSetting BUBBLES = new BooleanSetting("look_bubbles", "Your chat bubbles",
-            null, true, true);
+            "The messages you send.", true, true);
     public static final BooleanSetting BADGES = new BooleanSetting("look_badges", "Badges",
             "New and list badges, carousel dots.", true, true);
     public static final BooleanSetting HEART = new BooleanSetting("look_heart", "Like heart and red dots",
@@ -97,6 +103,11 @@ public final class LookSettings {
             "Instagram", "Your phone's", "Inter", "DM Sans", "Nunito", "Space Grotesk", "Newsreader", "From a file"};
     public static final int FONT_INSTAGRAM = 0;
     public static final int FONT_PHONE = 1;
+    public static final int FONT_INTER = 2;
+    public static final int FONT_DM_SANS = 3;
+    public static final int FONT_NUNITO = 4;
+    public static final int FONT_SPACE_GROTESK = 5;
+    public static final int FONT_NEWSREADER = 6;
     public static final int FONT_FILE = 7;
     public static final ChoiceSetting FONT = new ChoiceSetting("look_font", "Font", "One font for all of Instagram.",
             true, FONT_NAMES, null, FONT_INSTAGRAM)
@@ -106,7 +117,10 @@ public final class LookSettings {
             "Instagram's is 100%.", true, 85, 130, "%", () -> 100)
             .help("Scales the text across Instagram once, as it starts.");
 
-    /* Layout: sizes go into the table with the colors. */
+    /*
+     * Layout: the thicker story bar goes into the table with the colors; Spacing and Large stories
+     * are live hooks, read once per launch.
+     */
     public static final int DENSITY_COMPACT = 0;
     public static final int DENSITY_INSTAGRAM = 1;
     public static final int DENSITY_ROOMY = 2;
@@ -128,16 +142,13 @@ public final class LookSettings {
     public static final StringSetting HEADER_CUSTOM = new StringSetting("look_header_text", "Header text", null,
             "Your text", 24);
 
-    /** Not offered: Instagram reads its ring widths in code from dimens shared with other sizes. */
-    public static final IntSetting RING_WIDTH = new IntSetting("look_ring_width", "Story ring width",
-            "Instagram's is 100%.", true, 50, 200, "%", () -> 100);
-
     /*
      * Live effects: not part of the table, so not in Values or its key. Each is applied once when
      * Instagram creates or binds a view, never per frame.
      */
     public static final IntSetting POST_CORNERS = new IntSetting("look_post_corners", "Post corners",
-            "Rounds the corners of posts in the feed. 0 keeps Instagram's square ones.", true, 0, 28, "dp", () -> 0);
+            "Rounds the corners of posts in the feed, and a little of the Search and profile grid "
+                    + "tiles. 0 keeps Instagram's square ones.", true, 0, 28, "dp", () -> 0);
     public static final BooleanSetting POST_CARDS = new BooleanSetting("look_post_cards", "Posts as cards",
             "A soft card around each post.", true, false);
 
@@ -195,19 +206,21 @@ public final class LookSettings {
             this.thickStoryBar = thickStoryBar;
         }
 
-        /** Changes whenever any value does; names the cached table. */
+        /**
+         * Changes whenever a value in the table does; names the cached table. Spacing and Large
+         * stories are live hooks, so they are left out: changing only them needs no new table.
+         */
         public String key() {
-            return "v4-" + style + "-" + Integer.toHexString(accent) + "-" + dark + "-" + light + "-" + tint + "-"
+            return "v5-" + style + "-" + Integer.toHexString(accent) + "-" + dark + "-" + light + "-" + tint + "-"
                     + (rings ? 1 : 0) + (bubbles ? 1 : 0) + (badges ? 1 : 0) + (heart ? 1 : 0) + (icons ? 1 : 0) + "-"
-                    + corners + "-" + ringWidth + "-" + buttons + "-" + density + (largeStories ? 1 : 0)
-                    + (thickStoryBar ? 1 : 0);
+                    + corners + "-" + ringWidth + "-" + buttons + "-" + (thickStoryBar ? 1 : 0);
         }
 
-        /** Instagram's own look: nothing to paint. */
+        /** Nothing for the table: Instagram's own colors and sizes (Spacing and Large stories are live hooks). */
         public boolean isStock() {
             return style == STYLE_INSTAGRAM && dark == SURFACE_INSTAGRAM && light == LIGHT_WHITE && !heart && !icons
                     && corners == CORNERS_INSTAGRAM && ringWidth == 100 && buttons == BUTTONS_INSTAGRAM
-                    && density == DENSITY_INSTAGRAM && !largeStories && !thickStoryBar;
+                    && !thickStoryBar;
         }
     }
 
@@ -230,7 +243,7 @@ public final class LookSettings {
         if (!colors && dark == SURFACE_TINTED) dark = SURFACE_INSTAGRAM;
         if (!colors && light == LIGHT_TINTED) light = LIGHT_WHITE;
         // The tint strength only matters with a tinted background; leaving it out otherwise keeps
-        // one table per look. Ring width stays Instagram's (see RING_WIDTH).
+        // one table per look. The story ring width stays Instagram's.
         boolean tinted = dark == SURFACE_TINTED || light == LIGHT_TINTED;
         boolean rings = colors && RINGS.get() && !Yields.yields(Yields.Part.STORY_RINGS);
         return new Values(style, accent, dark, light, tinted ? TINT.get() : TINT.getDefault(), rings,

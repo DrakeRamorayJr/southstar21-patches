@@ -1,5 +1,6 @@
 package app.southstar21.extension.instagram.look;
 
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,9 +32,9 @@ public final class Palette {
     }
 
     // Instagram's own neutrals, from its dark and light semantic colors.
-    private static final int DARK_BG = 0xFF0C1014, DARK_TEXT = 0xFFF8F9F9, DARK_SUB = 0xFFA2AAB4;
-    private static final int DARK_ELEVATED = 0xFF191C1F, DARK_ICON = 0xFFF5F5F5;
-    private static final int LIGHT_BG = 0xFFFFFFFF, LIGHT_TEXT = 0xFF0C1014, LIGHT_SUB = 0xFF6F7680;
+    private static final int DARK_BG = SystemColors.PREVIEW_DARK, DARK_TEXT = 0xFFF8F9F9, DARK_SUB = 0xFFA2AAB4;
+    private static final int DARK_ELEVATED = 0xFF191C1F, DARK_ICON = SystemColors.TEXT_ON_DARK;
+    private static final int LIGHT_BG = 0xFFFFFFFF, LIGHT_TEXT = SystemColors.PREVIEW_DARK, LIGHT_SUB = 0xFF6F7680;
     /**
      * The secondary background and the separator, as the patch's look_bg2 and look_sep hold them:
      * camera_settings_secondary_background (both by night), fds_gray_95_deprecated and
@@ -47,8 +48,8 @@ public final class Palette {
      */
     private static final int[] DARK_STEPS = {DARK_SECONDARY, DARK_ELEVATED, 0xFF212328, 0xFF2B3036, 0xFF1A1A1A,
             0xFF1E1E1E, 0xFF262626, 0xFF363636};
-    private static final int[] LIGHT_STEPS = {LIGHT_SECONDARY, 0xFFF8F9F9, 0xFFF3F5F7, 0xFFF5F5F5, 0xFFEFEFEF};
-    private static final int BLUE_BASE = 0xFF0095F6, INDIGO_BASE = 0xFF4A5DF9;
+    private static final int[] LIGHT_STEPS = {LIGHT_SECONDARY, 0xFFF8F9F9, 0xFFF3F5F7, SystemColors.TEXT_ON_DARK, 0xFFEFEFEF};
+    private static final int BLUE_BASE = SystemColors.INSTAGRAM_BLUE, INDIGO_BASE = 0xFF4A5DF9;
     /** igds_prism_bright_text_link_dark and _light, which igds_color_link points at in Instagram's themes. */
     private static final int LINK_DARK = 0xFF8593FF, LINK_LIGHT = 0xFF3849DA;
     // What the look_* colors hold when their option is off: the ring's yellow, red and purple stops.
@@ -58,7 +59,7 @@ public final class Palette {
     private static final int RED = 0xFFFE1D37;
     /** The lightest and the middle stop of Instagram's gradient for your own chat bubbles. */
     private static final int BUBBLE_TOP = 0xFF4AC9FF, BUBBLE_MIDDLE = 0xFF4D93FF;
-    private static final int WHITE = 0xFFFFFFFF, NEAR_BLACK = 0xFF0C1014;
+    private static final int WHITE = 0xFFFFFFFF;
     private static final double[] BLUE_LCH = ToneMath.lch(BLUE_BASE), INDIGO_LCH = ToneMath.lch(INDIGO_BASE);
 
     /** Instagram draws white text and icons on its fills; the fill is darkened until white reads this well. */
@@ -631,11 +632,4 @@ public final class Palette {
         return p;
     }
 
-    /**
-     * White text on {@code color}, or near-black when white would not read on it. The previews'
-     * own fills always take white ({@link Preview#onAccent}); this is for other colors.
-     */
-    public static int onAccent(int color) {
-        return ToneMath.contrast(WHITE, color) >= ON_COLOR_MIN ? WHITE : NEAR_BLACK;
-    }
 }

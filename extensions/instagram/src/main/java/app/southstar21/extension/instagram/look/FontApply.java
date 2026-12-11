@@ -15,6 +15,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Puts one typeface where Android and Instagram keep their default fonts, once per process start:
@@ -24,7 +25,9 @@ import java.util.Map;
  * Typeface.DEFAULT come through LookFonts, which the patch routes them to.
  */
 final class FontApply {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
+    /** Where it records that it stopped working, as LookFonts does. */
+    private static final Health.Feature FEATURE = Health.feature("Look", "Font");
     /** Instagram's own text fonts by resource name, and the weight each one stands for. */
     private static final String[] RES_NAMES = {
             "prism_sans", "IGUIBetav9_Regular", "IGUIBetav9_SemiBold", "IGUIBetav9_Bold",
@@ -48,7 +51,8 @@ final class FontApply {
     private static boolean composeResized;
     private static boolean defaultsDone;
     private static boolean nativeDone;
-    private static boolean logged;
+    /** The failures already logged, each once. */
+    private static final java.util.Set<String> logged = new java.util.HashSet<>();
 
     private FontApply() {
     }
@@ -263,6 +267,7 @@ final class FontApply {
         } catch (Throwable t) {
             seedFailed = true;
             note("Instagram's bundled fonts could not be swapped", t);
+            Health.report(FEATURE, t);
         }
     }
 
@@ -304,12 +309,14 @@ final class FontApply {
         } catch (Throwable t) {
             composeFailed = true;
             note("Instagram's Compose fonts could not be swapped", t);
+            Health.report(FEATURE, t);
         }
     }
 
     private static void note(String what, Throwable t) {
-        if (logged) return;
-        logged = true;
+        synchronized (logged) {
+            if (!logged.add(what)) return;
+        }
         Log.w(TAG, "Fonts: " + what + ": " + t);
     }
 }

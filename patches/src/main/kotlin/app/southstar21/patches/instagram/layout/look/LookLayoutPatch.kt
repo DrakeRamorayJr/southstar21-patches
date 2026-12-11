@@ -5,10 +5,14 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
+import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.southstar21.patches.instagram.misc.extension.sharedExtensionPatch
+import app.southstar21.util.optionalHook
+import app.southstar21.util.reportHook
+import app.southstar21.util.reportedAsHook
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -64,123 +68,150 @@ internal val lookLayoutPatch = bytecodePatch {
     dependsOn(sharedExtensionPatch, lookPostsPatch)
 
     execute {
-        // The logo call on Home's main bar shows the greeting and returns at once (no flip at all).
-        // v0 is free at the start; p4 says whether the logo has its chevron.
-        TitleLogoFingerprint.method.apply {
-            addInstructionsWithLabels(
-                0,
-                """
-                    invoke-static { p0, p4 }, $HOME_HEADER->onLogo(Landroid/view/View;Z)Z
-                    move-result v0
-                    if-eqz v0, :keep
-                    return-void
-                """,
-                ExternalLabel("keep", instructions[0]),
-            )
-        }
-        // A label: the extension notes which one (p2) at the start, and at the end puts the greeting
-        // over the default feed's, with its chevron as Instagram shows it (p1). Other labels stay.
-        TitleTextFingerprint.method.apply {
-            val returns = instructions.withIndex().filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
-            for (index in returns.reversed()) {
-                addInstructions(index, "invoke-static { p0, p1 }, $HOME_HEADER->onLabelShown(Landroid/view/View;Z)V")
-            }
-            addInstructions(
-                0,
-                "invoke-static { p0, p2 }, $HOME_HEADER->onLabel(Landroid/view/View;Ljava/lang/String;)V",
-            )
-        }
-        // A label staged behind the logo writes into the greeting's text view: put the greeting back.
-        TitleStagedFingerprint.method.apply {
-            val returns = instructions.withIndex().filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
-            // Backwards, so the indexes stay right.
-            for (index in returns.reversed()) {
-                addInstructions(index, "invoke-static { p0 }, $HOME_HEADER->onStagedLabel(Landroid/view/View;)V")
-            }
-        }
+        // Each part is optional, like the rest of Look: a build where one doesn't match keeps the others.
+        optionalHook(LOOK_PATCH, "home header") { hookHomeHeader() }
+        val spacing = optionalHook(LOOK_PATCH, "spacing") { hookSpacing() } != null
+        hookSpacingPostRows(spacing)
+        optionalHook(LOOK_PATCH, "large stories") { hookLargeStories() }
+    }
+}
 
-        // Spacing: once Litho has measured a row, the extension may give a Home feed gap row or a
-        // post's last row another height. The return is replaced in place, so the branches that jump to it reach
-        // the hook too. v0 and v1 are free there, and p2 is still a height spec.
-        LithoViewOnMeasureFingerprint.method.apply {
-            val returns = instructions.withIndex().filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
-            if (returns.size != 1) throw IllegalStateException("LithoView.onMeasure has ${returns.size} returns")
-            val index = returns.single()
-            replaceInstruction(index, "invoke-static { p0, p2 }, $LAYOUT_SPACING->height(Landroid/view/View;I)I")
-            addInstructionsWithLabels(
-                index + 1,
-                """
-                    move-result v0
-                    if-ltz v0, :keep
-                    invoke-virtual { p0 }, Landroid/view/View;->getMeasuredWidth()I
-                    move-result v1
-                    invoke-virtual { p0, v1, v0 }, Landroid/view/View;->setMeasuredDimension(II)V
-                    :keep
-                    return-void
-                """,
-            )
-        }
-
-        // Litho commits a new layout of a row in place only while the row's measured size is the
-        // layout's, else it lays the row out again. Where it reads the measured height for that
-        // (right after the width, on a background layout's commit and on attach), it gets the
-        // height without what Spacing added, so a resized row is not laid out again for nothing.
-        mutableClassDefBy(COMPONENT_TREE).methods.forEach { method ->
-            val list = method.instructions.toList()
-            val heights = list.indices.filter { i ->
-                i >= 2 && isViewCall(list[i], "getMeasuredHeight") && isViewCall(list[i - 2], "getMeasuredWidth") &&
-                    (list[i] as Instruction35c).registerC == (list[i - 2] as Instruction35c).registerC
-            }
-            for (index in heights) {
-                val register = (list[index] as Instruction35c).registerC
-                method.replaceInstruction(index, "invoke-static { v$register }, $LAYOUT_SPACING->lithoHeight($VIEW)I")
-            }
-        }
-
-        // Spacing learns a post's last row when Litho mounts its buttons, caption or header. The posts
-        // patch gives Litho's host an onViewAdded (it runs first); the hook goes at its start and only
-        // reads p0 and p1. Without that method there is nothing to learn from and Spacing keeps to the
-        // gap rows.
-        mutableClassDefBy(COMPONENT_HOST).methods.firstOrNull {
-            it.name == "onViewAdded" && it.parameterTypes.map(CharSequence::toString) == listOf("Landroid/view/View;")
-        }?.addInstructions(
+/** The Home header: the greeting or text instead of the logo. All three methods are found before any changes. */
+private fun BytecodePatchContext.hookHomeHeader() {
+    val logo = TitleLogoFingerprint.method
+    val text = TitleTextFingerprint.method
+    val staged = TitleStagedFingerprint.method
+    // The logo call on Home's main bar shows the greeting and returns at once (no flip at all).
+    // v0 is free at the start; p4 says whether the logo has its chevron.
+    logo.apply {
+        addInstructionsWithLabels(
             0,
-            "invoke-static { p0, p1 }, $LAYOUT_SPACING->onMount(Landroid/view/View;Landroid/view/View;)V",
+            """
+                invoke-static { p0, p4 }, $HOME_HEADER->onLogo(Landroid/view/View;Z)Z
+                move-result v0
+                if-eqz v0, :keep
+                return-void
+            """,
+            ExternalLabel("keep", instructions[0]),
         )
-
-        // Large stories: the stories row's avatar view gets an onMeasure of its own, which
-        // measures its content at Instagram's size and reports it larger.
-        mutableClassDefBy(REEL_AVATAR_VIEW).apply {
-            if (methods.any { it.name == "onMeasure" }) throw IllegalStateException("$type already has onMeasure")
-            val method = ImmutableMethod(
-                type,
-                "onMeasure",
-                listOf(ImmutableMethodParameter("I", null, null), ImmutableMethodParameter("I", null, null)),
-                "V",
-                AccessFlags.PUBLIC.value,
-                null,
-                null,
-                MutableMethodImplementation(5),
-            ).toMutable()
-            method.addInstructionsWithLabels(
-                0,
-                """
-                    invoke-static { p0, p1 }, $LAYOUT_STORIES->widthSpec(Landroid/view/View;I)I
-                    move-result p1
-                    invoke-static { p0, p2 }, $LAYOUT_STORIES->heightSpec(Landroid/view/View;I)I
-                    move-result p2
-                    invoke-super { p0, p1, p2 }, Landroid/widget/FrameLayout;->onMeasure(II)V
-                    invoke-static { p0 }, $LAYOUT_STORIES->measuredWidth(Landroid/view/View;)I
-                    move-result v0
-                    if-ltz v0, :keep
-                    invoke-static { p0 }, $LAYOUT_STORIES->measuredHeight(Landroid/view/View;)I
-                    move-result v1
-                    invoke-virtual { p0, v0, v1 }, Landroid/view/View;->setMeasuredDimension(II)V
-                    :keep
-                    return-void
-                """,
-            )
-            methods.add(method)
+    }
+    // A label: the extension notes which one (p2) at the start, and at the end puts the greeting
+    // over the default feed's, with its chevron as Instagram shows it (p1). Other labels stay.
+    text.apply {
+        val returns = instructions.withIndex().filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
+        for (index in returns.reversed()) {
+            addInstructions(index, "invoke-static { p0, p1 }, $HOME_HEADER->onLabelShown(Landroid/view/View;Z)V")
         }
+        addInstructions(
+            0,
+            "invoke-static { p0, p2 }, $HOME_HEADER->onLabel(Landroid/view/View;Ljava/lang/String;)V",
+        )
+    }
+    // A label staged behind the logo writes into the greeting's text view: put the greeting back.
+    staged.apply {
+        val returns = instructions.withIndex().filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
+        // Backwards, so the indexes stay right.
+        for (index in returns.reversed()) {
+            addInstructions(index, "invoke-static { p0 }, $HOME_HEADER->onStagedLabel(Landroid/view/View;)V")
+        }
+    }
+}
+
+/** Spacing: the gap between posts. Fails, changing nothing, when LithoView.onMeasure isn't as expected. */
+private fun BytecodePatchContext.hookSpacing() {
+    // Once Litho has measured a row, the extension may give a Home feed gap row or a
+    // post's last row another height. The return is replaced in place, so the branches that jump to it reach
+    // the hook too. v0 and v1 are free there, and p2 is still a height spec.
+    LithoViewOnMeasureFingerprint.method.apply {
+        val returns = instructions.withIndex().filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
+        if (returns.size != 1) throw IllegalStateException("LithoView.onMeasure has ${returns.size} returns")
+        val index = returns.single()
+        replaceInstruction(index, "invoke-static { p0, p2 }, $LAYOUT_SPACING->height(Landroid/view/View;I)I")
+        addInstructionsWithLabels(
+            index + 1,
+            """
+                move-result v0
+                if-ltz v0, :keep
+                invoke-virtual { p0 }, Landroid/view/View;->getMeasuredWidth()I
+                move-result v1
+                invoke-virtual { p0, v1, v0 }, Landroid/view/View;->setMeasuredDimension(II)V
+                :keep
+                return-void
+            """,
+        )
+    }
+
+    // Litho commits a new layout of a row in place only while the row's measured size is the
+    // layout's, else it lays the row out again. Where it reads the measured height for that
+    // (right after the width, on a background layout's commit and on attach), it gets the
+    // height without what Spacing added, so a resized row is not laid out again for nothing.
+    mutableClassDefBy(COMPONENT_TREE).methods.forEach { method ->
+        val list = method.instructions.toList()
+        val heights = list.indices.filter { i ->
+            i >= 2 && isViewCall(list[i], "getMeasuredHeight") && isViewCall(list[i - 2], "getMeasuredWidth") &&
+                (list[i] as Instruction35c).registerC == (list[i - 2] as Instruction35c).registerC
+        }
+        for (index in heights) {
+            val register = (list[index] as Instruction35c).registerC
+            method.replaceInstruction(index, "invoke-static { v$register }, $LAYOUT_SPACING->lithoHeight($VIEW)I")
+        }
+    }
+}
+
+/**
+ * Spacing learns a post's last row when Litho mounts its buttons, caption or header. The posts
+ * patch gives Litho's host an onViewAdded (it runs first); the hook goes at its start and only
+ * reads p0 and p1. Without that method, or without [spacing], there is nothing to learn for and
+ * Spacing keeps to the gap rows.
+ */
+private fun BytecodePatchContext.hookSpacingPostRows(spacing: Boolean) {
+    if (!spacing) {
+        reportHook(LOOK_PATCH, "spacing post rows", false, "no spacing")
+        return
+    }
+    mutableClassDefBy(COMPONENT_HOST).methods.firstOrNull {
+        it.name == "onViewAdded" && it.parameterTypes.map(CharSequence::toString) == listOf("Landroid/view/View;")
+    }.reportedAsHook(LOOK_PATCH, "spacing post rows")?.addInstructions(
+        0,
+        "invoke-static { p0, p1 }, $LAYOUT_SPACING->onMount(Landroid/view/View;Landroid/view/View;)V",
+    )
+}
+
+/**
+ * Large stories: the stories row's avatar view gets an onMeasure of its own, which measures its
+ * content at Instagram's size and reports it larger. Fails, changing nothing, if it has one already.
+ */
+private fun BytecodePatchContext.hookLargeStories() {
+    mutableClassDefBy(REEL_AVATAR_VIEW).apply {
+        if (methods.any { it.name == "onMeasure" }) throw IllegalStateException("$type already has onMeasure")
+        val method = ImmutableMethod(
+            type,
+            "onMeasure",
+            listOf(ImmutableMethodParameter("I", null, null), ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value,
+            null,
+            null,
+            MutableMethodImplementation(5),
+        ).toMutable()
+        method.addInstructionsWithLabels(
+            0,
+            """
+                invoke-static { p0, p1 }, $LAYOUT_STORIES->widthSpec(Landroid/view/View;I)I
+                move-result p1
+                invoke-static { p0, p2 }, $LAYOUT_STORIES->heightSpec(Landroid/view/View;I)I
+                move-result p2
+                invoke-super { p0, p1, p2 }, Landroid/widget/FrameLayout;->onMeasure(II)V
+                invoke-static { p0 }, $LAYOUT_STORIES->measuredWidth(Landroid/view/View;)I
+                move-result v0
+                if-ltz v0, :keep
+                invoke-static { p0 }, $LAYOUT_STORIES->measuredHeight(Landroid/view/View;)I
+                move-result v1
+                invoke-virtual { p0, v0, v1 }, Landroid/view/View;->setMeasuredDimension(II)V
+                :keep
+                return-void
+            """,
+        )
+        methods.add(method)
     }
 }

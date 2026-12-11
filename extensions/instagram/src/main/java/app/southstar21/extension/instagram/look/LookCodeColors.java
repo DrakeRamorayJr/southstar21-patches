@@ -19,7 +19,7 @@ import java.util.Arrays;
  * Look is off, every call returns its input.
  */
 public final class LookCodeColors {
-    private static final String TAG = "southstar21-look";
+    private static final String TAG = "southstar21/Look";
 
     private LookCodeColors() {
     }
@@ -88,7 +88,7 @@ public final class LookCodeColors {
             }
             int[][] map = LookEngine.readCodeColors(file);
             if (map == null) return freeze(NONE, NONE);
-            Log.i(TAG, "code colors: " + map[0].length + " mapped");
+            Log.d(TAG, "code colors: " + map[0].length + " mapped");
             return freeze(map[0], map[1]);
         } catch (Throwable t) {
             Log.w(TAG, "code colors unavailable", t);

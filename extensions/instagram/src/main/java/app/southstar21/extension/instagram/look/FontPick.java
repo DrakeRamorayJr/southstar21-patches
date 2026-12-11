@@ -1,5 +1,7 @@
 package app.southstar21.extension.instagram.look;
 
+import app.southstar21.extension.instagram.Background;
+
 import android.app.Activity;
 import android.app.Fragment;
 import android.app.FragmentManager;
@@ -28,7 +30,7 @@ import java.lang.ref.WeakReference;
  * studio is still there.
  */
 public final class FontPick extends Fragment {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
     private static final String FRAGMENT_TAG = "southstar21_look_font_pick";
     private static final int REQUEST = 0x4c46;
     private static final long MAX_BYTES = 20L * 1024 * 1024;
@@ -94,25 +96,25 @@ public final class FontPick extends Fragment {
         remove();
         if (context == null || uri == null) return;
         // Cloud providers stream the file, so it is copied off the main thread.
-        Thread t = new Thread(() -> {
+        Background.runLong(() -> {
             int answer;
             try {
-                answer = save(context, uri) ? 0 : 1;
+                answer = save(context, uri);
             } catch (Throwable e) {
                 Log.w(TAG, "Fonts: copying the picked file failed: " + e);
                 answer = 2;
             }
             final int result = answer;
             MAIN.post(() -> finish(context, result, done, asker));
-        }, "look-font-pick");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     private static void finish(Context context, int result, Runnable done, Activity asker) {
+        Background.assertMain("FontPick.finish");
         try {
             if (result != 0) {
                 Toast.makeText(context, result == 1 ? "That file is not a font Android can use."
+                        : result == 3 ? "That file is over 20 MB, more than Look takes for a font."
                         : "Could not read that file.", Toast.LENGTH_LONG).show();
                 return;
             }
@@ -138,35 +140,40 @@ public final class FontPick extends Fragment {
         }
     }
 
-    /** Copies the file into the app's files folder and checks Android accepts it as a font. Blocks. */
-    private static boolean save(Context context, Uri uri) throws IOException {
+    /**
+     * Copies the file into the app's files folder and checks Android accepts it as a font. Blocks.
+     * 0 when it is saved, 1 when it is not a font Android can use, 3 when it is too large.
+     */
+    private static int save(Context context, Uri uri) throws IOException {
         File target = FontBuild.pickedFile(context);
         File tmp = File.createTempFile(target.getName(), ".part", target.getParentFile());
         try {
             try (InputStream in = context.getContentResolver().openInputStream(uri);
                  FileOutputStream out = new FileOutputStream(tmp)) {
-                if (in == null) return false;
+                if (in == null) return 1;
                 byte[] buf = new byte[32 * 1024];
                 long total = 0;
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     total += n;
-                    if (total > MAX_BYTES) return false;
+                    if (total > MAX_BYTES) return 3;
                     out.write(buf, 0, n);
                 }
                 out.getFD().sync();
             }
-            if (!FontFetch.looksLikeFont(tmp)) return false;
+            if (!FontFetch.looksLikeFont(tmp)) return 1;
             try {
                 new android.graphics.fonts.Font.Builder(tmp).build();
             } catch (Throwable t) {
-                return false;
+                return 1;
             }
-            if (!tmp.renameTo(target)) return false;
-            // The old font's copy with Instagram's line height goes with it.
+            if (!tmp.renameTo(target)) return 1;
+            // The old font's copy with Instagram's line height goes with it, and the new one's is
+            // made here, off the main thread.
             FontMetrics.copyOf(target).delete();
+            FontMetrics.lined(target);
             FontFetch.writeSynced(FontBuild.pickedNameFile(context), displayName(context, uri).getBytes("UTF-8"));
-            return true;
+            return 0;
         } finally {
             tmp.delete();
         }

@@ -8,6 +8,8 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.southstar21.patches.instagram.misc.extension.sharedExtensionPatch
+import app.southstar21.patches.instagram.shared.isOwnCode
+import app.southstar21.util.optionalHook
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -264,11 +266,14 @@ private fun italicField(classDef: ClassDef): FieldReference? {
 private fun Method.sameTypeSignature(other: Method) = name == other.name && returnType == other.returnType &&
     parameterTypes.map { it.toString() } == other.parameterTypes.map { it.toString() }
 
-/** The accessor in LookFonts for each of the framework's default typeface fields. */
+/**
+ * The accessor in LookFonts for each of the framework's default typeface fields. Whole references, so
+ * the build's extension reference check can resolve them.
+ */
 private val DEFAULT_TYPEFACE_ACCESSORS = mapOf(
-    "DEFAULT" to "defaultTypeface",
-    "DEFAULT_BOLD" to "defaultBold",
-    "SANS_SERIF" to "sansSerif",
+    "DEFAULT" to "$LOOK_FONTS->defaultTypeface()Landroid/graphics/Typeface;",
+    "DEFAULT_BOLD" to "$LOOK_FONTS->defaultBold()Landroid/graphics/Typeface;",
+    "SANS_SERIF" to "$LOOK_FONTS->sansSerif()Landroid/graphics/Typeface;",
 )
 
 private fun defaultTypefaceField(ins: Instruction): String? {
@@ -296,7 +301,7 @@ internal val lookTypePatch = bytecodePatch {
         )
 
         // Optional: without it, the text size falls back to the system's after a size change.
-        try {
+        optionalHook(LOOK_PATCH, "type configuration change") {
             IgActivityConfigurationFingerprint.method.apply {
                 val returns = instructions.withIndex()
                     .filter { it.value.opcode == Opcode.RETURN_VOID }
@@ -311,12 +316,10 @@ internal val lookTypePatch = bytecodePatch {
                     addInstruction(index + 1, "return-void")
                 }
             }
-        } catch (e: Exception) {
-            println("Look: type: Instagram's configuration change not hooked: ${e.message}")
         }
 
         // Optional: without it, only the fonts Instagram loads after the swap are changed.
-        try {
+        optionalHook(LOOK_PATCH, "type typeface repository") {
             TypefaceRepositoryLoadFingerprint.method.apply {
                 val returns = instructions.withIndex()
                     .filter { it.value.opcode == Opcode.RETURN_OBJECT }
@@ -340,15 +343,13 @@ internal val lookTypePatch = bytecodePatch {
                     )
                 }
             }
-        } catch (e: Exception) {
-            println("Look: type: Instagram's typeface repository not hooked: ${e.message}")
         }
 
         // Optional as well: the variable fonts Instagram loads from files and from its assets.
-        try {
+        optionalHook(LOOK_PATCH, "type variable font loaders") {
             val loaders = mutableListOf<Pair<ClassDef, Method>>()
             classDefForEach { classDef ->
-                if (classDef.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+                if (isOwnCode(classDef.type)) return@classDefForEach
                 classDef.methods.forEach { if (isVariableFontLoader(it)) loaders += classDef to it }
             }
             check(loaders.isNotEmpty() && loaders.size <= 8) { "${loaders.size} variable font loaders" }
@@ -392,34 +393,28 @@ internal val lookTypePatch = bytecodePatch {
                 val note = if (italic == null) " (no italic flag)" else ""
                 println("Look: type: hooked ${classDef.type}->${loader.name}$note")
             }
-        } catch (e: Exception) {
-            println("Look: type: Instagram's variable font loaders not hooked: ${e.message}")
         }
 
         // Optional: Instagram draws names bold with spans that only apply while drawing, so Litho lays
         // them out at the regular weight. The text each Litho layout is made from passes through
         // LookFonts first, and Litho's own ellipsis measures the text with its spans.
-        try {
+        optionalHook(LOOK_PATCH, "type Litho text layout") {
             hookLithoTextMeasure()
-        } catch (e: Exception) {
-            println("Look: type: Litho's text layout not hooked: ${e.message}")
         }
 
         // Optional: Instagram's Compose text loads its IGUI fonts through AndroidX's typeface cache.
-        try {
+        optionalHook(LOOK_PATCH, "type Compose font cache") {
             hookComposeFontCache()
-        } catch (e: Exception) {
-            println("Look: type: Compose font cache not found: ${e.message}")
         }
 
         // Typeface.DEFAULT and friends are final statics that can't be swapped on newer Android, and
         // Compose, Litho and others read them directly. Each read goes through LookFonts, which
         // answers the framework's own field while the font is Instagram's.
-        try {
+        optionalHook(LOOK_PATCH, "type default typeface reads") {
             var sites = 0
             val hits = mutableListOf<Pair<ClassDef, Method>>()
             classDefForEach { classDef ->
-                if (classDef.type.startsWith("Lapp/southstar21/")) return@classDefForEach
+                if (isOwnCode(classDef.type)) return@classDefForEach
                 classDef.methods.forEach { m ->
                     if (m.implementation?.instructions?.any { defaultTypefaceField(it) != null } == true) {
                         hits += classDef to m
@@ -431,15 +426,13 @@ internal val lookTypePatch = bytecodePatch {
                     for (i in instructions.indices.reversed()) {
                         val accessor = defaultTypefaceField(instructions[i]) ?: continue
                         val reg = (instructions[i] as OneRegisterInstruction).registerA
-                        replaceInstruction(i, "invoke-static {}, $LOOK_FONTS->$accessor()Landroid/graphics/Typeface;")
+                        replaceInstruction(i, "invoke-static {}, $accessor")
                         addInstruction(i + 1, "move-result-object v$reg")
                         sites++
                     }
                 }
             }
             println("Look: type: $sites default typeface reads in ${hits.size} methods")
-        } catch (e: Exception) {
-            println("Look: type: default typeface reads not hooked: ${e.message}")
         }
     }
 }

@@ -1,5 +1,7 @@
 package app.southstar21.extension.instagram.look;
 
+import app.southstar21.extension.instagram.Background;
+
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Context;
@@ -29,10 +31,12 @@ import java.util.List;
  * downloads a font, and keeps them in the app's files folder. Nothing else here uses the network.
  */
 final class FontFetch {
-    private static final String TAG = "Look";
+    private static final String TAG = "southstar21/Look";
     private static final String AUTHORITY = "com.google.android.gms.fonts";
     /** Regular, medium, semibold and bold. Italics are slanted by Android. */
     static final int[] WEIGHTS = {400, 500, 600, 700};
+    /** What the studio's previews draw with: regular and bold. The other two come with Apply. */
+    static final int[] PREVIEW_WEIGHTS = {400, 700};
     private static final int MAX_FILE_BYTES = 20 * 1024 * 1024;
 
     private FontFetch() {
@@ -54,7 +58,11 @@ final class FontFetch {
     }
 
     static boolean hasAll(Context context, int font) {
-        for (int w : WEIGHTS) {
+        return has(context, font, WEIGHTS);
+    }
+
+    static boolean has(Context context, int font, int[] weights) {
+        for (int w : weights) {
             File f = file(context, font, w);
             if (!f.isFile() || f.length() == 0) return false;
         }
@@ -69,23 +77,40 @@ final class FontFetch {
 
     /** Downloads what is missing of [font]'s weights. Blocks: never on the main thread. True when all are there. */
     static boolean fetchAll(Context context, int font) {
+        return fetch(context, font, WEIGHTS);
+    }
+
+    /** Downloads what is missing of [font]'s [weights]. Blocks: never on the main thread. True when all are there. */
+    static boolean fetch(Context context, int font, int[] weights) {
         synchronized (LOCK) {
-            return fetchAllLocked(context, font);
+            return fetchLocked(context, font, weights);
         }
     }
 
-    private static boolean fetchAllLocked(Context context, int font) {
-        if (hasAll(context, font)) return true;
+    /** Whether Instagram can download Google fonts on this phone: the provider is there and trusted. Blocks briefly. */
+    static boolean providerUsable(Context context) {
+        try {
+            return providerTrusted(context);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean fetchLocked(Context context, int font, int[] weights) {
+        if (has(context, font, weights)) return true;
         try {
             String name = LookSettings.FONT_NAMES[font];
             if (!providerTrusted(context)) {
                 Log.w(TAG, "Fonts: the Google font provider is missing or not trusted");
                 return false;
             }
-            for (int w : WEIGHTS) {
+            for (int w : weights) {
                 File target = file(context, font, w);
                 if (target.isFile() && target.length() > 0) continue;
                 if (!fetchOne(context, name, w, target, variationFile(context, font, w))) return false;
+                // The copy with Instagram's line height is made here, off the main thread, so the
+                // start that first uses the font doesn't read and write whole files.
+                FontMetrics.lined(target);
             }
             return true;
         } catch (Throwable t) {
@@ -100,7 +125,7 @@ final class FontFetch {
      */
     static void deleteAll(Context context, int font) {
         Context app = context.getApplicationContext();
-        Thread t = new Thread(() -> {
+        Background.runLong(() -> {
             synchronized (LOCK) {
                 for (int w : WEIGHTS) {
                     file(app, font, w).delete();
@@ -108,9 +133,7 @@ final class FontFetch {
                     variationFile(app, font, w).delete();
                 }
             }
-        }, "look-font-delete");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     private static boolean fetchOne(Context context, String name, int weight, File target, File varFile)
