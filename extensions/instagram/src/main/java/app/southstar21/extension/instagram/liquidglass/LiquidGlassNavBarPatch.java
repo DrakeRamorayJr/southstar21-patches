@@ -9,12 +9,16 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 
+import app.southstar21.extension.shared.settings.SystemColors;
+import java.util.Collections;
+import java.util.Set;
 import java.util.WeakHashMap;
 
+import app.southstar21.extension.instagram.IgIds;
 import app.southstar21.extension.instagram.InstagramHooks;
 import app.southstar21.extension.instagram.settings.BooleanSetting;
 import app.southstar21.extension.instagram.settings.ChoiceSetting;
-import app.southstar21.extension.instagram.settings.Icons;
+import app.southstar21.extension.shared.settings.Icons;
 import app.southstar21.extension.instagram.settings.IntSetting;
 import app.southstar21.extension.instagram.settings.PatchSettings;
 import app.southstar21.extension.instagram.settings.SettingsGroup;
@@ -22,11 +26,15 @@ import app.southstar21.extension.instagram.settings.SettingsGroup;
 /**
  * Liquid Glass patch: entry point and settings.
  */
-@SuppressWarnings("unused")
 public final class LiquidGlassNavBarPatch {
-    static final String TAG = "LiquidGlass";
+    static final String TAG = "southstar21/LiquidGlass";
 
-    private static final WeakHashMap<View, LiquidGlassController> installed = new WeakHashMap<>();
+    /**
+     * The bars the glass is on. A set: a controller kept as a value here held its bar, the key,
+     * so no entry ever went and each recreated activity stayed in memory. The bar's own
+     * listeners keep its controller.
+     */
+    private static final Set<View> installed = Collections.newSetFromMap(new WeakHashMap<>());
 
     static final IntSetting BLUR_RADIUS = new IntSetting("liquid_glass_blur_radius",
             "Blur radius", "How frosted the glass is.", false,
@@ -41,10 +49,9 @@ public final class LiquidGlassNavBarPatch {
             0, 100, "%", () -> 50)
             .help("When the selection drop is pressed, its edge splits light into rainbow fringes, strongest at the corners, like real glass. Needs Android 13 or newer.");
     static final BooleanSetting SOUTHSTAR21_STYLE = new BooleanSetting("liquid_glass_southstar21_style",
-            "southstar21 style", "Thicker glass that bends what's behind it towards the edges. A press swells "
-            + "the selection into a magnifying drop of glass that wobbles and stretches as you drag it, "
-            + "and the bar shrinks back, leans and glows under your finger.", false, false)
-            .help("Changes how the bar moves and how thick its glass is. A press swells the selection into a magnifying drop that wobbles and stretches as you drag it, and the bar shrinks back behind it, leans and glows under your finger.");
+            "southstar21 style", "Thicker glass, and a press swells the selection into a drop of glass.",
+            false, false)
+            .help("Changes how the bar moves and how thick its glass is. A press swells the selection into a drop of clear glass that wobbles and stretches as you drag it, and the bar shrinks back behind it, leans and glows under your finger.");
     static final BooleanSetting GLASS_WHILE_DRAGGING = new BooleanSetting("liquid_glass_glass_while_dragging",
             "Glass while dragging", "The selection turns into clear glass while you press or drag it.", false,
             false)
@@ -60,18 +67,20 @@ public final class LiquidGlassNavBarPatch {
             "Content behind bar", "Pages run on under the bar, so it floats over them.", true,
             LiquidGlassNavBarPatch::extendContentBehindBar)
             .help("Pages reach down to the bottom of the screen and scroll on under the bar, so it floats "
-                    + "over them like on iOS, and the liquid glass has something to show through it. Off, "
-                    + "pages stop above the bar as they do on stock Instagram. Takes effect after Instagram "
-                    + "restarts.");
+                    + "over them like on iOS, and the Liquid Glass has something to show through it. Off, "
+                    + "pages stop above the bar as they do on stock Instagram, which also keeps the last row "
+                    + "of a list from ending up under the bar. Takes effect after Instagram restarts.");
     static final BooleanSetting SOLID_REELS = new BooleanSetting("liquid_glass_solid_reels",
             "Reels behind solid bar", "With the solid bar, reels run on behind it too.", true, false)
             .help("With the solid bar, each reel runs on behind the bar like the other pages, darkened a "
                     + "little there, with its caption and buttons moved up above it. Off, Reels stops above "
-                    + "the bar as it does on stock Instagram. The liquid glass bar has its own switch for "
-                    + "this, Blur under Reels. Takes effect after Instagram restarts.");
+                    + "the bar as it does on stock Instagram. The Liquid Glass bar has its own switch for "
+                    + "this, Reels glass. Takes effect after Instagram restarts.");
     static final BooleanSetting SHRINK_ON_SCROLL = new BooleanSetting("liquid_glass_shrink_on_scroll",
-            "Shrink while scrolling", "Scrolling down shrinks the bar, scrolling up restores it.", false, true)
-            .help("Scrolling down a feed shrinks the bar out of the way, scrolling back up brings it back.");
+            "Shrink while scrolling", "Scrolling down shrinks or hides the bar, scrolling up brings it back.",
+            false, true)
+            .help("Scrolling down a feed shrinks the bar out of the way, or hides it (see When scrolling), "
+                    + "scrolling back up brings it back.");
     /** Stored index of {@link #SCROLL_ACTION}: shrink the bar, or slide it off. */
     static final int SCROLL_SHRINK = 0, SCROLL_HIDE = 1;
     static final ChoiceSetting SCROLL_ACTION = new ChoiceSetting("liquid_glass_scroll_action",
@@ -92,7 +101,7 @@ public final class LiquidGlassNavBarPatch {
                     + "play the other way Instagram supports, which the glass can see. Takes effect after "
                     + "Instagram restarts.");
     static final BooleanSetting HEADER_BLUR = new BooleanSetting("liquid_glass_header_blur",
-            "Blur under the header", "Home and Explore scroll under a frosted header, up to the top of the "
+            "Header glass", "Home and Explore scroll under a frosted header, up to the top of the "
             + "screen.", true, true)
             .help("Like the blur behind the bar at the bottom: on Home and Explore the feed runs under the "
                     + "header and the status bar, and is blurred and faded towards the top edge of the "
@@ -104,17 +113,17 @@ public final class LiquidGlassNavBarPatch {
                     + "posts scroll under it, and keeps Instagram's own color at the top of the feed and "
                     + "while the stories tray hangs below the header.");
     static final BooleanSetting GLASS_HEADER_BUTTONS = new BooleanSetting("liquid_glass_header_buttons",
-            "Glass header buttons", "The header's icons get glass circles once you scroll, like iOS.", true, true)
+            "Glass buttons", "The header's icons get glass circles once you scroll, like iOS.", true, true)
             .help("On iOS 26 the buttons in the Home and Explore headers (new post, notifications, saved, "
                     + "more) blend into the header at the top of the feed and get round pieces of glass once "
                     + "it scrolls. Takes effect after Instagram restarts.");
     static final BooleanSetting REELS_BLUR = new BooleanSetting("liquid_glass_reels_blur",
-            "Blur under Reels", "Reels run behind the bar, with a frosted strip under the caption that "
+            "Reels glass", "Reels run behind the bar, with a frosted strip under the caption that "
             + "scrolls with each reel.", true, true)
             .help("Like on iOS 26: on the Reels tab each reel reaches down behind the bar, and the strip of "
                     + "it under the caption is a frosted copy of the video. The strip is part of the reel, so "
-                    + "it slides away with it while you scroll. Needs the liquid glass bar and Blur videos "
-                    + "behind the bar. Takes effect after Instagram restarts.");
+                    + "it slides away with it while you scroll. Needs the Liquid Glass bar, Blur videos "
+                    + "behind the bar and Android 12 or newer. Takes effect after Instagram restarts.");
     static final BooleanSetting REELS_FULL_SCREEN = new BooleanSetting("liquid_glass_reels_full_screen",
             "Full screen", "Reels fill the whole screen, up behind the status bar, like on iOS 26.", false, true)
             .help("Like on iOS 26: each reel is zoomed to fill the screen from top to bottom, so the video "
@@ -123,7 +132,7 @@ public final class LiquidGlassNavBarPatch {
                     + "and comes into focus on the next reel as it arrives. Off, reels fill the page below the "
                     + "status bar, which stays black.");
     static final BooleanSetting REELS_CLEAR_GLASS = new BooleanSetting("liquid_glass_reels_clear_glass",
-            "Clear glass on Reels", "The bar turns to clearer glass over Reels, so the video shows "
+            "Clear glass", "The bar turns to clearer glass over Reels, so the video shows "
             + "through it.", false, true)
             .help("Like on iOS 26: over a reel the bar is much clearer glass than over the feed, and the video "
                     + "plays on visibly through it. Off, the bar keeps the same tint on every tab, set by "
@@ -157,7 +166,7 @@ public final class LiquidGlassNavBarPatch {
                     + "uses the motion sensor while the glass is on screen, which costs a little battery. Held at "
                     + "any angle, the glint slowly settles back to the top left.");
     static final BooleanSetting GLASS_SHARE_MENU = new BooleanSetting("liquid_glass_share_menu",
-            "Glass share menu", "The share sheet becomes a sheet of frosted glass, like on iOS 26.", true, true)
+            "Glass share menu", "The share sheet becomes a sheet of frosted glass, like on iOS 26.", false, true)
             .help("The menu that opens from the paper plane on a post or reel becomes a sheet of frosted "
                     + "glass with the feed blurred behind it, reaching down to the bottom of the screen. Its "
                     + "search field and the grey share buttons (Add to story, Copy link and the rest) get "
@@ -183,8 +192,12 @@ public final class LiquidGlassNavBarPatch {
                     + "messages under the bars move: scrolling, a new message, the keyboard.");
     // Read once as the main activity starts, so a change takes a restart.
     static final BooleanSetting FROSTED_EDGES = new BooleanSetting("liquid_glass_frosted_edges",
-            "Frosted screen edges", "Blurs the feed at the top and bottom of Home and Search.", true,
-            false);
+            "Frosted screen edges", "Blurs the feed at the top and bottom of Home and Explore.", true,
+            false)
+            .help("Like the scroll edge effect on iOS 26: on Home and Explore the feed blurs and fades as it "
+                    + "scrolls under the top of the screen and under the bar. Where the header glass or the "
+                    + "Liquid Glass bar already blurs an edge, that edge is left to them. Takes effect after "
+                    + "Instagram restarts.");
     static final BooleanSetting SWITCH_AFTER_GLIDE = new BooleanSetting("liquid_glass_switch_after_glide",
             "Switch after the glide", "A tapped tab opens once the selection has glided to it, so the "
             + "page switch doesn't stutter the glide.", false, true)
@@ -194,16 +207,20 @@ public final class LiquidGlassNavBarPatch {
                     + "later. Taps on the selected tab and long presses work as before.");
     static final BooleanSetting HAPTICS = new BooleanSetting("liquid_glass_haptics",
             "Haptics", "A tick when the selection glides over a tab.", false, true)
-            .help("A light tick each time the selection glides over another tab while you drag it.");
+            .help("A light tick each time the selection glides over another tab while you drag it, and a "
+                    + "firmer one as you let go. The southstar21 style ticks on every tab the selection "
+                    + "glides over, also after a tap or a page swipe, and not as you let go.");
 
     public static final PatchSettings SETTINGS = new PatchSettings("liquid_glass",
             "Navigation bar",
-            "A floating tab bar: a solid pill, or iOS 26 style liquid glass.",
+            "A floating tab bar: a solid pill, or iOS 26 style Liquid Glass.",
             LiquidGlassNavBarPatch::isIncluded,
-            new SettingsGroup("Behavior", EXTEND_CONTENT, SOLID_REELS.shownWhen(EXTEND_CONTENT), SHRINK_ON_SCROLL,
+            new SettingsGroup("Behavior", EXTEND_CONTENT, SOLID_REELS.shownWhen(EXTEND_CONTENT).appliesWhen(SOLID::get), SHRINK_ON_SCROLL,
                     SCROLL_ACTION.shownWhen(SHRINK_ON_SCROLL),
-                    HIDE_STATUS_BAR.shownWhen(SHRINK_ON_SCROLL),
-                    NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL),
+                    HIDE_STATUS_BAR.shownWhen(SHRINK_ON_SCROLL)
+                            .appliesWhen(() -> SCROLL_ACTION.get() == SCROLL_HIDE),
+                    NavbarStyle.SHRUNK_SIZE.shownWhen(SHRINK_ON_SCROLL)
+                            .appliesWhen(() -> SCROLL_ACTION.get() == SCROLL_SHRINK),
                     SWITCH_AFTER_GLIDE, HAPTICS, BLUR_VIDEOS))
             .header(NavbarPreview::styleCards)
             .unlisted(SOLID)
@@ -220,7 +237,8 @@ public final class LiquidGlassNavBarPatch {
                     new SettingsGroup("Style", "The southstar21 style moves differently: the bar shrinks back "
                             + "and leans under your finger and the selection becomes a drop of glass.",
                             SOUTHSTAR21_STYLE),
-                    new SettingsGroup("Glass", "Refraction needs Android 13+, blur needs Android 12+.",
+                    new SettingsGroup("Glass", "Refraction, Vibrancy, Clear edge, End glare and Tilt light "
+                            + "need Android 13+, blur needs Android 12+.",
                             BLUR_RADIUS, REFRACTION, NavbarStyle.OPACITY, NavbarStyle.VIBRANCY,
                             NavbarStyle.EDGE_CLARITY, NavbarStyle.RIM, NavbarStyle.GLARE,
                             NavbarStyle.SHADOW, NavbarStyle.TINT, TILT_LIGHT),
@@ -233,7 +251,7 @@ public final class LiquidGlassNavBarPatch {
             // The solid bar's page when it's chosen; the glass has the garage.
             .chooseCustomize(() -> SOLID.get() ? 0 : -1)
             .demos(NavbarPreview::demo)
-            .icon(Icons.Glyph.GLASS, 0xFF5E5CE6)
+            .icon(Icons.Glyph.GLASS, SystemColors.INDIGO)
             .about("Turns the bottom tab bar into a pill floating over the page, in one of two styles. Solid "
                     + "is a plain bar in the material color, by far the lightest on the phone and the one to pick "
                     + "on an older phone. Liquid Glass is the "
@@ -268,6 +286,8 @@ public final class LiquidGlassNavBarPatch {
                     new SettingsGroup("Sheets", GlassLook.SHARE_ROUND, GlassLook.SHARE_BUTTONS,
                             GlassLook.COMMENTS_ROUND, GlassLook.COMMENTS_FIELD))
             .opensStudio()
+            // Each part's own glass: only the studio shows it, but a reset clears it too.
+            .unlisted(GlassLook.partSettings())
             .demos(NavbarPreview::demo)
             .icon(Icons.Glyph.DROP, 0xFF32ADE6)
             .about("Brings iOS 26's glass to more of Instagram. On Home and Explore the feed runs on under the "
@@ -306,7 +326,7 @@ public final class LiquidGlassNavBarPatch {
 
     /**
      * Whether Reels run behind the bar with the frosted strip and the zoom: the glass bar,
-     * Blur under Reels and Blur videos all on, on Android 12+ (what {@link ReelsBlur} needs).
+     * Reels glass and Blur videos all on, on Android 12+ (what {@link ReelsBlur} needs).
      */
     public static boolean reelsBlurActive() {
         return SETTINGS.isActive() && !solidNow() && effect(REELS_BLUR) && BLUR_VIDEOS.get()
@@ -321,7 +341,7 @@ public final class LiquidGlassNavBarPatch {
         return SETTINGS.isActive() && BLUR_VIDEOS.get() && !solidNow();
     }
 
-    /** Blur under Reels, which keeping HushGram's Show the whole reel turns off (see compat.Overlaps). */
+    /** Reels glass, which keeping HushGram's Show the whole reel turns off (see compat.Overlaps). */
     public static BooleanSetting reelsBlurSwitch() {
         return REELS_BLUR;
     }
@@ -345,12 +365,13 @@ public final class LiquidGlassNavBarPatch {
     }
 
     /** The patch makes this return true, so the menu only shows patches that were applied. */
+    @SuppressWarnings("unused")
     public static boolean isIncluded() {
         return false;
     }
 
     // The three methods below are overwritten by the patch with the chosen option values,
-    // which become the defaults of the settings above.
+    // which become the defaults of the settings above: a value already changed in the app stays.
 
     public static int blurRadiusDp() {
         return 4;
@@ -369,6 +390,7 @@ public final class LiquidGlassNavBarPatch {
      * SurfaceView is a layer of its own the glass can't record, so with Blur videos on this says
      * no and Instagram uses its TextureView player, which draws with the rest of the app.
      */
+    @SuppressWarnings("unused")
     public static boolean useSurfaceView(boolean original) {
         try {
             // A solid bar can't see videos anyway: keep Instagram's lighter SurfaceView player.
@@ -383,6 +405,7 @@ public final class LiquidGlassNavBarPatch {
      * Called by the patch as a Reels viewer (the Reels tab, or a reel opened from a post, a profile
      * or Explore) creates its view, so the Reels full screen can find it without looking for it.
      */
+    @SuppressWarnings("unused")
     public static void onReelsViewerCreated(View view) {
         try {
             if (view != null && SETTINGS.isActive()) ReelsBlur.viewerCreated(view);
@@ -397,13 +420,27 @@ public final class LiquidGlassNavBarPatch {
      * has taken stays taken (see {@link LiquidGlassController#keepsGap}); anything else is
      * Instagram's.
      */
+    @SuppressWarnings("unused")
     public static int navigationGap(View view, int margin) {
+        instagramGap = margin;
         try {
             if (view != null && LiquidGlassController.keepsGap(view, margin)) return 0;
         } catch (Throwable t) {
             Log.e(TAG, "Navigation gap hook failed", t);
         }
         return margin;
+    }
+
+    /** Instagram's margin from the last {@link #navigationGap} call. Main thread only. */
+    private static int instagramGap;
+
+    /**
+     * Called by the patch right after each margin is set: Instagram's own margin, put back in the
+     * register it shares with the containers set after this one.
+     */
+    @SuppressWarnings("unused")
+    public static int navigationGapMargin() {
+        return instagramGap;
     }
 
     /** Called by {@link InstagramHooks} when the navigation bar or the other glass is switched on. */
@@ -440,7 +477,7 @@ public final class LiquidGlassNavBarPatch {
      */
     public static void installBeforeFirstDraw(Activity activity) {
         // Looked up once: until the bar turns up (the whole login screen, say) this runs every frame.
-        int barId = findId(activity, "tab_bar");
+        int barId = IgIds.find(activity, "tab_bar");
         if (barId == 0) return;
         View decor = activity.getWindow().getDecorView();
         decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
@@ -454,7 +491,7 @@ public final class LiquidGlassNavBarPatch {
                     View bar = activity.findViewById(barId);
                     if (bar == null) return true;
                     decor.getViewTreeObserver().removeOnPreDrawListener(this);
-                    if (installed.containsKey(bar)) return true;
+                    if (installed.contains(bar)) return true;
                     // Skip this frame only if the pill went in: it still has the stock layout.
                     return !installTabBar(activity);
                 } catch (Throwable t) {
@@ -470,7 +507,7 @@ public final class LiquidGlassNavBarPatch {
     private static boolean installTabBar(Activity activity) {
         try {
             View bar = findView(activity, "tab_bar");
-            if (!(bar instanceof ViewGroup) || installed.containsKey(bar)) return false;
+            if (!(bar instanceof ViewGroup) || installed.contains(bar)) return false;
             if (!(bar.getParent() instanceof ViewGroup)) return false;
 
             LiquidGlassController controller = new LiquidGlassController(
@@ -479,7 +516,7 @@ public final class LiquidGlassNavBarPatch {
                     EXTEND_CONTENT.get()
             );
             controller.install();
-            installed.put(bar, controller);
+            installed.add(bar);
             return true;
         } catch (Throwable t) {
             // Never take the app down over a cosmetic patch.
@@ -489,16 +526,8 @@ public final class LiquidGlassNavBarPatch {
     }
 
     static View findView(Activity activity, String name) {
-        int id = findId(activity, name);
+        int id = IgIds.find(activity, name);
         return id == 0 ? null : activity.findViewById(id);
-    }
-
-    private static int findId(Activity activity, String name) {
-        Resources res = activity.getResources();
-        // Resources keep the original package name even if the app was cloned/renamed.
-        int id = res.getIdentifier(name, "id", "com.instagram.android");
-        if (id == 0) id = res.getIdentifier(name, "id", activity.getPackageName());
-        return id;
     }
 
     /**

@@ -35,6 +35,18 @@ public final class GlassLook {
     public static final IntSetting[] PART_RIM = {rim("glass_look_header_rim"),
             rim("glass_look_reels_rim"), rim("glass_look_share_rim"), rim("glass_look_comments_rim")};
 
+    /** The parts' own Frost, Milk and Rim light, all twelve: reset with the patch, though no row shows them. */
+    static app.southstar21.extension.instagram.settings.Setting[] partSettings() {
+        app.southstar21.extension.instagram.settings.Setting[] all =
+                new app.southstar21.extension.instagram.settings.Setting[PART_FROST.length * 3];
+        for (int i = 0; i < PART_FROST.length; i++) {
+            all[i * 3] = PART_FROST[i];
+            all[i * 3 + 1] = PART_MILK[i];
+            all[i * 3 + 2] = PART_RIM[i];
+        }
+        return all;
+    }
+
     /** How far below the header the blur reaches. */
     public static final IntSetting HEADER_REACH = step("glass_look_header_reach", "Reach",
             "How far below the header the blur reaches.", false, 5);
@@ -43,7 +55,7 @@ public final class GlassLook {
      * edge. Off, both look as they did before this existed.
      */
     public static final BooleanSetting EDGE_ONLY = new BooleanSetting("glass_look_edge_only",
-            "Edge only", "A thin lip of blur at the top and bottom of the screen.", false, false);
+            "Edge only", "The header's blur, and the blur behind the bar, shrink to a thin lip.", false, false);
     /**
      * With Edge only, the top lip is 16dp from the physical edge, so it does not cover the status
      * bar. Off, Edge only still covers the status bar and eases out over 16dp.
@@ -79,7 +91,7 @@ public final class GlassLook {
     }
 
     private static IntSetting rim(String key) {
-        return step(key, "Rim light", "How bright the light along the glass' edge is.", false, RIM_DEFAULT);
+        return step(key, "Rim light", "How bright the light along the glass's edge is.", false, RIM_DEFAULT);
     }
 
     private static IntSetting step(String key, String title, String summary, boolean restart, int def) {
