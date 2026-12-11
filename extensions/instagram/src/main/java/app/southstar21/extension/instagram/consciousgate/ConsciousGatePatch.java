@@ -11,37 +11,45 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 import java.util.WeakHashMap;
 
 import app.southstar21.extension.instagram.InstagramHooks;
 import app.southstar21.extension.instagram.settings.ActionSetting;
 import app.southstar21.extension.instagram.settings.BooleanSetting;
-import app.southstar21.extension.instagram.settings.Icons;
+import app.southstar21.extension.shared.settings.Icons;
 import app.southstar21.extension.instagram.settings.IntSetting;
 import app.southstar21.extension.instagram.settings.PatchSettings;
+import app.southstar21.extension.instagram.settings.Settings;
 import app.southstar21.extension.instagram.settings.SettingsGroup;
 import app.southstar21.extension.instagram.settings.StringSetting;
 import app.southstar21.extension.instagram.settings.TimeSetting;
+import app.southstar21.extension.instagram.Health;
 
 /**
- * Conscious gate patch: a daily time budget for the home feed, Reels and Explore.
+ * Conscious gate patch: a daily time budget for the home feed, Reels, Explore, stories and post feeds.
  * <p>
  * Time counts while one of the gated screens is on screen and Instagram has focus. During the
  * last 15 seconds of the budget the screens frost over and can only be scrolled, and once
  * it's used up a gate closes them until the next day. Quiet hours and a morning start can keep
- * them closed at set times. Searching for people, messages and profiles always work.
+ * them closed at set times. Messages, searching for people and profiles always work.
  * <p>
  * Driven from {@link InstagramHooks}, which calls {@link #onMainActivityFocusChanged} each time
  * the main activity gains or loses focus. While it has focus, a ticker counts time and
  * updates the frost; it stops when focus is lost.
  */
-@SuppressWarnings("unused")
 public final class ConsciousGatePatch {
-    static final String TAG = "ConsciousGate";
+    /** Where its parts record that they stopped working. */
+    private static final Health.Feature GATE = Health.feature("Conscious gate", "Gate"),
+            TIMER = Health.feature("Conscious gate", "Time count");
+
+    static final String TAG = "southstar21/ConsciousGate";
 
     private static final long TICK_MS = 500;
     /** A longer gap between ticks means the app was paused, so it isn't counted. */
@@ -100,18 +108,18 @@ public final class ConsciousGatePatch {
             0, 30, "s", () -> 10);
 
     static final StringSetting MESSAGE = new StringSetting("conscious_gate_message",
-            "Gate message", "Your own words on the gate, instead of “That's the feed for today”.",
+            "Gate message", "Your own words on the gate, instead of \"That's the feed for today\".",
             "Go for a walk", 60);
 
     public static final PatchSettings SETTINGS = new PatchSettings("conscious_gate",
             "Conscious gate",
-            "A daily time budget for the home feed, Reels, Explore and stories. Near the end they frost over "
-                    + "and can only be scrolled, then a gate closes them until the next day.",
+            "A daily time budget for the home feed, Reels, Explore, stories and post feeds. Near the end they "
+                    + "frost over and can only be scrolled, then a gate closes them until the next day.",
             ConsciousGatePatch::isIncluded,
             // Off until the user turns it on: it closes parts of the app.
             false,
             new SettingsGroup("Gated screens",
-                    "Searching for people, messages and profiles always work.",
+                    "Messages, searching for people and profiles always work.",
                     GATE_HOME, GATE_REELS, GATE_EXPLORE, GATE_STORIES, GATE_FEEDS),
             new SettingsGroup("Budget",
                     "Counts the time a gated screen is on screen. Closed screens don't use time.",
@@ -129,7 +137,7 @@ public final class ConsciousGatePatch {
                             ConsciousGatePatch::triggerGate),
                     new ActionSetting("Reset today", "Clears today's time and extra minutes.",
                             ConsciousGatePatch::resetToday)))
-            .icon(Icons.Glyph.HOURGLASS, 0xFF30B0C7)
+            .icon(Icons.Glyph.HOURGLASS, SystemColors.TEAL_LIGHT)
             .about("Gives the home feed, Reels, Explore, stories and post feeds one shared daily time budget. "
                     + "Time only counts while one of them is on screen. In the last 15 seconds they frost over "
                     + "and can only be scrolled, then a gate closes them until the new day starts and pauses "
@@ -141,6 +149,7 @@ public final class ConsciousGatePatch {
                     + "time a decision rather than a reflex.");
 
     /** The patch makes this return true, so the menu only shows patches that were applied. */
+    @SuppressWarnings("unused")
     public static boolean isIncluded() {
         return false;
     }
@@ -211,9 +220,28 @@ public final class ConsciousGatePatch {
             save();
         }
         String today = today(start);
-        if (today.equals(day)) return;
+        if (!startsNewDay(day, today)) return;
         day = today;
         clearToday();
+    }
+
+    /**
+     * Whether {@code today} starts a new budget after {@code stored}. Going back a day (the
+     * clock or time zone moved back across midnight, as when flying west) keeps the stored day,
+     * so today's time isn't cleared once going back and again on reaching the day once more.
+     */
+    private static boolean startsNewDay(String stored, String today) {
+        if (stored == null) return true;
+        if (stored.equals(today)) return false;
+        try {
+            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            Calendar dayBefore = Calendar.getInstance();
+            dayBefore.setTime(format.parse(stored));
+            dayBefore.add(Calendar.DAY_OF_MONTH, -1);
+            return !today.equals(format.format(dayBefore.getTime()));
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     private static void clearToday() {
@@ -255,6 +283,15 @@ public final class ConsciousGatePatch {
 
     static long remainingMs() {
         return Math.max(0, budgetMs() - usedMs);
+    }
+
+    /**
+     * Minutes left of today's budget for Reels, rounded up, or -1 when the gate isn't on for
+     * Reels (or hasn't counted anything yet in this process). For the mascot's Reels line.
+     */
+    public static int reelsMinutesLeft() {
+        if (state == null || !SETTINGS.isActive() || !GATE_REELS.get()) return -1;
+        return (int) ((remainingMs() + MINUTE_MS - 1) / MINUTE_MS);
     }
 
     private static long frostStartMs() {
@@ -388,10 +425,10 @@ public final class ConsciousGatePatch {
         String first;
         switch (reason) {
             case QUIET_HOURS:
-                first = "Feeds, Reels, stories and Explore open again at " + opens + ".";
+                first = whatOpens() + " again at " + opens + ".";
                 break;
             case MORNING:
-                first = "Feeds, Reels, stories and Explore open at " + opens + ".";
+                first = whatOpens() + " at " + opens + ".";
                 break;
             default:
                 long extra = extraMs / MINUTE_MS;
@@ -400,7 +437,23 @@ public final class ConsciousGatePatch {
                 first = "You've had your " + had + ". They open again at " + opens + ".";
                 break;
         }
-        return first + "\nSearching for people, messages and profiles still work.";
+        return first + "\nMessages, searching for people and profiles still work.";
+    }
+
+    /** The gated screens that are switched on and their verb, such as "Feeds, Reels and stories open". */
+    static String whatOpens() {
+        List<String> names = new ArrayList<>();
+        if (GATE_HOME.get() || GATE_FEEDS.get()) names.add("Feeds");
+        if (GATE_REELS.get()) names.add("Reels");
+        if (GATE_STORIES.get()) names.add(names.isEmpty() ? "Stories" : "stories");
+        if (GATE_EXPLORE.get()) names.add("Explore");
+        if (names.isEmpty()) return "They open";
+        StringBuilder text = new StringBuilder(names.get(0));
+        for (int i = 1; i < names.size(); i++) {
+            text.append(i == names.size() - 1 ? " and " : ", ").append(names.get(i));
+        }
+        boolean single = names.size() == 1 && names.get(0).equals("Explore");
+        return text.append(single ? " opens" : " open").toString();
     }
 
     /**
@@ -439,9 +492,11 @@ public final class ConsciousGatePatch {
 
     private static boolean ensureState() {
         if (state != null) return true;
-        Activity activity = activityRef.get();
-        if (activity == null) return false;
-        loadState(activity);
+        // Right after the patch is switched on, the gate hasn't followed an activity yet.
+        Context context = activityRef.get();
+        if (context == null) context = Settings.applicationOrNull();
+        if (context == null) return false;
+        loadState(context);
         return true;
     }
 
@@ -483,13 +538,21 @@ public final class ConsciousGatePatch {
     }
 
     private static boolean watchingActivities;
+    /** Set once the gates came off after the patch was switched off. */
+    private static boolean stopped;
 
     /**
      * Whether the patch was switched off in the menu. If so, the gates come off right away and
      * nothing is counted, until it's switched back on and {@link InstagramHooks} starts it again.
      */
     private static boolean switchedOff() {
-        if (SETTINGS.isActive()) return false;
+        if (SETTINGS.isActive()) {
+            stopped = false;
+            return false;
+        }
+        // Only once: after that, nothing runs until it's switched back on.
+        if (stopped) return true;
+        stopped = true;
         handler.removeCallbacks(tick);
         for (GatedScreens screens : screensByActivity.values()) {
             if (screens != null) screens.thaw();
@@ -506,6 +569,7 @@ public final class ConsciousGatePatch {
             follow(activity);
         } catch (Throwable t) {
             Log.e(TAG, "Failed to start", t);
+            Health.report(GATE, t);
         }
     }
 
@@ -524,6 +588,7 @@ public final class ConsciousGatePatch {
                     if (!switchedOff()) follow(resumed);
                 } catch (Throwable t) {
                     Log.e(TAG, "Failed to follow activity", t);
+                    Health.report(GATE, t);
                 }
             }
 
@@ -550,8 +615,10 @@ public final class ConsciousGatePatch {
             public void onActivitySaveInstanceState(Activity a, Bundle state) {
             }
 
+            // Each GatedScreens holds its activity, so the map's weak keys never clear by themselves.
             @Override
             public void onActivityDestroyed(Activity a) {
+                screensByActivity.remove(a);
             }
         });
     }
@@ -601,6 +668,7 @@ public final class ConsciousGatePatch {
             if (focused) handler.postDelayed(tick, TICK_MS);
         } catch (Throwable t) {
             Log.e(TAG, "Tick failed", t);
+            Health.report(TIMER, t);
         }
     }
 

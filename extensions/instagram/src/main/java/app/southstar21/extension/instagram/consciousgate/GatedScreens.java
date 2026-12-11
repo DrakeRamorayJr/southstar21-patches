@@ -28,7 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import app.southstar21.extension.instagram.IgIds;
 import app.southstar21.extension.instagram.consciousgate.ConsciousGatePatch.Reason;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Finds the gated screens of one activity, frosts them, and keeps the gate over the one on
@@ -44,6 +46,9 @@ import app.southstar21.extension.instagram.consciousgate.ConsciousGatePatch.Reas
  */
 @SuppressLint("NewApi")
 final class GatedScreens {
+    /** Where it records that it stopped working. */
+    private static final Health.Feature GATE = Health.feature("Conscious gate", "Gate");
+
     enum Kind {
         HOME, REELS, EXPLORE, STORIES, FEEDS
     }
@@ -124,7 +129,7 @@ final class GatedScreens {
     GatedScreens(Activity activity) {
         this.activity = activity;
         this.density = activity.getResources().getDisplayMetrics().density;
-        this.fragmentTagId = findId("fragment_container_view_tag");
+        this.fragmentTagId = IgIds.find(activity, "fragment_container_view_tag");
         View decor = activity.getWindow().getDecorView();
         ViewTreeObserver observer = decor.getViewTreeObserver();
         observer.addOnGlobalLayoutListener(() -> dirty = true);
@@ -443,6 +448,8 @@ final class GatedScreens {
     // region Gate
 
     private void showGate() {
+        // Built again after a switch to or from dark mode, for the card's colors.
+        if (gate != null && gate.dark != isDark()) hideGate();
         if (gate == null) {
             ViewGroup content = activity.findViewById(android.R.id.content);
             if (content == null) return;
@@ -527,6 +534,7 @@ final class GatedScreens {
             gate.show();
         } catch (Throwable t) {
             Log.e(ConsciousGatePatch.TAG, "Failed to place gate", t);
+            Health.report(GATE, t);
         }
     }
 
@@ -558,7 +566,7 @@ final class GatedScreens {
         header = null;
         View root = rootOf(surface);
         for (String name : HEADER_IDS[kind.ordinal()]) {
-            int id = findId(name);
+            int id = IgIds.find(activity, name);
             if (id == 0) continue;
             if (root != null) header = findShownView(root, id);
             if (header == null) header = findShownView(name);
@@ -570,7 +578,7 @@ final class GatedScreens {
 
     /** The shown view with this id; screens on other tabs can have one too. */
     private View findShownView(String name) {
-        int id = findId(name);
+        int id = IgIds.find(activity, name);
         if (id == 0) return null;
         View first = activity.findViewById(id);
         if (first != null && first.isShown() && first.getGlobalVisibleRect(otherRect)) return first;
@@ -591,16 +599,8 @@ final class GatedScreens {
     }
 
     private View findView(String name) {
-        int id = findId(name);
+        int id = IgIds.find(activity, name);
         return id == 0 ? null : activity.findViewById(id);
-    }
-
-    private int findId(String name) {
-        Resources res = activity.getResources();
-        // Resources keep the original package name even if the app was cloned/renamed.
-        int id = res.getIdentifier(name, "id", "com.instagram.android");
-        if (id == 0) id = res.getIdentifier(name, "id", activity.getPackageName());
-        return id;
     }
 
     // endregion
