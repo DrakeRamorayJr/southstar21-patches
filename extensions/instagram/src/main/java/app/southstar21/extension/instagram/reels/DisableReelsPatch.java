@@ -7,6 +7,7 @@ import android.util.Log;
 import android.view.View;
 import android.widget.Toast;
 
+import app.southstar21.extension.shared.settings.SystemColors;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -19,9 +20,10 @@ import java.util.WeakHashMap;
 
 import app.southstar21.extension.instagram.InstagramHooks;
 import app.southstar21.extension.instagram.settings.BooleanSetting;
-import app.southstar21.extension.instagram.settings.Icons;
+import app.southstar21.extension.shared.settings.Icons;
 import app.southstar21.extension.instagram.settings.PatchSettings;
 import app.southstar21.extension.instagram.settings.SettingsGroup;
+import app.southstar21.extension.instagram.Health;
 
 /**
  * Disable Reels patch: entry points for every hook and their settings.
@@ -33,16 +35,21 @@ import app.southstar21.extension.instagram.settings.SettingsGroup;
  *   <li>Reels player: its vertical ViewPager2 is recognized by its view id.</li>
  * </ul>
  */
-@SuppressWarnings("unused")
 public final class DisableReelsPatch {
-    private static final String TAG = "DisableReels";
+    /** Where its parts record that they stopped working. */
+    private static final Health.Feature HOME_FEED = Health.feature("Disable Reels", "Home feed"),
+            EXPLORE = Health.feature("Disable Reels", "Explore"),
+            STOP_SCROLLING = Health.feature("Disable Reels", "Stop scrolling"),
+            PLAYER_BLOCK = Health.feature("Disable Reels", "Block Reels player");
+
+    private static final String TAG = "southstar21/DisableReels";
 
     static final BooleanSetting HIDE_IN_FEED = new BooleanSetting("reels_hide_in_feed",
-            "Home feed", "Reel posts and suggested reels carousels.", true, false);
+            "Home feed", "Reel posts and suggested reels carousels.", false, false);
     static final BooleanSetting HIDE_IN_EXPLORE = new BooleanSetting("reels_hide_in_explore",
-            "Explore", "Grid sections that contain a reel.", true, false);
+            "Explore", "Grid sections that contain a reel.", false, false);
     static final BooleanSetting NO_SCROLLING = new BooleanSetting("reels_no_scrolling",
-            "Stop scrolling", "A reel opened from a message or profile plays alone, no swiping to the next one.",
+            "Stop scrolling", "A reel opened outside the Reels tab plays alone, no swiping to the next one.",
             false, false);
     static final BooleanSetting BLOCK_PLAYER = new BooleanSetting("reels_block_player",
             "Block Reels player", "Reels don't open at all, including ones sent in messages.", false, false);
@@ -55,7 +62,7 @@ public final class DisableReelsPatch {
                     "Changes apply to newly loaded posts. The Reels tab is in Navigation buttons.",
                     HIDE_IN_FEED, HIDE_IN_EXPLORE),
             new SettingsGroup("Player", NO_SCROLLING, BLOCK_PLAYER))
-            .icon(Icons.Glyph.NO_REELS, 0xFFFF2D55)
+            .icon(Icons.Glyph.NO_REELS, SystemColors.PINK_LIGHT)
             .about("Takes Reels out of the places they show up uninvited: reel posts and suggested reels in "
                     + "the home feed, and grid sections with reels in Explore. A reel someone sends you can play "
                     + "alone, with no swiping to the next one, or not open at all. Each part is off until you "
@@ -64,6 +71,7 @@ public final class DisableReelsPatch {
                     + "swiping. This keeps Instagram about the people you follow.");
 
     /** The patch makes this return true, so the menu only shows patches that were applied. */
+    @SuppressWarnings("unused")
     public static boolean isIncluded() {
         return false;
     }
@@ -72,16 +80,19 @@ public final class DisableReelsPatch {
     // getters.
 
     /** FeedItem's type, an enum such as MEDIA, AD or CLIPS_NETEGO. */
+    @SuppressWarnings("unused")
     public static Object feedItemType(Object feedItem) {
         return null;
     }
 
     /** FeedItem's media, or null if it isn't a post. */
+    @SuppressWarnings("unused")
     public static Object feedItemMedia(Object feedItem) {
         return null;
     }
 
     /** Media's ProductType enum, CLIPS for reels. */
+    @SuppressWarnings("unused")
     public static Object productType(Object media) {
         return null;
     }
@@ -97,12 +108,14 @@ public final class DisableReelsPatch {
     };
 
     /** Called with each feed item Instagram parses. Returning null drops it. */
+    @SuppressWarnings("unused")
     public static Object filterFeedItem(Object item) {
         if (item == null) return null;
         try {
             if (SETTINGS.isActive() && HIDE_IN_FEED.get() && isReelFeedItem(item)) return null;
         } catch (Throwable t) {
             Log.e(TAG, "Failed to filter feed item", t);
+            Health.report(HOME_FEED, t);
         }
         return item;
     }
@@ -139,6 +152,7 @@ public final class DisableReelsPatch {
     private static final Map<Class<?>, Field[]> fieldCache = new HashMap<>();
 
     /** Called with each Explore grid section Instagram parses. Returning null drops it. */
+    @SuppressWarnings("unused")
     public static Object filterExploreSection(Object section) {
         if (section == null) return null;
         try {
@@ -148,6 +162,7 @@ public final class DisableReelsPatch {
             }
         } catch (Throwable t) {
             Log.e(TAG, "Failed to filter explore section", t);
+            Health.report(EXPLORE, t);
         }
         return section;
     }
@@ -207,7 +222,10 @@ public final class DisableReelsPatch {
     // region Player
 
     private static int reelsPagerId = -1;
-    private static final WeakHashMap<View, Boolean> blockedViewers = new WeakHashMap<>();
+    /** Players already closed, by fragment: Instagram reuses a player's view for the next one. */
+    private static final WeakHashMap<Object, Boolean> blockedViewers = new WeakHashMap<>();
+    /** Player views hidden as they were closed, shown again if a player that's let through gets one. */
+    private static final WeakHashMap<View, Boolean> hiddenViews = new WeakHashMap<>();
 
     private static boolean isReelsPager(View pager) {
         if (reelsPagerId == -1) {
@@ -245,6 +263,7 @@ public final class DisableReelsPatch {
     }
 
     /** Called when any ViewPager2 gets an adapter. Locks the Reels player's pager. */
+    @SuppressWarnings("unused")
     public static void onPagerAdapterSet(View pager) {
         try {
             if (!stopsScrolling() || !isReelsPager(pager)) return;
@@ -263,6 +282,7 @@ public final class DisableReelsPatch {
                         if (inReelsTab(v)) setUserInputEnabled(v, true);
                     } catch (Throwable t) {
                         Log.e(TAG, "Failed to unlock the Reels tab", t);
+                        Health.report(STOP_SCROLLING, t);
                     }
                 }
 
@@ -272,10 +292,12 @@ public final class DisableReelsPatch {
             });
         } catch (Throwable t) {
             Log.e(TAG, "Failed to lock reels pager", t);
+            Health.report(STOP_SCROLLING, t);
         }
     }
 
     /** Called from ViewPager2.setUserInputEnabled. Keeps the Reels player's pager locked. */
+    @SuppressWarnings("unused")
     public static boolean pagerUserInputEnabled(View pager, boolean enabled) {
         try {
             if (enabled && stopsScrolling() && isReelsPager(pager)
@@ -284,6 +306,7 @@ public final class DisableReelsPatch {
             }
         } catch (Throwable t) {
             Log.e(TAG, "Failed to check reels pager", t);
+            Health.report(STOP_SCROLLING, t);
         }
         return enabled;
     }
@@ -293,30 +316,69 @@ public final class DisableReelsPatch {
      * Reels player's pager off again if it has to stay locked; that call comes back here with
      * false and stops.
      */
+    @SuppressWarnings("unused")
     public static void onPagerUserInputSet(View pager, boolean enabled) {
         if (!enabled || pagerUserInputEnabled(pager, true)) return;
         try {
             setUserInputEnabled(pager, false);
         } catch (Throwable t) {
             Log.e(TAG, "Failed to keep reels pager locked", t);
+            Health.report(STOP_SCROLLING, t);
         }
     }
 
-    /** Called when the Reels player's view is created. Closes it again if it's blocked. */
+    private static int fragmentTagId = -1;
+
+    /** The player's fragment, which Instagram keeps in a view tag, or null. */
+    private static Object fragmentOf(View viewer) {
+        if (fragmentTagId == -1) {
+            fragmentTagId = viewer.getResources().getIdentifier(
+                    "fragment_container_view_tag", "id", "com.instagram.android");
+        }
+        return fragmentTagId == 0 ? null : viewer.getTag(fragmentTagId);
+    }
+
+    /**
+     * Whether {@code fragment} is the Reels tab's player. It names itself through getModuleName(),
+     * which isn't obfuscated.
+     */
+    private static boolean isReelsTab(Object fragment) {
+        if (fragment == null) return false;
+        try {
+            Object module = fragment.getClass().getMethod("getModuleName").invoke(fragment);
+            return "clips_viewer_clips_tab".equals(module);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Called when the Reels player's view is created. Closes it again if it's blocked. The Reels
+     * tab's player is left alone: the tab is hidden in Navigation buttons instead.
+     */
+    @SuppressWarnings("unused")
     public static void onReelsViewerCreated(View view) {
         try {
             if (view == null || !SETTINGS.isActive() || !BLOCK_PLAYER.get()) return;
-            if (blockedViewers.containsKey(view)) return;
-            blockedViewers.put(view, Boolean.TRUE);
+            Object fragment = fragmentOf(view);
+            if (isReelsTab(fragment)) {
+                if (hiddenViews.remove(view) != null) view.setVisibility(View.VISIBLE);
+                return;
+            }
+            Object key = fragment != null ? fragment : view;
+            if (blockedViewers.containsKey(key)) return;
+            blockedViewers.put(key, Boolean.TRUE);
             Activity activity = activityOf(view.getContext());
             if (activity == null) return;
             Toast.makeText(activity, "Reels are disabled", Toast.LENGTH_SHORT).show();
             view.setVisibility(View.INVISIBLE);
+            hiddenViews.put(view, Boolean.TRUE);
             view.post(() -> {
                 if (!activity.isFinishing()) activity.onBackPressed();
             });
         } catch (Throwable t) {
             Log.e(TAG, "Failed to block reels player", t);
+            Health.report(PLAYER_BLOCK, t);
         }
     }
 
