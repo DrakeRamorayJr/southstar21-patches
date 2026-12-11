@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.settings;
+package app.southstar21.extension.shared.settings;
 
 import android.app.Activity;
 import android.app.Application;
@@ -24,7 +24,7 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * The menu's bottom sheet, for the settings menu and the glass garage alike: a rounded card
+ * The menu's bottom sheet, for the settings menu and the studios alike: a rounded card
  * floating a little above the bottom edge. It slides up while what's behind dims,
  * follows a finger dragging it down, and closes when dragged far enough, on a tap outside or on
  * back. It's a window of its own, over whatever opened it.
@@ -34,6 +34,23 @@ import java.util.List;
  * {@link #note} and {@link #buttons} build a sheet's usual parts.
  */
 public final class BottomSheet {
+    /**
+     * Live previews in the windows under a sheet, which can stop drawing while a sheet hides them
+     * completely (Instagram's bar previews). Set once by the app; null when it has none.
+     */
+    public interface Stages {
+        /** Stops what {@code card} covers completely; returns what to hand to {@link #uncover}. */
+        Object cover(View card);
+
+        void uncover(Object covered);
+    }
+
+    public static Stages stages;
+
+    /** A view that takes vertical drags itself (a wheel picker), so a drag on it never moves the sheet. */
+    public interface DragsVertically {
+    }
+
     /** Fast at first, a soft landing, and never past where it rests. */
     private static final android.animation.TimeInterpolator LAND =
             new android.view.animation.PathInterpolator(0.25f, 1f, 0.35f, 1f);
@@ -55,17 +72,27 @@ public final class BottomSheet {
      */
     public static Runnable present(Activity activity, View content, float dimAmount, boolean dark,
                                    boolean typing, Runnable onDismiss) {
+        return present(activity, content, dimAmount, dark, typing, onDismiss, null);
+    }
+
+    /**
+     * As above, and {@code onDestroyed} runs instead of {@code onDismiss} when the sheet went with
+     * its activity (a theme or font change): it must not touch the activity or its views, only put
+     * back what the sheet had changed live, e.g. a setting.
+     */
+    public static Runnable present(Activity activity, View content, float dimAmount, boolean dark,
+                                   boolean typing, Runnable onDismiss, Runnable onDestroyed) {
         float density = activity.getResources().getDisplayMetrics().density;
         Fluid.Palette p = new Fluid.Palette(dark);
         boolean[] closing = {false};
         Runnable[] close = new Runnable[1];
         // While the sheet rests, the live bar previews it hides completely in the windows below
-        // stop drawing (see LiquidGlassNavBarPatch.coverStagesUnder); they go on as it moves.
+        // stop drawing (see {@link #stages}); they go on as it moves.
         Object[] covered = {null};
         Runnable[] cover = new Runnable[1];
         Runnable uncover = () -> {
             if (covered[0] == null) return;
-            app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch.uncoverStages(covered[0]);
+            if (stages != null) stages.uncover(covered[0]);
             covered[0] = null;
         };
         Dialog sheet = new Dialog(activity, dark
@@ -85,8 +112,9 @@ public final class BottomSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         dress(activity, content, p);
+        capHeight(activity, content);
 
-        int inset = Math.round(INSET_DP * density);
+        int inset = Dims.dp(density, INSET_DP);
         FrameLayout.LayoutParams liftLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         liftLp.leftMargin = liftLp.rightMargin = liftLp.bottomMargin = inset;
@@ -193,19 +221,25 @@ public final class BottomSheet {
                     activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(frame.getWindowToken(), 0);
             dim.animate().alpha(0f).setDuration(240).start();
-            content.animate().translationY(away(content, lift, liftLp, density)).setDuration(260)
+            content.animate().translationY(away(content, lift, liftLp, density)).setDuration(Motion.STANDARD)
                     .setInterpolator(Motion.EASE).withEndAction(sheet::dismiss).start();
         };
         cover[0] = () -> {
             if (closing[0] || covered[0] != null || keyboardMoving[0] || !sheet.isShowing()
                     || content.getTranslationY() != 0f) return;
-            covered[0] = app.southstar21.extension.instagram.liquidglass.LiquidGlassNavBarPatch.coverStagesUnder(content);
+            covered[0] = stages == null ? null : stages.cover(content);
         };
         dim.setOnClickListener(v -> close[0].run());
+        // TalkBack: the dimmed screen is a way to close the sheet.
+        dim.setContentDescription("Close");
         sheet.setOnDismissListener(d -> {
             uncover.run();
             // Not when it went with its activity (see dismissWithActivity): nothing ran then before.
-            if (onDismiss != null && !activity.isDestroyed()) onDismiss.run();
+            if (activity.isDestroyed()) {
+                if (onDestroyed != null) onDestroyed.run();
+            } else if (onDismiss != null) {
+                onDismiss.run();
+            }
         });
 
         // Dragging the sheet down: it follows the finger, the dim fades with it.
@@ -244,7 +278,7 @@ public final class BottomSheet {
                     if (y > content.getHeight() * 0.3f || (y > 24 * density && velocity > 1200 * density / 3f)) {
                         close[0].run();
                     } else {
-                        content.animate().translationY(0f).setDuration(320).setInterpolator(LAND)
+                        content.animate().translationY(0f).setDuration(Motion.LONG).setInterpolator(LAND)
                                 .withEndAction(cover[0]).start();
                         dim.animate().alpha(dimAmount).setDuration(200).start();
                     }
@@ -258,6 +292,7 @@ public final class BottomSheet {
         // Once it has taken a drag over from a row or a list, the rest of it comes here.
         lift.setOnTouchListener(drag[0]);
 
+        Fluid.mirrorText(frame);
         sheet.setContentView(frame);
         Window window = sheet.getWindow();
         if (window != null) {
@@ -363,7 +398,7 @@ public final class BottomSheet {
         if (rawX < at[0] || rawY < at[1] || rawX >= at[0] + v.getWidth() || rawY >= at[1] + v.getHeight()) {
             return false;
         }
-        if (v.canScrollVertically(-1) || v instanceof WheelPicker) return true;
+        if (v.canScrollVertically(-1) || v instanceof DragsVertically) return true;
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = g.getChildCount() - 1; i >= 0; i--) {
@@ -371,6 +406,71 @@ public final class BottomSheet {
             }
         }
         return false;
+    }
+
+    /**
+     * Keeps a tall sheet on the screen: what's in it scrolls once it is taller than most of the
+     * screen (landscape, a foldable's cover screen, a big font), instead of running off its ends.
+     * A sheet that fits is laid out as before.
+     */
+    private static void capHeight(Context context, View content) {
+        if (!(content instanceof LinearLayout) || ((LinearLayout) content).getOrientation() != LinearLayout.VERTICAL) {
+            return;
+        }
+        LinearLayout card = (LinearLayout) content;
+        int count = card.getChildCount();
+        if (count == 0) return;
+        int max = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.86f)
+                - card.getPaddingTop() - card.getPaddingBottom();
+        LinearLayout inner = new LinearLayout(context);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setGravity(card.getGravity());
+        for (int i = 0; i < count; i++) {
+            View child = card.getChildAt(0);
+            ViewGroup.LayoutParams lp = child.getLayoutParams();
+            card.removeViewAt(0);
+            inner.addView(child, lp);
+        }
+        CappedScroll scroll = new CappedScroll(context, max);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setFillViewport(false);
+        scroll.addView(inner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** A scroller as tall as what it holds, up to {@code max}; it takes no touch while there's nothing to scroll. */
+    private static final class CappedScroll extends android.widget.ScrollView {
+        private final int max;
+
+        CappedScroll(Context context, int max) {
+            super(context);
+            this.max = max;
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int size = MeasureSpec.getSize(heightSpec);
+            int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? max : Math.min(size, max);
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+        }
+
+        private boolean scrolls() {
+            View child = getChildAt(0);
+            return child != null && child.getHeight() > getHeight();
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            return scrolls() && super.onInterceptTouchEvent(e);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            return scrolls() && super.onTouchEvent(e);
+        }
     }
 
     /** Far enough down that the card, and the gap under it, are off the screen. */
@@ -431,23 +531,73 @@ public final class BottomSheet {
 
     /**
      * The sheet's buttons side by side at its bottom, like Cancel and Done: pills of the same
-     * size, made with {@link Fluid#button} or {@link #plain}.
+     * size, made with {@link Fluid#button} or {@link #plain}, the main one last. When a label
+     * doesn't fit in its half, they stack instead, full width, the main one on top.
      */
-    public static LinearLayout buttons(Context context, View... buttons) {
-        LinearLayout row = new LinearLayout(context);
+    public static ViewGroup buttons(Context context, View... buttons) {
+        ButtonRow row = new ButtonRow(context);
         row.setPadding(Fluid.dp(context, 16), Fluid.dp(context, 16), Fluid.dp(context, 16), 0);
-        for (int i = 0; i < buttons.length; i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Fluid.dp(context, 52), 1f);
-            if (i > 0) lp.leftMargin = Fluid.dp(context, 10);
-            row.addView(buttons[i], lp);
-        }
+        for (View button : buttons) row.addView(button);
         return row;
+    }
+
+    /** Pills of the same size side by side, or stacked when a label wouldn't fit beside the others. */
+    private static final class ButtonRow extends ViewGroup {
+        private final int height, gap;
+        private boolean stacked;
+
+        ButtonRow(Context context) {
+            super(context);
+            height = Fluid.dp(context, 52);
+            gap = Fluid.dp(context, 10);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int inner = width - getPaddingLeft() - getPaddingRight();
+            int count = getChildCount();
+            int each = count > 0 ? (inner - gap * (count - 1)) / count : inner;
+            stacked = false;
+            for (int i = 0; i < count && count > 1; i++) {
+                View child = getChildAt(i);
+                if (!(child instanceof TextView)) continue;
+                TextView label = (TextView) child;
+                float needed = label.getPaint().measureText(String.valueOf(label.getText()))
+                        + label.getPaddingLeft() + label.getPaddingRight();
+                if (needed > each) stacked = true;
+            }
+            int childWidth = stacked ? inner : each;
+            for (int i = 0; i < count; i++) {
+                getChildAt(i).measure(MeasureSpec.makeMeasureSpec(Math.max(0, childWidth), MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            }
+            int rows = stacked ? count : Math.min(1, count);
+            setMeasuredDimension(width, getPaddingTop() + getPaddingBottom() + rows * height + Math.max(0, rows - 1) * gap);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int count = getChildCount();
+            int x = getPaddingStart(), y = getPaddingTop();
+            boolean rtl = Dims.isRtl(this);
+            int width = r - l;
+            for (int i = 0; i < count; i++) {
+                // Stacked, the main button (the last) goes on top.
+                View child = getChildAt(stacked ? count - 1 - i : i);
+                // Laid out from the start, so right to left the first button is on the right.
+                int from = rtl ? width - x - child.getMeasuredWidth() : x;
+                child.layout(from, y, from + child.getMeasuredWidth(), y + child.getMeasuredHeight());
+                if (stacked) y += child.getMeasuredHeight() + gap;
+                else x += child.getMeasuredWidth() + gap;
+            }
+        }
     }
 
     /** A sheet's quiet button, like Cancel: a soft grey pill. */
     public static TextView plain(Context context, Fluid.Palette p, CharSequence label, Runnable action) {
         TextView b = Fluid.button(context, p, label, false, action);
-        b.setBackground(Fluid.pill(p.dark ? 0xFF2A2A31 : 0xFFEBECF0));
+        b.setBackground(Fluid.pill(p.dark ? SystemColors.TRACK_DARK : SystemColors.TRACK_LIGHT));
         return b;
     }
 

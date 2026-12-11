@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.liquidglass;
+package app.southstar21.extension.shared.liquidglass;
 
 import android.app.Activity;
 import android.content.Context;
@@ -20,10 +20,10 @@ import android.view.Window;
  * The pill itself can't be sampled since we draw over it, so this copies the strip of the
  * window just above the pill (the content about to scroll underneath) a few times a second.
  */
-final class BackdropSampler {
+public final class BackdropSampler {
     private static final long INTERVAL_MS = 250;
 
-    interface Listener {
+    public interface Listener {
         void onLuminance(float luminance);
     }
 
@@ -37,19 +37,19 @@ final class BackdropSampler {
     private long lastRequest;
     private boolean inFlight;
 
-    BackdropSampler(View anchor, Listener listener) {
+    public BackdropSampler(View anchor, Listener listener) {
         this.anchor = anchor;
         this.listener = listener;
     }
 
     /** Samples the strip of height {@code stripHeight} above {@code pillInAnchor}, rate limited. */
-    void maybeSample(Rect pillInAnchor, int stripHeight) {
+    public void maybeSample(Rect pillInAnchor, int stripHeight) {
         if (SystemClock.uptimeMillis() - lastRequest < INTERVAL_MS) return;
         sampleNow(pillInAnchor, stripHeight);
     }
 
     /** Samples now. False if it couldn't yet: a copy is still in flight. */
-    boolean sampleNow(Rect pillInAnchor, int stripHeight) {
+    public boolean sampleNow(Rect pillInAnchor, int stripHeight) {
         long now = SystemClock.uptimeMillis();
         if (inFlight) return false;
         Window window = windowOf(anchor.getContext());
@@ -85,7 +85,7 @@ final class BackdropSampler {
         return sum / (pixels.length * 255f);
     }
 
-    static Window windowOf(Context context) {
+    public static Window windowOf(Context context) {
         while (context instanceof ContextWrapper) {
             if (context instanceof Activity) return ((Activity) context).getWindow();
             context = ((ContextWrapper) context).getBaseContext();

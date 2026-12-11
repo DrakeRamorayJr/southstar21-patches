@@ -1,4 +1,4 @@
-package app.southstar21.extension.instagram.liquidglass;
+package app.southstar21.extension.shared.liquidglass;
 
 import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
@@ -23,9 +23,9 @@ import java.util.List;
 /**
  * The video surfaces playing under the bar, and copies of them where the system allows it.
  * <p>
- * Instagram plays feed videos in SurfaceViews, which the system composites as separate layers:
- * their pixels never pass through the view hierarchy, so when the glass re-records what's
- * behind it, a playing video is only a transparent hole there. Left alone the glass filled
+ * Videos play in SurfaceViews (Instagram's feed videos, for one), which the system composites
+ * as separate layers: their pixels never pass through the view hierarchy, so when the glass
+ * re-records what's behind it, a playing video is only a transparent hole there. Left alone the glass filled
  * the hole with its base color and turned solid, and the edge blur had nothing to blur.
  * <p>
  * So the recordings fill their base color everywhere except the visible videos
@@ -36,7 +36,8 @@ import java.util.List;
  * surfaces are only retried now and then.
  */
 @SuppressLint("NewApi")
-final class SurfaceSnapshots {
+public final class SurfaceSnapshots {
+    private static final String TAG = "LiquidGlass";
     private static final long SCAN_MS = 400;
     /** Copies are this many times smaller than the surface on each side. */
     private static final int DOWNSCALE = 4;
@@ -70,7 +71,7 @@ final class SurfaceSnapshots {
         }
     }
 
-    SurfaceSnapshots(View bar) {
+    public SurfaceSnapshots(View bar) {
         this.bar = bar;
         // Only fills what's still transparent: the holes the surfaces punched.
         paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OVER));
@@ -80,7 +81,7 @@ final class SurfaceSnapshots {
      * Starts no copies for {@code ms}: a page switch draws a whole new page, and a copy then runs
      * on the render thread at the worst moment. Videos show through live meanwhile.
      */
-    static void pauseCopies(long ms) {
+    public static void pauseCopies(long ms) {
         pausedUntil = SystemClock.uptimeMillis() + ms;
     }
 
@@ -88,7 +89,7 @@ final class SurfaceSnapshots {
      * Once a frame: refreshes the copies of the video surfaces that overlap {@code region}, in
      * the bar's parent's coordinates.
      */
-    void update(RectF region) {
+    public void update(RectF region) {
         if (!(bar.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) bar.getParent();
         long now = SystemClock.uptimeMillis();
@@ -112,7 +113,7 @@ final class SurfaceSnapshots {
      * coordinates): it plays on without the views knowing, so the glass has to be recorded again
      * every frame to follow it.
      */
-    boolean copying(RectF region) {
+    public boolean copying(RectF region) {
         if (entries.isEmpty() || !(bar.getParent() instanceof ViewGroup)) return false;
         ((ViewGroup) bar.getParent()).getLocationInWindow(parentLocation);
         for (Entry entry : entries) {
@@ -128,7 +129,7 @@ final class SurfaceSnapshots {
      * standing in for the window's background, except where a video is visible: there the
      * recording stays transparent so the live video shows through.
      */
-    void drawBase(Canvas canvas, int color) {
+    public void drawBase(Canvas canvas, int color) {
         int save = canvas.save();
         if (!entries.isEmpty() && bar.getParent() instanceof ViewGroup) {
             ((ViewGroup) bar.getParent()).getLocationInWindow(parentLocation);
@@ -147,7 +148,7 @@ final class SurfaceSnapshots {
      * Draws the latest copies into {@code canvas}, which is in the bar's parent's coordinates,
      * behind what it already holds. Call after recording the content, before the base color.
      */
-    void draw(Canvas canvas) {
+    public void draw(Canvas canvas) {
         if (entries.isEmpty() || !(bar.getParent() instanceof ViewGroup)) return;
         ((ViewGroup) bar.getParent()).getLocationInWindow(parentLocation);
         for (Entry entry : entries) {
@@ -200,7 +201,7 @@ final class SurfaceSnapshots {
                     entry.shown = null;
                     if (!entry.failureLogged) {
                         entry.failureLogged = true;
-                        android.util.Log.i(LiquidGlassNavBarPatch.TAG, "Can't copy the video under the bar "
+                        android.util.Log.i(TAG, "Can't copy the video under the bar "
                                 + "(PixelCopy result " + result + "), letting it show through instead");
                     }
                     return;

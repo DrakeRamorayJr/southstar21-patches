@@ -1,4 +1,4 @@
-package app.southstar21.extension.youtubemusic.settings;
+package app.southstar21.extension.shared.settings;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
@@ -10,7 +10,6 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.PathInterpolator;
 import android.widget.Switch;
 
 /**
@@ -23,8 +22,6 @@ public final class SpringSwitch extends View {
         void onChanged(boolean checked);
     }
 
-    private static final PathInterpolator GLIDE = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
-    private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.3f, 1f);
 
     private final float density;
     private final int onColor, offColor;
@@ -44,7 +41,7 @@ public final class SpringSwitch extends View {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         this.onColor = onColor;
-        this.offColor = dark ? 0xFF3A3A42 : 0xFFCFCFD6;
+        this.offColor = dark ? SystemColors.OFF_DARK : 0xFFCFCFD6;
         thumbPaint.setColor(Color.WHITE);
         thumbPaint.setShadowLayer(2 * density, 0, 0.5f * density, 0x2E000000);
         // The thumb's shadow needs a software layer only before Android 9; after, it's drawn on the GPU
@@ -73,7 +70,7 @@ public final class SpringSwitch extends View {
         }
         positionAnimator = ValueAnimator.ofFloat(position, target);
         positionAnimator.setDuration(300);
-        positionAnimator.setInterpolator(GLIDE);
+        positionAnimator.setInterpolator(Motion.SPRING);
         positionAnimator.addUpdateListener(a -> {
             position = (float) a.getAnimatedValue();
             invalidate();
@@ -122,7 +119,7 @@ public final class SpringSwitch extends View {
         if (stretchAnimator != null) stretchAnimator.cancel();
         stretchAnimator = ValueAnimator.ofFloat(stretch, target);
         stretchAnimator.setDuration(160);
-        stretchAnimator.setInterpolator(EASE);
+        stretchAnimator.setInterpolator(Motion.EASE);
         stretchAnimator.addUpdateListener(a -> {
             stretch = (float) a.getAnimatedValue();
             invalidate();
@@ -132,14 +129,14 @@ public final class SpringSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(Math.round(48 * density), Math.round(28 * density));
+        setMeasuredDimension(Dims.dp(density, 48), Dims.dp(density, 28));
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();
         float colorPos = Math.max(0f, Math.min(1f, position));
-        trackPaint.setColor(blend(offColor, onColor, colorPos));
+        trackPaint.setColor(ColorMath.mix(offColor, onColor, colorPos));
         rect.set(0, 0, w, h);
         canvas.drawRoundRect(rect, h / 2, h / 2, trackPaint);
 
@@ -148,15 +145,10 @@ public final class SpringSwitch extends View {
         float thumbW = thumbH + 4 * density * stretch;
         float travel = w - 2 * inset - thumbW;
         float left = inset + travel * Math.max(0f, Math.min(1f, position));
+        // On is at the end: the left when laid out right to left.
+        if (Dims.isRtl(this)) left = w - left - thumbW;
         rect.set(left, inset, left + thumbW, inset + thumbH);
         canvas.drawRoundRect(rect, thumbH / 2, thumbH / 2, thumbPaint);
-    }
-
-    private static int blend(int a, int b, float t) {
-        int ar = Color.red(a), ag = Color.green(a), ab = Color.blue(a);
-        int br = Color.red(b), bg = Color.green(b), bb = Color.blue(b);
-        return Color.rgb(Math.round(ar + (br - ar) * t), Math.round(ag + (bg - ag) * t),
-                Math.round(ab + (bb - ab) * t));
     }
 
     @Override

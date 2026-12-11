@@ -1,4 +1,4 @@
-package app.southstar21.extension.youtubemusic.settings;
+package app.southstar21.extension.shared.settings;
 
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
@@ -11,7 +11,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 
-/** Icons for the menu, drawn in code so the extension needs no resources. */
+/** Icons for both apps' menus, drawn in code so the extensions need no resources. */
 public final class Icons {
     private Icons() {
     }
@@ -39,6 +39,20 @@ public final class Icons {
         NO_ADS,
         /** An hourglass, for time limits. */
         HOURGLASS,
+        /** A tick, for "nothing to fix". */
+        CHECK,
+        /** A triangle with an exclamation mark, for problems to look at. */
+        WARNING,
+        /** A page with lines of text, for the changelog. */
+        NEWS,
+        /** Two people, for the community. */
+        COMMUNITY,
+        /** A round little creature with two eyes, for the mascot. */
+        MASCOT,
+        /** A bug, for reporting one. */
+        BUG,
+        /** A paint palette with three dabs, for Look. */
+        PALETTE,
         /** YouTube Music's Ask Music sparkle with a red line through it, for hiding it. */
         NO_ASK_MUSIC,
         /** A play button over a progress line, for player tweaks. */
@@ -47,9 +61,9 @@ public final class Icons {
         BELL,
         /** A house, for the Home page. */
         HOME,
-        /** Shelves stacked, one of them left empty, for hiding Home's shelves. */
+        /** Three shelves stacked, the middle one fainter, for hiding Home's shelves. */
         SHELVES,
-        /** A bookmark, like the Library tab's. */
+        /** Two books standing and a third leaning on them, for the Library. */
         LIBRARY,
         /** Two list rows, each a cover and its title, for the covers in lists. */
         LIST_COVERS,
@@ -61,7 +75,7 @@ public final class Icons {
     }
 
     /** A thin "›" in {@code color}. */
-    static Drawable chevron(int color, float density, boolean pointsLeft) {
+    public static Drawable chevron(int color, float density, boolean pointsLeft) {
         return new Chevron(color, density, pointsLeft);
     }
 
@@ -113,7 +127,7 @@ public final class Icons {
             canvas.save();
             canvas.translate(getBounds().left + (w - s) / 2f, getBounds().top + (h - s) / 2f);
 
-            fill.setShader(new LinearGradient(0, 0, 0, s, lighten(color, 0.18f), color, Shader.TileMode.CLAMP));
+            fill.setShader(new LinearGradient(0, 0, 0, s, ColorMath.lighten(color, 0.18f), color, Shader.TileMode.CLAMP));
             rect.set(0, 0, s, s);
             float corner = s * 0.26f;
             canvas.drawRoundRect(rect, corner, corner, fill);
@@ -194,7 +208,7 @@ public final class Icons {
                     canvas.restoreToCount(layer);
                     // The red line through it.
                     cross.setStrokeWidth(width * 1.1f);
-                    cross.setColor(0xFFFF3B30);
+                    cross.setColor(SystemColors.RED_LIGHT);
                     canvas.drawLine(s * 0.22f, s * 0.78f, s * 0.78f, s * 0.22f, cross);
                     break;
                 }
@@ -319,6 +333,75 @@ public final class Icons {
                     canvas.drawLine(s * 0.54f, s * 0.64f, s * 0.76f, s * 0.64f, stroke);
                     break;
                 }
+                case CHECK: {
+                    path.reset();
+                    path.moveTo(s * 0.29f, s * 0.52f);
+                    path.lineTo(s * 0.44f, s * 0.67f);
+                    path.lineTo(s * 0.72f, s * 0.36f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                }
+                case WARNING: {
+                    path.reset();
+                    path.moveTo(s * 0.5f, s * 0.22f);
+                    path.lineTo(s * 0.79f, s * 0.74f);
+                    path.lineTo(s * 0.21f, s * 0.74f);
+                    path.close();
+                    canvas.drawPath(path, stroke);
+                    canvas.drawLine(s * 0.5f, s * 0.42f, s * 0.5f, s * 0.56f, stroke);
+                    canvas.drawCircle(s * 0.5f, s * 0.645f, s * 0.04f, solid);
+                    break;
+                }
+                case COMMUNITY: {
+                    canvas.drawCircle(s * 0.42f, s * 0.38f, s * 0.11f, stroke);
+                    path.reset();
+                    path.moveTo(s * 0.22f, s * 0.75f);
+                    path.cubicTo(s * 0.22f, s * 0.6f, s * 0.31f, s * 0.54f, s * 0.42f, s * 0.54f);
+                    path.cubicTo(s * 0.53f, s * 0.54f, s * 0.62f, s * 0.6f, s * 0.62f, s * 0.75f);
+                    canvas.drawCircle(s * 0.66f, s * 0.41f, s * 0.085f, stroke);
+                    path.moveTo(s * 0.66f, s * 0.56f);
+                    path.cubicTo(s * 0.74f, s * 0.56f, s * 0.8f, s * 0.62f, s * 0.8f, s * 0.75f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                }
+                case MASCOT: {
+                    // A round little body sitting on a flat base, with two eyes.
+                    path.reset();
+                    path.moveTo(s * 0.25f, s * 0.72f);
+                    path.cubicTo(s * 0.22f, s * 0.42f, s * 0.34f, s * 0.26f, s * 0.5f, s * 0.26f);
+                    path.cubicTo(s * 0.66f, s * 0.26f, s * 0.78f, s * 0.42f, s * 0.75f, s * 0.72f);
+                    path.close();
+                    canvas.drawPath(path, stroke);
+                    canvas.drawCircle(s * 0.42f, s * 0.5f, s * 0.045f, solid);
+                    canvas.drawCircle(s * 0.58f, s * 0.5f, s * 0.045f, solid);
+                    break;
+                }
+                case PALETTE: {
+                    canvas.drawCircle(s * 0.5f, s * 0.5f, s * 0.27f, stroke);
+                    canvas.drawCircle(s * 0.4f, s * 0.42f, s * 0.04f, solid);
+                    canvas.drawCircle(s * 0.56f, s * 0.38f, s * 0.04f, solid);
+                    canvas.drawCircle(s * 0.62f, s * 0.54f, s * 0.04f, solid);
+                    break;
+                }
+                case BUG: {
+                    rect.set(s * 0.37f, s * 0.36f, s * 0.63f, s * 0.78f);
+                    canvas.drawRoundRect(rect, s * 0.13f, s * 0.13f, solid);
+                    canvas.drawLine(s * 0.24f, s * 0.46f, s * 0.36f, s * 0.52f, stroke);
+                    canvas.drawLine(s * 0.76f, s * 0.46f, s * 0.64f, s * 0.52f, stroke);
+                    canvas.drawLine(s * 0.24f, s * 0.66f, s * 0.36f, s * 0.64f, stroke);
+                    canvas.drawLine(s * 0.76f, s * 0.66f, s * 0.64f, s * 0.64f, stroke);
+                    canvas.drawLine(s * 0.42f, s * 0.22f, s * 0.46f, s * 0.32f, stroke);
+                    canvas.drawLine(s * 0.58f, s * 0.22f, s * 0.54f, s * 0.32f, stroke);
+                    break;
+                }
+                case NEWS: {
+                    rect.set(s * 0.27f, s * 0.2f, s * 0.73f, s * 0.8f);
+                    canvas.drawRoundRect(rect, s * 0.07f, s * 0.07f, stroke);
+                    canvas.drawLine(s * 0.37f, s * 0.36f, s * 0.63f, s * 0.36f, stroke);
+                    canvas.drawLine(s * 0.37f, s * 0.5f, s * 0.63f, s * 0.5f, stroke);
+                    canvas.drawLine(s * 0.37f, s * 0.64f, s * 0.53f, s * 0.64f, stroke);
+                    break;
+                }
                 case PATCH:
                 default: {
                     float a = s * 0.25f, b = s * 0.53f, size = s * 0.22f, r = s * 0.06f;
@@ -346,14 +429,6 @@ public final class Icons {
             path.lineTo(x + (float) Math.cos(right) * len, y + (float) Math.sin(right) * len);
             canvas.drawPath(path, stroke);
         }
-
-        private static int lighten(int color, float amount) {
-            int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
-            r += Math.round((255 - r) * amount);
-            g += Math.round((255 - g) * amount);
-            b += Math.round((255 - b) * amount);
-            return (color & 0xFF000000) | (r << 16) | (g << 8) | b;
-        }
     }
 
     private static final class Chevron extends Base {
@@ -375,7 +450,9 @@ public final class Icons {
             float w = getBounds().width(), h = getBounds().height();
             float cx = getBounds().left + w / 2f, cy = getBounds().top + h / 2f;
             float dx = Math.min(w, h) * 0.18f, dy = Math.min(w, h) * 0.36f;
-            if (pointsLeft) dx = -dx;
+            // Right to left, a chevron that points on points back, and the other way round.
+            boolean rtl = getLayoutDirection() == android.view.View.LAYOUT_DIRECTION_RTL;
+            if (pointsLeft != rtl) dx = -dx;
             path.reset();
             path.moveTo(cx - dx, cy - dy);
             path.lineTo(cx + dx, cy);

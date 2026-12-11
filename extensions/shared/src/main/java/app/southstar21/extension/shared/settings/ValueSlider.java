@@ -1,4 +1,4 @@
-package app.southstar21.extension.youtubemusic.settings;
+package app.southstar21.extension.shared.settings;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -17,7 +17,6 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -36,6 +35,22 @@ import android.widget.TextView;
  */
 @SuppressLint("ViewConstructor")
 public final class ValueSlider extends LinearLayout {
+    /** The number a slider sets: each app's IntSetting. */
+    public interface Range {
+        String title();
+
+        int min();
+
+        int max();
+
+        /** Shown after the value, e.g. "%" or "dp"; null for none. */
+        String unit();
+
+        int get();
+
+        int getDefault();
+    }
+
     public interface Listener {
         /** While it moves (dragged or typed), for pages whose preview follows the finger. */
         void moved(int value);
@@ -44,13 +59,12 @@ public final class ValueSlider extends LinearLayout {
         void set(int before, int after);
     }
 
-    private static final PathInterpolator LAND = new PathInterpolator(0.25f, 1f, 0.35f, 1f);
     /** The id of the "Type a value" action for TalkBack; any not used by Android's own. */
     private static final int TYPE_ACTION = 0x7f5a2100;
 
     public final Fluid.PillSlider slider;
     private final Fluid.Palette p;
-    private final IntSetting s;
+    private final Range s;
     private final Fluid.PillSlider.Format format;
     private final Listener listener;
     private final FrameLayout box;
@@ -74,7 +88,7 @@ public final class ValueSlider extends LinearLayout {
         onLongPress.run();
     };
 
-    public ValueSlider(Context context, Fluid.Palette p, IntSetting s, Fluid.PillSlider.Format format, Drawable icon,
+    public ValueSlider(Context context, Fluid.Palette p, Range s, Fluid.PillSlider.Format format, Drawable icon,
                        Listener listener) {
         super(context);
         this.p = p;
@@ -93,11 +107,11 @@ public final class ValueSlider extends LinearLayout {
                 return handled;
             }
         };
-        slider = new Fluid.PillSlider(context, p, s.title, s.min, s.max, s.get());
+        slider = new Fluid.PillSlider(context, p, s.title(), s.min(), s.max(), s.get());
         slider.setFormat(format);
         slider.setStock(s.getDefault());
         if (icon != null) slider.setIcon(icon);
-        int snap = Math.max(1, Math.round((s.max - s.min) * 0.025f));
+        int snap = Math.max(1, Math.round((s.max() - s.min()) * 0.025f));
         int[] shown = {s.get()};
         slider.setListener((v, fromUser) -> {
             if (!fromUser) return;
@@ -138,6 +152,8 @@ public final class ValueSlider extends LinearLayout {
 
         // The value being typed: an accent pill over the slider's value.
         editor = new LinearLayout(context);
+        // A number then its unit reads that way in every language.
+        editor.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         editor.setGravity(Gravity.CENTER_VERTICAL);
         editor.setBackground(Fluid.pill(p.accent));
         editor.setPadding(dp(12), 0, dp(12), 0);
@@ -159,34 +175,34 @@ public final class ValueSlider extends LinearLayout {
             cursor.setSize(dp(2), dp(18));
             field.setTextCursorDrawable(cursor);
         }
-        field.setInputType(InputType.TYPE_CLASS_NUMBER | (s.min < 0 ? InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
+        field.setInputType(InputType.TYPE_CLASS_NUMBER | (s.min() < 0 ? InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
         field.setImeOptions(EditorInfo.IME_ACTION_DONE);
         // Numbers only, as many digits as the ends have. One past an end is taken and brought back
         // to it (400 for a 0 to 359 slider is 359), rather than losing the key that went over.
-        int digits = Math.max(String.valueOf(Math.abs((long) s.max)).length(),
-                String.valueOf(Math.abs((long) s.min)).length());
+        int digits = Math.max(String.valueOf(Math.abs((long) s.max())).length(),
+                String.valueOf(Math.abs((long) s.min())).length());
         field.setFilters(new InputFilter[]{(source, start, end, dest, dstart, dend) -> {
             String next = dest.subSequence(0, dstart) + source.subSequence(start, end).toString()
                     + dest.subSequence(dend, dest.length());
-            if (next.isEmpty() || (s.min < 0 && next.equals("-"))) return null;
+            if (next.isEmpty() || (s.min() < 0 && next.equals("-"))) return null;
             try {
                 Long.parseLong(next);
                 boolean negative = next.startsWith("-");
-                if ((negative && s.min >= 0) || next.length() - (negative ? 1 : 0) > digits) return "";
+                if ((negative && s.min() >= 0) || next.length() - (negative ? 1 : 0) > digits) return "";
                 return null;
             } catch (NumberFormatException e) {
                 return "";
             }
         }});
-        field.setContentDescription(s.title + ", type a value from " + s.min + " to " + s.max);
+        field.setContentDescription(s.title() + ", type a value from " + s.min() + " to " + s.max());
         editor.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
-        String unit = s.unit == null || s.unit.startsWith(":") ? "" : "%".equals(s.unit) || "×".equals(s.unit)
-                ? s.unit : " " + s.unit;
+        String unit = s.unit() == null || s.unit().startsWith(":") ? "" : "%".equals(s.unit()) || "×".equals(s.unit())
+                ? s.unit() : " " + s.unit();
         if (!unit.isEmpty()) editor.addView(Fluid.text(context, unit, 15, Color.WHITE, Fluid.BOLD));
         editor.setVisibility(View.GONE);
         FrameLayout.LayoutParams editorLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34),
                 Gravity.END | Gravity.CENTER_VERTICAL);
-        editorLp.rightMargin = dp(5);
+        editorLp.setMarginEnd(dp(5));
         box.addView(editor, editorLp);
         field.addTextChangedListener(new android.text.TextWatcher() {
             @Override
@@ -209,7 +225,7 @@ public final class ValueSlider extends LinearLayout {
                 if (!field.hasFocus()) return;
                 try {
                     // Past an end, the slider waits at that end.
-                    int v = Math.max(s.min, Math.min(s.max, Integer.parseInt(e.toString().trim())));
+                    int v = Math.max(s.min(), Math.min(s.max(), Integer.parseInt(e.toString().trim())));
                     if (v != slider.value()) {
                         slider.setValue(v);
                         refreshStock(v);
@@ -237,7 +253,7 @@ public final class ValueSlider extends LinearLayout {
         LinearLayout ends = new LinearLayout(context);
         ends.setGravity(Gravity.CENTER_VERTICAL);
         ends.setPadding(dp(14), dp(2), dp(14), 0);
-        TextView lo = Fluid.text(context, format.format(s.min), 11, p.sub, Fluid.MEDIUM);
+        TextView lo = Fluid.text(context, format.format(s.min()), 11, p.sub, Fluid.MEDIUM);
         lo.setSingleLine(true);
         ends.addView(lo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         stock = Fluid.text(context, "Default " + format.format(s.getDefault()), 11, p.sub, Fluid.MEDIUM);
@@ -255,7 +271,7 @@ public final class ValueSlider extends LinearLayout {
             before = s.getDefault();
         });
         ends.addView(stock);
-        TextView hi = Fluid.text(context, format.format(s.max), 11, p.sub, Fluid.MEDIUM);
+        TextView hi = Fluid.text(context, format.format(s.max()), 11, p.sub, Fluid.MEDIUM);
         hi.setSingleLine(true);
         hi.setGravity(Gravity.END);
         ends.addView(hi, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -322,7 +338,9 @@ public final class ValueSlider extends LinearLayout {
                 box.removeCallbacks(longPress);
                 boolean tap = Math.abs(e.getX() - downX) < slop && Math.abs(e.getY() - downY) < slop
                         && e.getEventTime() - downAt < ViewConfiguration.getLongPressTimeout();
-                if (tap && e.getX() > box.getWidth() - dp(76)) {
+                // The value sits at the end of the slider: on its left when laid out right to left.
+                float fromStart = Dims.isRtl(box) ? box.getWidth() - e.getX() : e.getX();
+                if (tap && fromStart > box.getWidth() - dp(76)) {
                     MotionEvent cancel = MotionEvent.obtain(e);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
                     slider.dispatchTouchEvent(cancel);
@@ -342,7 +360,7 @@ public final class ValueSlider extends LinearLayout {
         field.setText(String.valueOf(slider.value()));
         editor.setVisibility(View.VISIBLE);
         editor.setAlpha(0f);
-        editor.animate().alpha(1f).setDuration(180).setInterpolator(LAND).start();
+        editor.animate().alpha(1f).setDuration(Motion.SHORT).setInterpolator(Motion.SPRING).start();
         field.requestFocus();
         field.selectAll();
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -352,7 +370,7 @@ public final class ValueSlider extends LinearLayout {
     private void commitTyped() {
         int v = slider.value();
         try {
-            v = Math.max(s.min, Math.min(s.max, Integer.parseInt(field.getText().toString().trim())));
+            v = Math.max(s.min(), Math.min(s.max(), Integer.parseInt(field.getText().toString().trim())));
         } catch (NumberFormatException ignored) {
         }
         field.setText(String.valueOf(v));
@@ -366,6 +384,6 @@ public final class ValueSlider extends LinearLayout {
     }
 
     private int dp(float v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+        return Dims.dp(getContext(), v);
     }
 }
