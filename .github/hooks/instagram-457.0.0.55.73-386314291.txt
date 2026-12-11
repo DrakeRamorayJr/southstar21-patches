@@ -1,0 +1,48 @@
+# Optional hooks expected on Instagram 457.0.0.55.73 (version code 386314291): one `<patch>/<hook>: ok|missing` per line.
+# Checked by .github/scripts/check_hooks.sh in the verify workflow.
+Hide ads/group chat button: ok
+Liquid Glass navigation bar/navigation gap: ok
+Liquid Glass navigation bar/Reels viewer created: ok
+Liquid Glass navigation bar/SurfaceView check: ok
+Look/avatar border: ok
+Look/avatar drawables: ok
+Look/avatar outline: ok
+Look/BaseColors: ok
+Look/BasePrismColors: ok
+Look/BasePrismColorsV2: ok
+Look/button styles: ok
+Look/chat theme colors: ok
+Look/circle pictures: ok
+Look/compose picture clips: ok
+Look/compose picture shape: ok
+Look/compose picture styles: ok
+Look/compose pictures: ok
+Look/corners: ok
+Look/feed header mask: ok
+Look/follow buttons: ok
+Look/glow carousel pages: ok
+Look/glow: ok
+Look/home header: ok
+Look/indigo button style: ok
+Look/indigo link: ok
+Look/large stories: ok
+Look/Meta blue: ok
+Look/post header name lines: ok
+Look/post mounts: ok
+Look/post outlines: ok
+Look/post row layout: ok
+Look/post rows: ok
+Look/repost icon: ok
+Look/spacing post rows: ok
+Look/spacing: ok
+Look/story ring: ok
+Look/theme color files: ok
+Look/theme qualified styles: ok
+Look/theme: ok
+Look/type Compose font cache: ok
+Look/type configuration change: ok
+Look/type default typeface reads: ok
+Look/type Litho text layout: ok
+Look/type typeface repository: ok
+Look/type variable font loaders: ok
+Shared extension/settings row: ok

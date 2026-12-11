@@ -7,7 +7,6 @@
 // release from going unnoticed even when a commit's scope (checked by app-scope.mjs) slipped
 // through, and labels the history from before that check.
 
-import * as generator from '@semantic-release/release-notes-generator';
 import { APPS, appOfScope, appsOfCommit } from './app-scope.mjs';
 
 const BULLET = /^\* (?:\*\*([^*]+?):\*\* )?(.*)$/;
@@ -46,6 +45,8 @@ export function label(notes, appsOf = appsOfCommit) {
 }
 
 export async function generateNotes(pluginConfig, context) {
+    // Loaded here rather than at the top, so label() runs (and is tested) without npm ci.
+    const generator = await import('@semantic-release/release-notes-generator');
     const notes = await generator.generateNotes(pluginConfig, context);
     const { notes: labelled, changed } = label(notes);
     if (changed) context.logger.log('Labelled %d change(s) in the release notes with their app', changed);
